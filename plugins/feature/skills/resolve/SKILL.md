@@ -83,14 +83,7 @@ read -r OWNER REPO < <(gh repo view --json owner,name --jq '"\(.owner.login) \(.
 
 `<owner>` and `<repo>` must match `^[A-Za-z0-9_.-]+$` and `<LOGIN>` must match `^[A-Za-z0-9-]+$`; every later call carries the three as literals. A failed read or a value failing its pattern stops the run with `couldn't resolve questions (repository or login read failed)`, nothing changed. This is the run's one login read ([`pr-comments.md`](../review/references/pr-comments.md) §1, *Signing a note*): Step 6 signs with it, and the marker scans below key on it.
 
-**A viewer marker** below is a line `<!-- fp-questions agent=(claude|codex) source=(close|ship) ticket=<ID> blocking=<n> suggestions=<m> -->` in an issue comment authored by `<LOGIN>` ([`pr-comments.md`](../review/references/pr-comments.md) §2). A marker from any other account is ignored. One PR's viewer markers are read with this scan, which prints one `<source> <ticket> <blocking> <suggestions>` line per marker, oldest first, and never a comment body — `<PR>` is the bound PR number, or nothing for the current branch's PR, which then also drops `--repo`:
-
-```bash
-gh pr view <PR> --repo "<owner>/<repo>" --json comments \
-  | jq -r --arg viewer "<LOGIN>" '.comments[] | select(.author.login == $viewer) | .body
-      | capture("<!-- fp-questions agent=(claude|codex) source=(?<source>close|ship) ticket=(?<ticket>[A-Za-z0-9_-]+) blocking=(?<b>[0-9]+) suggestions=(?<s>[0-9]+) -->")
-      | "\(.source) \(.ticket) \(.b) \(.s)"'
-```
+**A viewer marker** below is a questions comment of the viewer's, found by [`owner-questions.md`](../flow/references/owner-questions.md) §7. One PR's viewer markers are read with that script's `list` action, `<SOURCE>` and `<TICKET>` empty, `<N>` the PR number and `<owner/repo>` the bound repository: one `<id> <source> <ticket> <blocking> <suggestions>` line per comment, oldest first, and never a comment body.
 
 **Explicit argument.**
 
@@ -101,17 +94,7 @@ gh pr view <PR> --repo "<owner>/<repo>" --json comments \
 
 1. **The current branch's PR** — `gh pr view --json number,url,state`, when it is open and the marker scan's newest line has counts summing above 0.
 2. **A PR or ticket named earlier in this conversation** — by the owner, as a PR number, PR URL or ticket ID; a ticket counts when Step 2 finds it a PR.
-3. **Open PRs with open questions** — one call, keeping same-repository PRs whose newest viewer marker counts above 0:
-
-   ```bash
-   gh pr list --repo "<owner>/<repo>" --state open --limit 100 --json number,url,isCrossRepository,comments \
-     | jq -r --arg viewer "<LOGIN>" '.[] | select(.isCrossRepository | not) | . as $pr
-         | [.comments[] | select(.author.login == $viewer) | .body
-            | capture("<!-- fp-questions agent=(claude|codex) source=(?<source>close|ship) ticket=(?<ticket>[A-Za-z0-9_-]+) blocking=(?<b>[0-9]+) suggestions=(?<s>[0-9]+) -->")]
-         | last // empty
-         | select((.b | tonumber) + (.s | tonumber) > 0)
-         | "\($pr.number) \($pr.url) \(.source) \(.ticket) \(.b) \(.s)"'
-   ```
+3. **Open PRs with open questions** — the same-repository open PRs, `gh pr list --repo "<owner>/<repo>" --state open --limit 100 --json number,url,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.url)"'`, then the marker scan on each, all in one Bash call, keeping the PRs whose newest viewer marker counts above 0.
 
 The bound PR is then read as an explicit PR argument is. A PR that is not `OPEN` stops with `PR #<N> is <state> — nothing to resolve.`; for an epic child whose PR merged into `integration/<parent>`, the line adds `— its questions ride on the epic's integration PR: /feature:resolve <parent>`.
 
@@ -122,16 +105,7 @@ The bound PR is then read as an explicit PR argument is. A PR that is not `OPEN`
 **PR → ticket.** Read the PR's viewer markers with Step 1's marker scan, once; source 1's output is reused when it already scanned this PR. Exactly one distinct `source` and `ticket` pair binds the target; none stops with `PR #<N> carries no questions comment of yours — nothing to resolve.`; two or more stop and list them. Then confirm the pair against the ticket store's own evidence, never a PR title:
 
 - `source=close` → the solo path. `ticket=` is located (§1), and its PR linkage (§2) must name PR `<N>` of `<owner>/<repo>`.
-- `source=ship` → the epic path. When `ticket=` is located as an epic (§1), the integration-PR evidence (§2) must name PR `<N>`. When no epic carries that ID, `ticket=` is the suffix of an integration branch with no epic ([`owner-questions.md`](../flow/references/owner-questions.md) §6): the PR's own `headRefName` must be `integration/<ticket=>` and the PR must not be cross-repository, else the mismatch stop below. That branch's tickets stand for an epic's children. They are the `### <ID>` headings of the viewer's questions comment carrying that marker, in comment order, read with one call that prints one ID per line:
-
-  ```bash
-  gh api --paginate "repos/<owner>/<repo>/issues/<N>/comments" \
-    | jq -rs --arg viewer "<LOGIN>" '[.[][] | select(.user.login == $viewer)
-        | select(.body | test("<!-- fp-questions agent=(claude|codex) source=ship ticket=<ticket=> "))]
-        | first // empty | .body | split("\n")[] | capture("^### (?<id>[A-Za-z0-9_-]+)$") | .id'
-  ```
-
-  `<ticket=>` is written into the pattern as a literal, since it passed the marker's ID pattern. A heading is only a candidate: each is located (§1) and walked only when its own PR linkage (§2) shows it merged into `integration/<ticket=>`, per the epic-path rules below.
+- `source=ship` → the epic path. When `ticket=` is located as an epic (§1), the integration-PR evidence (§2) must name PR `<N>`. When no epic carries that ID, `ticket=` is the suffix of an integration branch with no epic ([`owner-questions.md`](../flow/references/owner-questions.md) §6): the PR's own `headRefName` must be `integration/<ticket=>` and the PR must not be cross-repository, else the mismatch stop below. That branch's tickets stand for an epic's children. They are the `### <ID>` headings of the newest viewer questions comment carrying that marker — its `<id>` from the marker scan's last `ship <ticket=>` line — in comment order, read with one call that prints one ID per line: `gh api "repos/<owner>/<repo>/issues/comments/<id>" --jq '.body | split("\n")[] | capture("^### (?<id>[A-Za-z0-9_-]+)$") | .id'`, `<id>` used only after matching `^[0-9]+$`. A heading is only a candidate: each is located (§1) and walked only when its own PR linkage (§2) shows it merged into `integration/<ticket=>`, per the epic-path rules below.
 
 A mismatch or a missing linkage stops with `<ID>'s linkage names <the linkage, or none>, not PR #<N> — resolve from the ticket's own PR.`
 
@@ -210,7 +184,7 @@ For each `implement now` question, in walk order:
    - `Write` `<d>/criteria.json` as a JSON array holding one string: the failed criterion's text, from the block's Context;
    - invoke `Skill` with `verify:run` and the arguments `--criteria <d>/criteria.json --evidence <d>/evidence`, plus `--repo <dir>` when the picked entry is `test.repos.<dir>`;
    - read the last line of its summary. `OK:` → continue. `FAIL (<k>): …` → ask the owner: `push anyway`, recorded `; not browser-verified — criterion still fails`, or `revert`, which reverts as step 3 does and leaves the question open. `UNVERIFIED:`, `ERROR:`, or no `verify:run` skill installed → continue, recorded `; not browser-verified — <that line, or verify plugin not installed>`.
-5. **Commit.** `git -C "<root>" add -A -- . ':(exclude)claudedocs'`, then `git -C "<root>" commit -m "resolve: <TICKET-ID> Q<n>"` — no `Co-Authored-By`, never `--no-verify` — and read the short SHA with `git -C "<root>" rev-parse --short HEAD`. A commit a hook rejects is reverted as step 3 reverts, and the question stays open.
+5. **Commit.** Stage by [`commit.md`](../build/references/commit.md) §1 with `<root>` as its root — that section owns which files a pipeline commit takes: its `claudedocs/` gate, its session-state backstop with the `auth.storage_state` of the `test:` entry Entry selection picks for the question's ticket (as step 4 picks it), resolved against `<root>` ([`test-preflight.md`](../close-stage/references/test-preflight.md), Launch directory and path base), its browser-output backstop, and, when `<root>` is the ticket's worktree, the exclusions of copied files re-derived from the tree as its Working tree paragraph prescribes. Then `git -C "<root>" commit -m "resolve: <TICKET-ID> Q<n>"` — no `Co-Authored-By`, never `--no-verify` — and read the short SHA with `git -C "<root>" rev-parse --short HEAD`. A commit a hook rejects is reverted as step 3 reverts, and the question stays open.
 
 **Push once**, after the last question, when at least one commit was made: `git -C "<root>" push <head-remote> HEAD:<head branch>` — `<head-remote>` from the checkout binding, used only after matching `^[A-Za-z0-9._-]+$`, and the branch name only after matching `^[A-Za-z0-9._/-]+$`. Then confirm it landed: read `gh pr view <N> --json headRefOid --jq .headRefOid` until it equals `git -C "<root>" rev-parse HEAD`, up to five reads three seconds apart in one Bash call, since GitHub can lag behind a push. Confirmed → write each committed question's outcome (§3): `status: implemented`, `resolution: implemented — <short SHA>`, with the browser re-run's `; not browser-verified — <why>` appended when it recorded one. A push that fails or never shows on the PR leaves the commits on the local branch and their questions open, and the report names the branch and the push command to run.
 
@@ -218,7 +192,7 @@ For each `implement now` question, in walk order:
 
 The questions comment (1) is updated when at least one outcome was written this run, or when the counts of the newest viewer marker Step 2 read differ from the counts recomputed from the artifacts' `open` blocks — a comment an earlier run left stale. The outcome note (2) is posted only when at least one outcome was written this run. With neither, this step is skipped. `<Model>` and `agent` are `Codex` and `codex` when `$PLUGIN_ROOT` is set and `$CLAUDE_PLUGIN_ROOT` is not, else `Claude` and `claude`; `<LOGIN>` is Step 1's literal. Create the body directory with one Bash call, `d=$(mktemp -d) && echo "$d"`, write each body into it with `Write`, and remove it with `rm -rf "<d>"` after the last post.
 
-1. **The questions comment.** Solo path: re-render the body from the artifact as it now reads and replace the comment by the **Update** rule of [`owner-questions.md`](../flow/references/owner-questions.md) §4. Epic path: re-render the epic body from every child's artifact as §6 of that file composes it, held children included with their PR URLs, and replace it by §6's update rule with `<total>` written as `0` and the marker's `ticket=` value as `<EPIC-ID>`. `none` → report that PR #`<N>` has no questions comment of yours to update; nothing new is posted.
+1. **The questions comment.** Solo path: re-render the body from the artifact as it now reads and replace the comment by the **Update** rule of [`owner-questions.md`](../flow/references/owner-questions.md) §4. Epic path: re-render the epic body from every child's artifact as §6 of that file composes it, held children included with their PR URLs, and replace it by §6's update rule as a resolver runs it — §7 with `<ACTION>` `replace` and the marker's `ticket=` value as `<TICKET>`. `none` → report that PR #`<N>` has no questions comment of yours to update; nothing new is posted.
 2. **The outcome note.** When at least one outcome was written this run, one signed note ([`pr-comments.md`](../review/references/pr-comments.md) §1, *Signing a note*) listing every outcome written this run, rendered under owner-questions §4's comment-delimiter and open-fence rules:
 
    ```

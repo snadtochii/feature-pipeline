@@ -47,10 +47,28 @@ export function isHeld(read, integrationBranch) {
 }
 
 /**
- * One ticket's landing: `{ reason: null, url, failing, … }` when it landed
- * (`draft` when its pull request into the base branch, or the integration pull
- * request it merged through, is a draft) or is held (`held`), else
- * `{ reason }`.
+ * Every landing has exactly one `state`:
+ * - `ready` — its pull request is open, ready, into the base branch;
+ * - `draft` — its own pull request into the base branch is a draft;
+ * - `merged-ready` / `merged-draft` — it merged into an `integration/*` branch
+ *   whose open pull request into the base branch is ready / a draft;
+ * - `held` — its draft pull request is open into the item's integration branch;
+ * - `waiting` — a `backlog` ticket blocked by a held or waiting one;
+ * - `terminal` — an epic's other child that is already terminal.
+ */
+const STATE = Object.freeze({
+  ready: { decided: true, ownDraft: false, merged: false },
+  draft: { decided: false, ownDraft: true, merged: false },
+  'merged-ready': { decided: true, ownDraft: false, merged: true },
+  'merged-draft': { decided: false, ownDraft: false, merged: true },
+  held: { decided: false, ownDraft: true, merged: false },
+  waiting: { decided: false, ownDraft: false, merged: false },
+  terminal: { decided: true, ownDraft: false, merged: false },
+});
+
+/**
+ * One ticket's landing: `{ reason: null, state, url, failing, shipFailed }`
+ * when it landed or is held, else `{ reason }`.
  */
 function landing(ticket, integrationBranch) {
   if (ticket === null || ticket.kind === 'unknown') {
@@ -61,24 +79,28 @@ function landing(ticket, integrationBranch) {
   }
   switch (ticket.kind) {
     case 'open-into-base':
-      return { reason: null, url: ticket.row.pr_url, failing: ticket.failing ?? 0, shipFailed: ticket.shipFailed === true, draft: ticket.draft === true };
+      return landed(ticket.draft === true ? 'draft' : 'ready', ticket.row.pr_url, ticket.failing ?? 0, ticket.shipFailed === true);
     case 'open-elsewhere':
       if (isHeld(ticket, integrationBranch)) {
-        return { reason: null, url: ticket.row.pr_url, failing: 0, held: true };
+        return landed('held', ticket.row.pr_url);
       }
       return { reason: 'pull request open into another branch' };
     case 'merged-into-integration':
       return ticket.last
-        ? { reason: null, url: ticket.last.url, failing: 0, draft: ticket.last.isDraft === true, merged: true }
+        ? landed(ticket.last.isDraft === true ? 'merged-draft' : 'merged-ready', ticket.last.url)
         : { reason: 'no open integration pull request' };
     default:
       return { reason: 'pull request not open' };
   }
 }
 
+function landed(state, url = null, failing = 0, shipFailed = false) {
+  return { reason: null, state, url, failing, shipFailed };
+}
+
 function otherLanding({ id, read }, integrationBranch) {
   if (CHILD_TERMINAL.has(read?.row?.status)) {
-    return { reason: null, failing: 0 };
+    return landed('terminal');
   }
   const entry = landing(read, integrationBranch);
   return entry.reason === null ? entry : { reason: `child ${id} not landed: ${entry.reason}` };
@@ -92,7 +114,7 @@ function otherLanding({ id, read }, integrationBranch) {
  */
 function markWaiting(entries, landings) {
   const marked = [...landings];
-  const pending = new Set(entries.filter((entry, i) => marked[i].held === true && entry.id !== null).map((entry) => entry.id));
+  const pending = new Set(entries.filter((entry, i) => marked[i].state === 'held' && entry.id !== null).map((entry) => entry.id));
   let grew = true;
   while (grew) {
     grew = false;
@@ -102,7 +124,7 @@ function markWaiting(entries, landings) {
         return;
       }
       if ((row.blocked_by ?? []).some((id) => pending.has(id))) {
-        marked[i] = { reason: null, failing: 0, waiting: true };
+        marked[i] = landed('waiting');
         pending.add(entry.id);
         grew = true;
       }
@@ -191,17 +213,16 @@ export function decideItem({ session, tickets, others = [], integrationBranch = 
     return stuck(unlanded?.reason ?? 'state unknown', itemNote(denied, []));
   }
   const note = itemNote(denied, landings);
-  const undecided = landings.some((entry) => entry.draft === true || entry.held === true || entry.waiting === true);
+  const undecided = landings.some((entry) => !STATE[entry.state].decided);
   if (undecided || integration?.isDraft === true) {
-    const prOf = (test) => landings.find((entry) => test(entry))?.url;
-    const ownDraft = (landed) => landed.held === true || (landed.draft === true && landed.merged !== true);
+    const prOf = (test) => landings.find((entry) => test(STATE[entry.state], entry.state))?.url;
     return {
       outcome: 'needs-decision',
       reason: null,
-      pr_url: integration?.url ?? prOf((entry) => entry.merged === true) ?? prOf((entry) => entry.held === true) ?? prUrl,
+      pr_url: integration?.url ?? prOf((state) => state.merged) ?? prOf((_, name) => name === 'held') ?? prUrl,
       note,
       links,
-      awaiting: entries.filter((entry, i) => entry.id !== null && ownDraft(landings[i])).map((entry) => entry.id),
+      awaiting: entries.filter((entry, i) => entry.id !== null && STATE[landings[i].state].ownDraft).map((entry) => entry.id),
     };
   }
   return { outcome: 'shipped', reason: null, pr_url: landings[0].url, note, links, awaiting: [] };

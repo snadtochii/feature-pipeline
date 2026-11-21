@@ -40,11 +40,7 @@ Canonical logic for resolve's storage-touching steps in fs-native storage mode. 
 ## §3 Questions artifact
 
 - **Read.** `Read` `<ticket-folder>/07-questions.md`, the folder located per §1. No file → the ticket has no questions artifact.
-- **Write.** Each outcome is two `Edit`s on the file just read, in this order, each in its own call:
-  1. The answered block: the match is its `## Q<n> — <summary>` heading through its `origin:` line, and the replacement carries the new `status:` line with the `resolution:` line directly after `origin:` ([`../../flow/references/owner-questions.md`](../../flow/references/owner-questions.md) §1).
-  2. The header: the `blocking:` and `suggestions:` lines set to the counts recomputed from every block as the file now reads.
-
-  The resolution text travels only as the tool's argument. The file is never staged or committed — [`commit.md`](../../build/references/commit.md) §1 excludes `claudedocs/`.
+- **Write.** Each outcome is one `Write` of the whole `07-questions.md` body, composed from the file as just read: the answered block's `status:` line changed and its `resolution:` line inserted directly after `origin:` ([`../../flow/references/owner-questions.md`](../../flow/references/owner-questions.md) §1), and the header's `blocking:` and `suggestions:` lines set to the counts recomputed from every block as the new body reads. The block, the counts and the header land together, so no read ever finds a resolved block under a header that still counts it open. The resolution text travels only as the tool's argument. The file is never staged or committed — [`commit.md`](../../build/references/commit.md) §1 excludes `claudedocs/`.
 - **Failure.** A failed edit is one report line naming the ticket and the question. The outcome already carried out stands — an inbox item exists, a commit is pushed — and the report says the artifact does not record it.
 
 ## §4 Worktree record and repository

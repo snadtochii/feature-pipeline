@@ -121,46 +121,8 @@ _— 📝 close note by <Model> on behalf of <LOGIN>_
 - The last two lines are the note footer and the marker, both outside any fence, the marker the last non-blank line. `<Model>`, `agent` and `<LOGIN>` follow `pr-comments.md` §1; a failed or invalid login read means no comment body is written, and the caller records why.
 - `blocking=` and `suggestions=` equal the artifact header's counts.
 - **Size.** A body over 65,000 characters drops suggestion blocks from the end until it fits, and adds the line `<k> suggestions omitted — see 07-questions.md on the ticket.` above the footer, where `<k>` is the number dropped. Blocking questions are never dropped, and the marker keeps the full counts.
-- **Idempotency.** The poster scans the viewer's own issue comments on the PR for a questions marker naming the ticket, whichever runtime posted it, and posts only when there is none, as one Bash call aimed at the repository root:
-
-  ```bash
-  cd "<root>" || exit 2
-  VIEWER=$(gh api user --jq .login) \
-    && PR_JSON=$(gh pr view "<N>" --json comments) \
-    && [ -n "$VIEWER" ] \
-    || { echo "questions scan failed" >&2; exit 2; }
-  printf '%s' "$PR_JSON" \
-    | jq -r --arg viewer "$VIEWER" '.comments[] | select(.author.login == $viewer) | .body' \
-    | grep -qE -- '<!-- fp-questions agent=(claude|codex) source=close ticket=<TICKET-ID> '
-  rc=$?
-  if [ "$rc" -eq 0 ]; then echo "already-posted"; exit 0; fi
-  if [ "$rc" -ne 1 ]; then echo "questions scan failed" >&2; exit 2; fi
-  gh pr comment "<N>" --body-file "<posted body>"
-  ```
-
-  `<N>` is the PR number, parsed as an integer from the PR's URL; `<TICKET-ID>` is the ticket ID the caller names, written into the pattern as a literal because it is validated (§5), and the pattern matches either `agent` value, so a re-entry under the other runtime finds the comment and the PR keeps one; `VIEWER` and `PR_JSON` are loaded by command substitution, as in `pr-comments.md` §3. `already-posted` means the comment exists. Exit 2, or a failed post, posts nothing more: the PR stands, and the caller records why.
-- **Update.** The PR keeps one questions comment per ticket. A resolver re-renders it from the artifact as it reads after the resolver's writes — open questions only, under the rules above — and replaces the viewer's own comment carrying a `source=close` marker for the ticket, whichever runtime posted it. The new body keeps the `close note` footer and the `source=close` marker, so the scan above and every reader of the marker still find it, and carries the recomputed counts. With both counts 0 it is the zero-count shape of §6 under this section's heading: the heading, the line `0 blocking, 0 suggestions.`, the footer and a marker with zero counts. A PR with no viewer-owned questions comment gets no new one, and the caller reports it. One Bash call aimed at the repository root:
-
-  ```bash
-  cd "<root>" || exit 2
-  VIEWER=$(gh api user --jq .login) \
-    && COMMENTS=$(gh api --paginate "repos/<owner/repo>/issues/<N>/comments") \
-    && [ -n "$VIEWER" ] \
-    || { echo "questions scan failed" >&2; exit 2; }
-  ID=$(printf '%s' "$COMMENTS" | jq -rs --arg viewer "$VIEWER" \
-    '[.[][] | select(.user.login == $viewer) | select(.body | test("<!-- fp-questions agent=(claude|codex) source=close ticket=<TICKET-ID> ")) | .id] | first // empty') \
-    || { echo "questions scan failed" >&2; exit 2; }
-  case "$ID" in
-    *[!0-9]*) echo "questions scan failed" >&2; exit 2 ;;
-  esac
-  if [ -n "$ID" ]; then
-    gh api -X PATCH "repos/<owner/repo>/issues/comments/$ID" -F body=@"<posted body>" >/dev/null && echo "updated"
-  else
-    echo "none"
-  fi
-  ```
-
-  `<N>` is the PR number, parsed as an integer from the PR's URL; `<owner/repo>` is the repository the resolver bound; `<TICKET-ID>` is written into the pattern as a literal because it passed §5's pattern; the comment ID is used only after the digits-only check. `none` means there is no comment to replace. Exit 2, or a failed PATCH, changes nothing on the PR, and the caller records why.
+- **Idempotency.** The poster posts only when the viewer has no questions comment for the ticket on the PR, whichever runtime posted it: §7 with `<ACTION>` `post-once`, `<SOURCE>` `close` and `<TICKET>` the ticket ID. `already-posted` means the comment exists.
+- **Update.** The PR keeps one questions comment per ticket. A resolver re-renders it from the artifact as it reads after the resolver's writes — open questions only, under the rules above — and replaces the viewer's own `source=close` comment for the ticket: §7 with `<ACTION>` `replace`, `<SOURCE>` `close` and `<TICKET>` the ticket ID. The new body keeps the `close note` footer and the `source=close` marker, so §7 and every reader of the marker still find it, and carries the recomputed counts. With both counts 0 it is the zero-count shape of §6 under this section's heading: the heading, the line `0 blocking, 0 suggestions.`, the footer and a marker with zero counts. `none` means the PR has no viewer-owned questions comment, and the caller reports it.
 
 ## §5 Untrusted text
 
@@ -203,29 +165,47 @@ _— 📝 ship note by <Model> on behalf of <LOGIN>_
 - **Size.** A body over 65,000 characters drops suggestion blocks from the last child backwards until it fits, and adds the line `<k> suggestions omitted — see each child's 07-questions.md on the ticket.` above the footer. Blocking questions are never dropped, and the marker keeps the full sums.
 - **Footer and marker.** The last two lines are the ship note footer and the marker, both outside any fence, the marker the last non-blank line. `ticket=` is the epic ID, or, for an integration branch with no epic, the branch name's suffix after `integration/`; a value failing §5's pattern means no comment. `<Model>`, `agent` and `<LOGIN>` follow `pr-comments.md` §1; a failed or invalid login read means no comment body is written, and the caller records why.
 - **No open questions.** With both sums 0 the body is the heading, the line `0 blocking, 0 suggestions.`, the footer and a marker with zero counts. It is posted only to replace an existing comment, never as a new one.
-- **Update rule.** The PR keeps one such comment, replaced in place on every run. The poster finds the viewer's own comment carrying a `source=ship` marker for the epic, whichever runtime posted it, and replaces it, or posts a new one when there is none and `<total>` (the two sums added) is above 0, as one Bash call aimed at the repository root:
+- **Update rule.** The PR keeps one such comment, replaced in place on every run: §7 with `<SOURCE>` `ship`, `<TICKET>` the marker's `ticket=` value, and `<ACTION>` `replace-or-post` when the two sums added are above 0, else `replace`, so a zero-count body only ever replaces an existing comment.
 
-  ```bash
-  cd "<root>" || exit 2
-  VIEWER=$(gh api user --jq .login) \
-    && COMMENTS=$(gh api --paginate "repos/<owner/repo>/issues/<N>/comments") \
-    && [ -n "$VIEWER" ] \
-    || { echo "questions scan failed" >&2; exit 2; }
-  ID=$(printf '%s' "$COMMENTS" | jq -rs --arg viewer "$VIEWER" \
-    '[.[][] | select(.user.login == $viewer) | select(.body | test("<!-- fp-questions agent=(claude|codex) source=ship ticket=<EPIC-ID> ")) | .id] | first // empty') \
-    || { echo "questions scan failed" >&2; exit 2; }
-  case "$ID" in
-    *[!0-9]*) echo "questions scan failed" >&2; exit 2 ;;
-  esac
-  if [ -n "$ID" ]; then
-    gh api -X PATCH "repos/<owner/repo>/issues/comments/$ID" -F body=@"<posted body>" >/dev/null && echo "updated"
-  elif [ "<total>" -gt 0 ]; then
-    gh pr comment "<N>" --repo "<owner/repo>" --body-file "<posted body>" && echo "posted"
-  else
-    echo "none"
-  fi
-  ```
+  A resolver uses the same rule after its writes, re-rendering the whole body from the children's artifacts as this section composes it, held children included, with `<ACTION>` `replace`: it replaces the existing comment and never posts a new one.
 
-  `<N>` is the PR number, parsed as an integer from the PR's URL; `<owner/repo>` is the repository ship's run bound; `<EPIC-ID>` is written into the pattern as a literal because it passed §5's pattern; `<total>` is the integer sum; the comment ID is used only after the digits-only check. Exit 2, or a failed post, posts nothing more: the PR stands, and the caller records why.
+## §7 Finding and writing a questions comment
 
-  A resolver uses the same rule after its writes, re-rendering the whole body from the children's artifacts as this section composes it, held children included, and with `<total>` written as `0`: it replaces the existing comment and never posts a new one.
+The one scan and the one write behind every `fp-questions` consumer — §4, §6, the finalizer and the resolver all run this script with their parameters and restate none of it. One Bash call aimed at the repository root:
+
+```bash
+cd "<root>" || exit 2
+VIEWER=$(gh api user --jq .login) \
+  && COMMENTS=$(gh api --paginate "repos/<owner/repo>/issues/<N>/comments") \
+  && [ -n "$VIEWER" ] \
+  || { echo "questions scan failed" >&2; exit 2; }
+FOUND=$(printf '%s' "$COMMENTS" | jq -rs --arg viewer "$VIEWER" --arg source "<SOURCE>" --arg ticket "<TICKET>" '
+  .[][] | select(.user.login == $viewer) | .id as $id
+  | (.body | split("\n") | map(select(test("\\S"))) | last // "")
+  | capture("^<!-- fp-questions agent=(?<agent>claude|codex) source=(?<source>close|ship) ticket=(?<ticket>[A-Za-z0-9_-]+) blocking=(?<blocking>[0-9]+) suggestions=(?<suggestions>[0-9]+) -->\\s*$")
+  | select(($source == "" or .source == $source) and ($ticket == "" or .ticket == $ticket))
+  | "\($id) \(.source) \(.ticket) \(.blocking) \(.suggestions)"') \
+  || { echo "questions scan failed" >&2; exit 2; }
+if [ "<ACTION>" = list ]; then printf '%s\n' "$FOUND" | sed '/^$/d'; exit 0; fi
+ID=$(printf '%s\n' "$FOUND" | sed '/^$/d' | tail -n 1 | cut -d' ' -f1)
+case "$ID" in
+  *[!0-9]*) echo "questions scan failed" >&2; exit 2 ;;
+esac
+if [ -n "$ID" ] && [ "<ACTION>" = post-once ]; then
+  echo "already-posted"
+elif [ -n "$ID" ]; then
+  gh api -X PATCH "repos/<owner/repo>/issues/comments/$ID" -F body=@"<posted body>" >/dev/null && echo "updated"
+elif [ "<ACTION>" = replace ]; then
+  echo "none"
+else
+  gh pr comment "<N>" --repo "<owner/repo>" --body-file "<posted body>" && echo "posted"
+fi
+```
+
+- **Parameters.** `<N>` is the PR number, parsed as an integer from the PR's URL, and `<owner/repo>` the repository the caller bound. `<SOURCE>` is `close`, `ship` or empty; `<TICKET>` is an ID that passed §5's pattern, or empty; an empty filter matches every value. `<ACTION>` is one of:
+  - `list` — print the matching comments, oldest first, one `<id> <source> <ticket> <blocking> <suggestions>` line each, and change nothing;
+  - `post-once` — post `<posted body>` only when no comment matches (`posted`), else `already-posted`;
+  - `replace` — replace the newest matching comment (`updated`), else `none`, never posting;
+  - `replace-or-post` — replace the newest matching comment, else post a new one.
+- **What matches.** A comment the viewer authored whose last non-blank line is a complete questions marker, whichever runtime posted it, the signed-post rule of [`pr-comments.md`](../../review/references/pr-comments.md) §9: a marker quoted mid-body, or another account's, never matches. Every page of the PR's comments is read.
+- **Failure.** Exit 2, or a failed PATCH or post, changes nothing more on the PR, and the caller records why. The comment ID is used only after the digits-only check; no comment body or question text reaches a command line (§5).
