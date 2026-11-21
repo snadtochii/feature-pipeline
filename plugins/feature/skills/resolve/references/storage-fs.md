@@ -5,7 +5,7 @@ Canonical logic for resolve's storage-touching steps in fs-native storage mode. 
 ## §1 Locate
 
 - **A ticket ID** resolves by the search order of [`ticket-resolution-fs.md`](../../flow/references/ticket-resolution-fs.md) Step 1 — `backlog/`, `in-progress/`, `review/`, `done/`, then the nested children under `**/tasks/<id>/` — with no question to the user: no match stops the run with `<ID> not found in claudedocs/tickets/.` The folder holds `01-spec.md` for a solo ticket or a child, and `prd.md` for an epic, whose frontmatter carries `kind: epic`.
-- **An epic** is located by `Glob` `claudedocs/tickets/*/<EPIC-ID>/prd.md`, and must carry `kind: epic`. Its children are the IDs of its `children:` frontmatter, in that order, each matching `^[A-Za-z0-9_-]+$` and resolving to `claudedocs/tickets/*/<EPIC-ID>/tasks/<ID>/01-spec.md`; a declared child with no spec has no artifact to walk.
+- **An epic** is located by `Glob` `claudedocs/tickets/*/<EPIC-ID>/prd.md`, and must carry `kind: epic`. For a `source=ship` marker's `ticket=`, no such file, or one without `kind: epic`, means no epic carries that ID rather than a stop. Its children are the IDs of its `children:` frontmatter, in that order, each matching `^[A-Za-z0-9_-]+$` and resolving to `claudedocs/tickets/*/<EPIC-ID>/tasks/<ID>/01-spec.md`; a declared child with no spec has no artifact to walk.
 - **Before every read or write.** Locate again immediately before each artifact read or write. A ticket's folder moves between state folders while a PR is open, so a path from an earlier step is never reused. The result is an absolute path into the project root's checkout, even when the code work runs in a worktree.
 
 ## §2 Linkage evidence
@@ -50,7 +50,7 @@ Canonical logic for resolve's storage-touching steps in fs-native storage mode. 
 ## §4 Worktree record and repository
 
 - **Worktree record.** The `## Worktree` section of `<ticket-folder>/03-implementation.md` — its `wt-path`, `branch` and `repo-root` lines — read with `Read` when `Glob` shows the file. No file, or no section, is no record.
-- **Repository.** The in-place checkout for implement now is chosen from the ticket's `repos:` frontmatter — the epic's own `repos:` on the epic path:
+- **Repository.** The in-place checkout for implement now is chosen from the ticket's `repos:` frontmatter — the epic's own `repos:` on the epic path, and the question's ticket's own `repos:` on an integration branch with no epic:
   - no `repos:` → the project root;
   - exactly one entry → the in-place repository of [`ticket-resolution-fs.md`](../../flow/references/ticket-resolution-fs.md) Step 3, with its entry check and its `.git` check;
   - two or more entries → the entry, among those passing that check, whose `origin` remote names the PR's `<owner>/<repo>`.

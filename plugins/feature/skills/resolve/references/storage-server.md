@@ -5,6 +5,7 @@ Canonical logic for resolve's storage-touching steps in server-native storage mo
 ## §1 Locate
 
 - **A ticket ID** resolves with `pipeline_get_ticket`: no such ticket stops the run with `<ID> not found on the server.`, and any other tool failure stops it loudly. The row's `kind: epic` marks an epic.
+- **A `source=ship` marker's `ticket=`** is located the same way, except that no such ticket, or a row without `kind: epic`, means no epic carries that ID rather than a stop.
 - **An epic's** children are the rows `pipeline_list_tickets` returns whose `parent_id` is the epic's ID, filtered client-side and taken in ID order. Every listed row exists, so none is skipped.
 - **Before every read or write.** Artifacts are addressed by the ticket ID and the artifact name, so nothing is located again between steps. Code work may run in a worktree; artifacts never pass through it.
 
