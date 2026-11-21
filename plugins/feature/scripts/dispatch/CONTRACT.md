@@ -486,10 +486,12 @@ request, so the dispatcher looks it up once with the same `gh pr list --head
 <integration branch> --base <base> …` call. That lookup is not retried; a failure, or no
 open pull request, leaves the item to record the held ticket's own draft.
 
-After the decision, the dispatcher reads the questions artifact (§6) of every ticket in
-the item's `tickets`, then its `others`, one after another, retrying a failed read once
-2 seconds later. What it collects goes into the report and the inbox item (Questions) and
-never into `runs.json`; a read changes no outcome and no exit code.
+After a `needs-decision` or `stuck` decision, the dispatcher reads the questions artifact
+(§6) of every ticket in the item's `tickets`, then its `others`, one after another,
+retrying a failed read once 2 seconds later. What it collects goes into the report and the
+inbox item (Questions) and never into `runs.json`; a read changes no outcome and no exit
+code. A `shipped` item reads nothing: a clean pass writes no questions artifact, so one
+left by an earlier run would list questions that no longer wait on the owner.
 
 The run stops at the first `stuck` item: every later item stays `not dispatched` with
 reason `run stopped at <ID>`. A `needs-decision` item does not stop it: the next item is
@@ -625,7 +627,7 @@ One entry is collected per ticket, in dispatch order:
 | It has no artifact, in a `needs-decision` item whose own draft or held pull request it is | `<ID>: no questions recorded — see the PR`. |
 | Any other — no artifact, or no open question | Nothing. |
 
-An item that was never dispatched, or was interrupted, reads nothing.
+An item that shipped, was never dispatched, or was interrupted, reads nothing.
 
 ### The document
 
@@ -940,7 +942,7 @@ walked child that did not merge beside a reused integration pull request, a dire
 request with failing checks, a labelled direct pull request that ships with a note while the
 next item runs, a pull-request read with no label answer, a solo draft that needs a decision
 while the next item ships (its questions in the report and the inbox item, never in
-`runs.json`), an epic with a held child and a waiting dependent recorded against the
+`runs.json`, and the shipped item's questions artifact left unread), an epic with a held child and a waiting dependent recorded against the
 integration pull request its lookup found, a child item held on its epic's integration
 branch that needs a decision while the next item ships, a stuck ticket with no pull request whose
 questions still reach the report, an unreadable questions artifact, a draft with no

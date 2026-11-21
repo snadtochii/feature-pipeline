@@ -744,7 +744,10 @@ export function sessionCases(kit) {
       const inbox = [];
       try {
         fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.1`, 'OPEN main false true\n');
-        const questions = { 'ABC-1': questionsBody('ABC-1', [[1, 'blocking', 'open', 'pick a cache'], [2, 'suggestion', 'open', 'rename | the <!-- flag -->']]) };
+        const questions = {
+          'ABC-1': questionsBody('ABC-1', [[1, 'blocking', 'open', 'pick a cache'], [2, 'suggestion', 'open', 'rename | the <!-- flag -->']]),
+          'ABC-2': questionsBody('ABC-2', [[1, 'blocking', 'open', 'left by an earlier run']]),
+        };
         await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1'), 'ABC-2': shippedRow('ABC-2') }, questions, inbox }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `draft: exit ${res.status} ${res.stdout}`);
@@ -762,6 +765,7 @@ export function sessionCases(kit) {
             assert(inbox[0].body.body.includes(line), `inbox body lacks ${line}`);
           }
           assert(!report.includes('<!-- flag'), 'an unescaped comment delimiter in the report');
+          assert(!report.includes('left by an earlier run') && !inbox[0].body.body.includes('left by an earlier run'), 'a shipped item\'s questions artifact was read');
         });
       } finally {
         fs.rmSync(w.dir, { recursive: true, force: true });

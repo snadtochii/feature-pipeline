@@ -4,7 +4,7 @@
 // One `gh pr list` call per invocation, one `gh pr view` per dispatched ticket,
 // one `gh pr checks` per ticket with a pull request open into the base branch,
 // and one more `gh pr list` per ticket merged into an integration branch and per
-// epic item with a child held on its integration branch, each run in the
+// item with a ticket held on its integration branch, each run in the
 // project root with an argument vector. `countOpenPrs`
 // is pure: the number of dispatch slots held
 // by open PRs the dispatcher recorded in runs.json and open PRs titled `<ID>:`

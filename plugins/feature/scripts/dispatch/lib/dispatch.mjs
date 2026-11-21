@@ -182,7 +182,7 @@ function integrationLookup(reads, integrationBranch, { projectRoot, env, baseBra
   if (integrationBranch === null) {
     return null;
   }
-  if (!reads.some((read) => isHeld(read, integrationBranch)) ||reads.some((read) => read?.kind === 'merged-into-integration')) {
+  if (!reads.some((read) => isHeld(read, integrationBranch)) || reads.some((read) => read?.kind === 'merged-into-integration')) {
     return null;
   }
   const found = openPrFromHead({ projectRoot, env, head: integrationBranch, base: baseBranch });
@@ -208,7 +208,7 @@ async function readQuestions(id, { access, projectId, fetchImpl, retryMs }) {
 }
 
 /**
- * Collect one dispatched item's questions into `questions`: one entry per
+ * Collect one needs-decision or stuck item's questions into `questions`: one entry per
  * ticket of its `tickets`, then its `others`, that has open questions
  * (`{ item, ticket, pr_url, questions }`), whose artifact is unreadable
  * (`unreadable: true`), or whose own draft awaits the owner with no artifact
@@ -328,7 +328,9 @@ export async function dispatchItems(items, ctx) {
     if (decision.note !== null) {
       notes.push(`${item.id}: ${decision.note}`);
     }
-    await collectQuestions(item, decision, questions, { ...ctx, retryMs });
+    if (decision.outcome !== 'shipped') {
+      await collectQuestions(item, decision, questions, { ...ctx, retryMs });
+    }
     if (decision.outcome === 'stuck') {
       leaveRest(i + 1, `run stopped at ${item.id}`);
       return { started, stopReason: decision.reason };

@@ -201,7 +201,7 @@ const isStringArray = (value) => Array.isArray(value) && value.every((item) => t
 
 /**
  * Read one ticket: `{ found: false }` on 404, else
- * `{ found: true, row: { id, status, kind, pr_url, blocked_by } }`, `blocked_by`
+ * `{ found: true, row: { id, status, kind, pr_url, blocked_by, parent_id } }`, `blocked_by`
  * empty unless the server sent an array of strings. Throws ComputeError on any
  * other failure, so the caller decides what an unknown state means.
  */
