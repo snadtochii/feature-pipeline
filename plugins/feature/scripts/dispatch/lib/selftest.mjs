@@ -24,9 +24,10 @@ import { DISPATCH_DEFAULTS, FS_NATIVE_REFUSAL, loadDispatchConfig, validateConfi
 import { LOCK_NAME, RECLAIM_NAME, STALE_MS, UNREADABLE_GRACE_MS, acquireLock, gitCommonDir, holdsLock, readOwner, releaseLock } from './lock.mjs';
 import { onPath } from './preconditions.mjs';
 import { countOpenPrs, prSlots } from './prs.mjs';
+import { parseQuestions, questionCell } from './questions.mjs';
 import { renderReport } from './report.mjs';
 import { admit, compareIds, selectCandidates, selectEligible } from './select.mjs';
-import { READ_NAMES, listTickets, resolveServerAccess } from './server.mjs';
+import { QUESTIONS_ARTIFACT, READ_NAMES, getQuestions, getTicket, listTickets, resolveServerAccess } from './server.mjs';
 import { RUN_ID_RE, newRunId, projectNameFor, stateDirFor } from './state.mjs';
 import { shipArgv, syncArgv } from './dispatch.mjs';
 import { sessionCases } from './selftest-sessions.mjs';
@@ -210,10 +211,12 @@ function e2eRows() {
 /**
  * A routing stand-in for the server, answering a request that carries the
  * bearer token (403 otherwise): the ticket list, one ticket from `tickets`
- * (404 when absent), and the inbox capture, whose bodies are pushed to
- * `inbox`. Every request is pushed to `seen`.
+ * (404 when absent), one ticket's questions artifact from `questions` (a
+ * string is the artifact's text, anything else the whole answer; 404 when
+ * absent), and the inbox capture, whose bodies are pushed to `inbox`. Every
+ * request is pushed to `seen`.
  */
-function stubHandler({ rows = [], tickets = {}, inbox = [], inboxStatus = 201, seen = [] } = {}) {
+function stubHandler({ rows = [], tickets = {}, questions = {}, inbox = [], inboxStatus = 201, seen = [] } = {}) {
   return (req, res) => {
     seen.push({ method: req.method, url: req.url, authorization: req.headers.authorization });
     const send = (status, body) => {
@@ -227,8 +230,17 @@ function stubHandler({ rows = [], tickets = {}, inbox = [], inboxStatus = 201, s
     }
     const { pathname } = new URL(req.url, 'http://stub.invalid');
     const one = /^\/api\/pipeline\/tickets\/([^/]+)$/.exec(pathname);
+    const artifact = /^\/api\/pipeline\/tickets\/([^/]+)\/artifacts\/07-questions\.md$/.exec(pathname);
     if (req.method === 'GET' && pathname === '/api/pipeline/tickets') {
       send(200, rows);
+    } else if (req.method === 'GET' && artifact !== null) {
+      const id = decodeURIComponent(artifact[1]);
+      const answer = questions[id];
+      if (answer === undefined) {
+        send(404, {});
+      } else {
+        send(200, typeof answer === 'string' ? { project_id: PROJECT_ID, ticket_id: id, name: '07-questions.md', body: answer, verdict: null } : answer);
+      }
     } else if (req.method === 'GET' && one !== null) {
       const ticket = tickets[decodeURIComponent(one[1])];
       send(ticket === undefined ? 404 : 200, ticket ?? {});
@@ -269,7 +281,7 @@ function world(label, { config, ghOut = '[]', branch = 'main' } = {}) {
   const ghFile = file('gh-out.json', ghOut);
   const files = {
     FAKE_GH_OUT: ghFile,
-    FAKE_GH_VIEW_OUT: file('gh-view.txt', `OPEN ${branch} false\n`),
+    FAKE_GH_VIEW_OUT: file('gh-view.txt', `OPEN ${branch} false false\n`),
     FAKE_GH_HEAD_OUT: file('gh-head.json', '[]'),
     FAKE_GH_CHECKS_OUT: file('gh-checks.txt', '0\n'),
     FAKE_CLAUDE_SYNC_OUT: file('sync-out.json', `${JSON.stringify(resultEvent('sess-sync'))}\n`),
@@ -287,7 +299,14 @@ function worldEnv(w, url, extra = {}) {
 }
 
 /** The row the server answers for an item after a shipped session. */
-const shippedRow = (id, fields = {}) => ({ id, status: 'in-review', kind: 'solo', pr_url: `https://github.com/acme/my-app/pull/${id.replace(/\D/g, '')}`, ...fields });
+const shippedRow = (id, fields = {}) => ({ id, status: 'in-review', kind: 'solo', pr_url: `https://github.com/acme/my-app/pull/${id.replace(/\D/g, '')}`, blocked_by: [], ...fields });
+
+/** A `07-questions.md` body for `ticket` holding `blocks`, each `[n, kind, status, summary]`, the header counting the open ones. */
+function questionsBody(ticket, blocks, tail = '') {
+  const open = (kind) => blocks.filter(([, k, status]) => k === kind && status === 'open').length;
+  const rendered = blocks.map(([n, kind, status, summary]) => `## Q${n} — ${summary}\nkind: ${kind}\nstatus: ${status}\norigin: rough-edge\n\n### Context\nevidence\n\n### Options\n1. one (recommended)\n2. two\n\n### Outcomes\nimplement now: a\nignore: b\nfile for later: c\n`);
+  return `ticket: ${ticket}\nblocking: ${open('blocking')}\nsuggestions: ${open('suggestion')}\n\n${rendered.join('\n')}${tail}`;
+}
 
 const CASES = [
   ['argv: rejections exit 2 before anything runs', async () => {
@@ -445,6 +464,67 @@ const CASES = [
     await rejectsKind(() => listTickets({ access: resolveServerAccess({ PERSONAL_SERVER_URL: closedUrl }, undefined), projectId: PROJECT_ID }), ComputeError, 'server unreachable at');
   }],
 
+  ['server: one ticket\'s row and its questions artifact', async () => {
+    const seen = [];
+    const body = questionsBody('ABC-1', [[1, 'blocking', 'open', 'pick one']]);
+    const tickets = {
+      'ABC-1': shippedRow('ABC-1', { blocked_by: ['ABC-0'] }),
+      'ABC-2': shippedRow('ABC-2', { blocked_by: 'ABC-0' }),
+      'ABC-3': { id: 'ABC-3', status: 'backlog' },
+    };
+    const questions = {
+      'ABC-1': body,
+      'ABC-4': { ticket_id: 'ABC-5', name: '07-questions.md', body },
+      'ABC-5': { ticket_id: 'ABC-5', name: '06-summary.md', body },
+      'ABC-6': { ticket_id: 'ABC-6', name: '07-questions.md', body: null },
+    };
+    await withStub(stubHandler({ tickets, questions, seen }), async (url) => {
+      const access = resolveServerAccess({ PERSONAL_SERVER_URL: url, PERSONAL_SERVER_CLIENT_TOKEN: TOKEN }, undefined);
+      const ticket = (ticketId) => getTicket({ access, projectId: PROJECT_ID, ticketId });
+      const read = (ticketId) => getQuestions({ access, projectId: PROJECT_ID, ticketId });
+      equal((await ticket('ABC-1')).row.blocked_by, ['ABC-0'], 'the row keeps blocked_by');
+      equal([(await ticket('ABC-2')).row.blocked_by, (await ticket('ABC-3')).row.blocked_by], [[], []], 'a malformed or missing blocked_by reads empty');
+      equal(await read('ABC-1'), { found: true, body }, 'the artifact text');
+      equal(seen.at(-1).url, `/api/pipeline/tickets/ABC-1/artifacts/${QUESTIONS_ARTIFACT}?project_id=${PROJECT_ID}`, 'artifact route');
+      equal(await read('ABC-2'), { found: false }, 'a 404 is no questions');
+      for (const [id, why] of [['ABC-4', 'another ticket'], ['ABC-5', 'another artifact'], ['ABC-6', 'no text']]) {
+        await rejectsKind(() => read(id), ComputeError, 'something other than the questions artifact');
+        assert(seen.at(-1).url.includes(`/tickets/${id}/`), `${why}: route`);
+      }
+    });
+  }],
+
+  ['questions: the artifact parser and the report cell', () => {
+    const open = questionsBody('ABC-1', [[1, 'blocking', 'open', 'pick a cache'], [2, 'suggestion', 'ignored', 'rename it'], [3, 'suggestion', 'open', 'split the file']]);
+    equal(parseQuestions('ABC-1', open), { ok: true, questions: [{ id: 'Q1', kind: 'blocking', summary: 'pick a cache' }, { id: 'Q3', kind: 'suggestion', summary: 'split the file' }] }, 'open questions in the order written');
+    equal(parseQuestions('ABC-1', open.replace(/\n/g, '\r\n')).questions?.map((q) => q.id), ['Q1', 'Q3'], 'CRLF line endings');
+    equal(parseQuestions('ABC-2', open), { ok: false }, 'a header naming another ticket');
+    equal(parseQuestions('ABC-1', ''), { ok: false }, 'an empty body has no header');
+    equal(parseQuestions('ABC-1', null), { ok: false }, 'no text');
+    equal(parseQuestions('ABC-1', open.replace('blocking: 1', 'blocking: one')), { ok: false }, 'a count that is not an integer');
+    equal(parseQuestions('ABC-1', open.replace('kind: blocking', 'kind: urgent')), { ok: false }, 'a kind outside the grammar');
+    equal(parseQuestions('ABC-1', open.replace('status: ignored', 'status: maybe')), { ok: false }, 'a status outside the grammar');
+    const closed = questionsBody('ABC-1', [[1, 'blocking', 'implemented', 'done']]);
+    equal(parseQuestions('ABC-1', closed), { ok: true, questions: [] }, 'nothing open, counts zero');
+    equal(parseQuestions('ABC-1', closed.replace('blocking: 0', 'blocking: 1')), { ok: false }, 'counts above zero and nothing open');
+    equal(parseQuestions('ABC-1', 'ticket: ABC-1\nblocking: 0\nsuggestions: 0\n'), { ok: true, questions: [] }, 'a header alone');
+    const fenced = questionsBody('ABC-1', [[1, 'blocking', 'open', 'first']]).replace('evidence', 'evidence\n````\n## Q9 — not a question\n```\nstill inside\n````\nafter');
+    equal(parseQuestions('ABC-1', fenced).questions.map((q) => q.id), ['Q1'], 'a heading inside a fence is text');
+    const unclosed = questionsBody('ABC-1', [[1, 'blocking', 'open', 'first']]).replace('evidence', 'evidence\n~~~\n## Q2 — hidden\nkind: blocking\nstatus: open');
+    equal(parseQuestions('ABC-1', unclosed).questions.map((q) => q.id), ['Q1'], 'an unclosed fence leaves the blocks before it');
+    const deferral = questionsBody('ABC-1', [[1, 'blocking', 'open', 'first']], '\n## Deferral\nchecked: none\n- Q1: holds — x\n\n## Q2 — after the deferral\nkind: blocking\nstatus: open\n');
+    equal(parseQuestions('ABC-1', deferral).questions.map((q) => q.id), ['Q1'], 'the deferral section ends question parsing');
+    const twice = questionsBody('ABC-1', [[1, 'blocking', 'open', 'a'], [1, 'suggestion', 'open', 'b']]);
+    equal(parseQuestions('ABC-1', twice).questions.map((q) => q.id), ['Q1', 'Q1'], 'duplicate ids kept as written');
+
+    equal(questionCell('a\n  b'), 'a b', 'one line');
+    equal(questionCell('x <!-- y --> z'), 'x &lt;!-- y --&gt; z', 'comment delimiters escaped');
+    const exact = 'a'.repeat(200);
+    equal(questionCell(exact), exact, 'exactly 200 characters stays');
+    equal(questionCell(`${exact}b`), `${'a'.repeat(199)}…`, 'longer is capped at 200 with an ellipsis');
+    equal([...questionCell('é'.repeat(250))].length, 200, 'the cap counts characters');
+  }],
+
   ['selection: eligibility, epics, skips and order', () => {
     const { candidates, skips, notes } = selectCandidates(FIXTURE_ROWS, { tag: TAG, maxAgeDays: 14, now: NOW });
     equal(candidates.map((c) => [c.id, c.kind, c.tickets]), [
@@ -479,6 +559,23 @@ const CASES = [
       row('ABC-72', { kind: 'child', parent_id: 'ABC-70', status: 'done', tags: [] }),
     ], { tag: TAG, maxAgeDays: 14, now: NOW });
     equal(stalled.skips, [{ id: 'ABC-70', reason: 'no backlog children', detail: 'still open: ABC-71 (in-progress)' }], 'no backlog children names what is still open');
+    const partial = selectCandidates([
+      row('ABC-100', { kind: 'epic' }),
+      row('ABC-101', { kind: 'child', parent_id: 'ABC-100', status: 'partial-completion', tags: [] }),
+      row('ABC-102', { kind: 'child', parent_id: 'ABC-100', status: 'in-review', tags: [] }),
+      row('ABC-103', { kind: 'child', parent_id: 'ABC-100', tags: [] }),
+      row('ABC-110', { kind: 'epic' }),
+      row('ABC-111', { kind: 'child', parent_id: 'ABC-110', status: 'partial-completion', tags: [] }),
+      row('ABC-112', { kind: 'child', parent_id: 'ABC-110', status: 'done', tags: [] }),
+      row('ABC-120', { status: 'partial-completion' }),
+      row('ABC-121', { blocked_by: ['ABC-120'] }),
+    ], { tag: TAG, maxAgeDays: 14, now: NOW });
+    equal(partial.candidates.map((c) => [c.id, c.tickets, c.others]), [['ABC-100', ['ABC-103'], ['ABC-102']]], 'a partial-completion child is terminal for its epic');
+    equal(partial.skips, [
+      { id: 'ABC-110', reason: 'no backlog children', detail: null },
+      { id: 'ABC-120', reason: 'not backlog', detail: null },
+      { id: 'ABC-121', reason: 'blocked', detail: 'waiting on ABC-120 (partial-completion)' },
+    ], 'partial-completion children leave no detail; a partial-completion solo is not backlog and still blocks');
     equal(skips.find((s) => s.id === 'ABC-3').detail, 'waiting on ABC-99 (not found)', 'missing blocker detail');
     equal(skips.find((s) => s.id === 'ABC-8').detail, 'waiting on ABC-5 (in-progress)', 'terminal blocker passes');
     equal(skips.find((s) => s.id === 'ABC-40').detail, 'waiting on ABC-5 (in-progress)', 'external child blocker blocks the epic');
@@ -688,9 +785,41 @@ const CASES = [
       notes: [],
     });
     const headings = md.split('\n').filter((line) => line.startsWith('## '));
-    equal(headings, ['## Outcome', '## Sync', '## Dispatched', '## Skips', '## Caps', '## Preconditions', '## Notes'], 'sections');
+    equal(headings, ['## Outcome', '## Sync', '## Dispatched', '## Questions', '## Skips', '## Caps', '## Preconditions', '## Notes'], 'sections');
+    assert(md.includes('## Questions\n\nNone.\n'), 'an empty Questions section');
+    const draftPr = 'https://github.com/acme/my-app/pull/4';
+    const asked = renderReport({
+      run_id: '2026-10-14-a1b2c3',
+      items: [
+        { id: 'ABC-4', kind: 'solo', tickets: ['ABC-4'], outcome: 'needs-decision', pr_url: draftPr },
+        { id: 'ABC-5', kind: 'solo', tickets: ['ABC-5'], outcome: 'stuck', pr_url: null },
+      ],
+      questions: [
+        { item: 'ABC-4', ticket: 'ABC-4', pr_url: draftPr, questions: [{ id: 'Q1', kind: 'blocking', summary: 'a | b <!-- c -->' }, { id: 'Q3', kind: 'suggestion', summary: 'x'.repeat(201) }] },
+        { item: 'ABC-5', ticket: 'ABC-5', pr_url: null, questions: [{ id: 'Q1', kind: 'blocking', summary: 'no database' }] },
+        { item: 'ABC-6', ticket: 'ABC-6', pr_url: null, unreadable: true },
+        { item: 'ABC-7', ticket: 'ABC-7', pr_url: draftPr, missing: true },
+      ],
+    });
+    const section = asked.slice(asked.indexOf('## Questions'), asked.indexOf('## Skips'));
+    equal(section.split('\n'), [
+      '## Questions',
+      '',
+      '| Question | Kind | Summary | Pull request |',
+      '|---|---|---|---|',
+      `| ABC-4 Q1 | blocking | a \\| b &lt;!-- c --&gt; | ${draftPr} |`,
+      `| ABC-4 Q3 | suggestion | ${'x'.repeat(199)}… | ${draftPr} |`,
+      '| ABC-5 Q1 | blocking | no database | — |',
+      '| ABC-6 | — | questions unreadable — see 07-questions.md on the ticket | — |',
+      `| ABC-7 | — | no questions recorded — see the PR | ${draftPr} |`,
+      '',
+      `- Next step for ABC-4: /feature:resolve ${draftPr}`,
+      '',
+      '',
+    ], 'the Questions section');
+    assert(asked.includes('Night dispatch 2026-10-14-a1b2c3: 0 shipped, 1 needs decision, 1 stuck, 0 skipped'), 'the summary counts needs-decision');
     assert(md.includes('- before: not run'), 'sync line');
-    assert(md.includes('Night dispatch 2026-10-14-a1b2c3: 0 shipped, 0 stuck, 3 skipped'), 'summary line under Outcome');
+    assert(md.includes('Night dispatch 2026-10-14-a1b2c3: 0 shipped, 0 needs decision, 0 stuck, 3 skipped'), 'summary line under Outcome');
     assert(md.includes('| ABC\\|1 | solo |'), 'cell not escaped');
     assert(md.includes('- ABC-3 — blocked (waiting on ABC-9 (in-progress))'), 'skip line');
     assert(md.includes('- open PRs: unknown / 3'), 'caps line');
@@ -738,7 +867,7 @@ const CASES = [
         const item = inbox[0].body;
         equal([item.source, item.project_id, item.metadata, 'project' in item], ['feature:dispatch', PROJECT_ID, { run_id: r.run_id }, false], 'inbox item fields');
         assert(!seen.some((s) => new URL(s.url, 'http://stub.invalid').pathname === '/api/projects'), 'a request reached /api/projects');
-        equal(item.body.split('\n')[0], `Night dispatch ${r.run_id}: 1 shipped, 0 stuck, 2 skipped`, 'inbox first line');
+        equal(item.body.split('\n')[0], `Night dispatch ${r.run_id}: 1 shipped, 0 needs decision, 0 stuck, 2 skipped`, 'inbox first line');
         assert(!item.body.includes(TOKEN), 'token in the inbox body');
         const calls = fs.readFileSync(w.files.FAKE_CLAUDE_ARGS, 'utf8').split('--\n').filter(Boolean).map((call) => call.split('\n').filter(Boolean));
         equal(calls.map((call) => call[0]), [w.repo, w.repo, w.repo], 'every child ran in the project root');
@@ -847,6 +976,7 @@ CASES.push(
     runEntry,
     e2eRows,
     shippedRow,
+    questionsBody,
     jsonl,
     initEvent,
     resultEvent,

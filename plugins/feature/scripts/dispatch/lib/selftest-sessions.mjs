@@ -83,7 +83,7 @@ function alive(pid) {
 }
 
 export function sessionCases(kit) {
-  const { assert, equal, tempDir, initRepo, writeConfig, commitAll, fakeBin, childEnv, world, worldEnv, withStub, stubHandler, runEntry, e2eRows, shippedRow, jsonl, initEvent, resultEvent, rateLimitEvent, PROJECT_ID, TOKEN } = kit;
+  const { assert, equal, tempDir, initRepo, writeConfig, commitAll, fakeBin, childEnv, world, worldEnv, withStub, stubHandler, runEntry, e2eRows, shippedRow, questionsBody, jsonl, initEvent, resultEvent, rateLimitEvent, PROJECT_ID, TOKEN } = kit;
 
   const readRuns = (w) => JSON.parse(fs.readFileSync(path.join(w.stateDir, 'runs.json'), 'utf8'));
   const claudeCalls = (w) =>
@@ -121,9 +121,9 @@ export function sessionCases(kit) {
       const decideOn = (s, tickets) => decideItem({ session: s, tickets });
       const decide = (s, t) => {
         const d = decideOn(s, Array.isArray(t) ? t : [t]);
-        return d.outcome === 'shipped' ? 'shipped' : d.reason;
+        return d.outcome === 'stuck' ? d.reason : d.outcome;
       };
-      const merged = (last = LAST) => ({ ...inReview({}, 'merged-into-integration'), last });
+      const merged = (last = LAST, isDraft = false, fields = {}) => ({ ...inReview(fields, 'merged-into-integration'), last: last === null ? null : { url: last, isDraft } });
       const matrix = [
         ['shipped', session(), inReview(), 'shipped'],
         ['two children merged, one last PR', session(), [merged(), merged()], 'shipped'],
@@ -155,25 +155,25 @@ export function sessionCases(kit) {
         equal(decide(s, t), want, label);
       }
       const noted = decideOn(session({}, { permission_denied: ['WebFetch'], result: { ...session().facts.result, permission_denials: ['Bash', 'WebFetch'] } }), [inReview()]);
-      equal([noted.outcome, noted.note], ['shipped', 'shipped with permission denials: Bash, WebFetch'], 'shipped with denials is noted');
+      equal([noted.outcome, noted.note], ['shipped', 'denied tools: Bash, WebFetch'], 'shipped with denials is noted');
       const red = (failing, fields = {}) => ({ ...inReview(fields), failing });
       equal(decideOn(session(), [red(2)]).outcome, 'shipped', 'failing checks do not stop the run');
-      equal(decideOn(session(), [red(2)]).note, `shipped with failing checks: ${PR} (2)`, 'failing checks are noted');
+      equal(decideOn(session(), [red(2)]).note, `failing checks: ${PR} (2)`, 'failing checks are noted');
       equal(decideOn(session(), [red(0)]).note, null, 'no failing checks, no note');
       equal(decideOn(session(), [red(null)]).note, null, 'unread checks, no note');
-      equal(decideOn(session({}, { permission_denied: ['Bash'] }), [red(1)]).note, `shipped with permission denials: Bash; shipped with failing checks: ${PR} (1)`, 'both notes');
-      equal(decideItem({ session: session(), tickets: [inReview()], others: [{ id: 'ABC-22', read: red(1, { pr_url: LAST }) }] }).note, `shipped with failing checks: ${LAST} (1)`, 'a walked child\'s failing checks are noted');
+      equal(decideOn(session({}, { permission_denied: ['Bash'] }), [red(1)]).note, `denied tools: Bash; failing checks: ${PR} (1)`, 'both notes');
+      equal(decideItem({ session: session(), tickets: [inReview()], others: [{ id: 'ABC-22', read: red(1, { pr_url: LAST }) }] }).note, `failing checks: ${LAST} (1)`, 'a walked child\'s failing checks are noted');
       const labelled = (fields = {}) => ({ ...inReview(fields), shipFailed: true });
       const onlyLabelled = decideOn(session(), [labelled()]);
       equal([onlyLabelled.outcome, onlyLabelled.reason, onlyLabelled.note], ['shipped', null, `labelled ship-failed: ${PR}`], 'a labelled pull request ships with a note');
       equal(decideOn(session(), [{ ...inReview(), shipFailed: false }]).note, null, 'an unlabelled pull request has no note');
-      equal(decideOn(session(), [{ ...red(1), shipFailed: true }]).note, `shipped with failing checks: ${PR} (1); labelled ship-failed: ${PR}`, 'the label sits beside failing checks');
+      equal(decideOn(session(), [{ ...red(1), shipFailed: true }]).note, `failing checks: ${PR} (1); labelled ship-failed: ${PR}`, 'the label sits beside failing checks');
       equal(decideOn(session(), [{ ...red(null), shipFailed: true }]).note, `labelled ship-failed: ${PR}`, 'unread checks leave the label clause alone');
       equal(decideItem({ session: session(), tickets: [inReview()], others: [{ id: 'ABC-22', read: labelled({ pr_url: LAST }) }] }).note, `labelled ship-failed: ${LAST}`, 'a walked child\'s label is noted');
       equal(decideOn(session(), [labelled(), labelled({ pr_url: LAST })]).note, `labelled ship-failed: ${PR}, ${LAST}`, 'two labelled tickets list both pull requests');
       equal(decideOn(session({ exit_code: 1 }), [labelled()]).note, null, 'a stuck item carries no label note');
       const deniedStuck = decideOn(session({}, { permission_denied: ['Bash'], result: { ...session().facts.result, permission_denials: ['Bash', 'Edit'] } }), [inReview({ status: 'in-progress', pr_url: null }, 'no-pr')]);
-      equal([deniedStuck.outcome, deniedStuck.reason, deniedStuck.note], ['stuck', 'not in review (in-progress)', 'stuck with permission denials: Bash, Edit'], 'a stuck item names its ticket\'s state and notes the denials');
+      equal([deniedStuck.outcome, deniedStuck.reason, deniedStuck.note], ['stuck', 'not in review (in-progress)', 'denied tools: Bash, Edit'], 'a stuck item names its ticket\'s state and notes the denials');
       equal(decideOn(session({ exit_code: 1 }, { permission_denied: ['Bash'] }), [inReview()]).note, null, 'a failed session carries no denial note');
       equal(decideOn(session({ exit_code: 1 }), [inReview()]).pr_url, PR, 'a stuck item keeps the row\'s pr_url');
       equal(decideOn(session(), [inReview({}, 'unknown')]).pr_url, PR, 'an unknown pull request state keeps the row\'s pr_url');
@@ -185,9 +185,41 @@ export function sessionCases(kit) {
       equal(withOthers([{ id: 'ABC-22', read: inReview({ status: 'in-progress' }) }]).reason, 'child ABC-22 not landed: not in review (in-progress)', 'a walked child left in progress');
       equal(withOthers([{ id: 'ABC-22', read: null }]).reason, 'child ABC-22 not landed: state unknown', 'a walked child that could not be read');
       const deniedChild = withOthers([{ id: 'ABC-22', read: openIntoBranch }], session({}, { permission_denied: ['Bash'] }));
-      equal([deniedChild.reason, deniedChild.note], ['child ABC-22 not landed: pull request open into another branch', 'stuck with permission denials: Bash'], 'a walked child\'s reason wins over denials, which are noted');
+      equal([deniedChild.reason, deniedChild.note], ['child ABC-22 not landed: pull request open into another branch', 'denied tools: Bash'], 'a walked child\'s reason wins over denials, which are noted');
+      equal(withOthers([{ id: 'ABC-22', read: inReview({ status: 'partial-completion', pr_url: null }, 'no-pr') }]).outcome, 'shipped', 'a walked partial-completion child is terminal');
       equal(withOthers([{ id: 'ABC-22', read: merged() }, { id: 'ABC-23', read: inReview({ status: 'done' }, 'no-pr') }]).pr_url, LAST, 'walked children merged or terminal ship, recording the first ticket\'s pull request');
       equal(decideItem({ session: session(), tickets: [], others: [{ id: 'ABC-22', read: merged() }] }).reason, 'state unknown', 'no tickets stays state unknown');
+
+      const BRANCH = 'integration/ABC-20';
+      const HELD = 'https://github.com/acme/my-app/pull/21';
+      const epic = (tickets, others = [], over = {}) => decideItem({ session: session(), tickets, others, integrationBranch: BRANCH, integration: null, ...over });
+      const draft = (fields = {}) => ({ ...inReview(fields), draft: true });
+      const held = (id = 'ABC-21', fields = {}) => ({ ...inReview({ id, pr_url: HELD, ...fields }, 'open-elsewhere'), base: BRANCH, draft: true });
+      const backlog = (id, blockedBy) => inReview({ id, status: 'backlog', pr_url: null, blocked_by: blockedBy }, 'no-pr');
+      const soloDraft = decideOn(session(), [draft()]);
+      equal([soloDraft.outcome, soloDraft.reason, soloDraft.pr_url, soloDraft.note], ['needs-decision', null, PR, null], 'a solo draft needs a decision');
+      equal(decideOn(session(), [{ ...inReview(), draft: false }]).outcome, 'shipped', 'a ready pull request ships');
+      const heldOnly = epic([held()]);
+      equal([heldOnly.outcome, heldOnly.pr_url], ['needs-decision', HELD], 'a held child with no integration pull request records its own draft');
+      equal(epic([held()], [], { integration: { url: LAST, isDraft: true } }).pr_url, LAST, 'the integration pull request found by the lookup is recorded');
+      const waitingOn = epic([held(), backlog('ABC-22', ['ABC-21']), backlog('ABC-23', ['ABC-22'])]);
+      equal([waitingOn.outcome, waitingOn.reason], ['needs-decision', null], 'backlog dependents of a held child wait, transitively');
+      equal(epic([backlog('ABC-22', ['ABC-21'])], [{ id: 'ABC-21', read: held() }]).outcome, 'needs-decision', 'a held walked child holds its waiting dependent');
+      equal(epic([held(), backlog('ABC-22', ['ABC-9'])]).reason, 'not in review (backlog)', 'a backlog ticket blocked by nothing held is not waiting');
+      equal(epic([backlog('ABC-22', ['ABC-23']), backlog('ABC-23', ['ABC-22'])]).reason, 'not in review (backlog)', 'a blocked_by cycle with nothing held terminates');
+      equal(epic([held(), inReview({ id: 'ABC-24', status: 'in-progress' })]).reason, 'not in review (in-progress)', 'a held child beside a failed one is stuck on the failed one');
+      const draftIntegration = epic([merged(LAST, true, { id: 'ABC-22' })]);
+      equal([draftIntegration.outcome, draftIntegration.pr_url], ['needs-decision', LAST], 'a child merged through a draft integration pull request');
+      equal(epic([merged(LAST, true), inReview({ status: 'in-progress' })]).reason, 'not in review (in-progress)', 'a draft integration pull request beside a child in progress is stuck');
+      equal(epic([held('ABC-21', {})], [], { integrationBranch: 'integration/ABC-30' }).reason, 'pull request open into another branch', 'a draft into another integration branch');
+      equal(epic([{ ...held(), draft: false }]).reason, 'pull request open into another branch', 'a ready pull request into the integration branch is not held');
+      equal(decideOn(session(), [held()]).reason, 'pull request open into another branch', 'a solo item has no integration branch to be held on');
+      equal(decideOn(session(), [{ ...draft({ status: 'partial-completion' }) }]).reason, 'not in review (partial-completion)', 'a degraded solo draft stays stuck');
+      equal(decideOn(session({ exit_code: 1 }), [draft()]).reason, 'exit 1', 'a draft after an unclean session is stuck on the session');
+      equal(epic([merged(LAST, false)], [], { integration: { url: LAST, isDraft: true } }).outcome, 'needs-decision', 'a draft integration pull request from the lookup');
+      equal(decideOn(session({}, { permission_denied: ['Bash'] }), [draft()]).note, 'denied tools: Bash', 'a needs-decision item notes its denied tools');
+      equal(epic([held(), merged(LAST, false, { id: 'ABC-22' })], [{ id: 'ABC-23', read: inReview({ id: 'ABC-23' }) }]).links, { 'ABC-21': HELD, 'ABC-22': LAST, 'ABC-23': PR }, 'each ticket links its own draft, its integration pull request, or its row\'s');
+      equal(decideOn(session({ exit_code: 1 }), [inReview({ id: 'ABC-1' })]).links, { 'ABC-1': PR }, 'a stuck item still links its tickets');
       const kinds = [
         ['OPEN', 'main', 'main', 'open-into-base'],
         ['OPEN', 'integration/ABC-20', 'main', 'open-elsewhere'],
@@ -214,9 +246,9 @@ export function sessionCases(kit) {
       equal(sync(session({ cap: 'timeout' }), ok).reason, 'timeout', 'sync timeout');
       equal(sync(session({ exit_code: null, spawnError: 'ENOENT' }), null).reason, 'no session', 'sync spawn error');
 
-      const items = [{ outcome: 'shipped' }, { outcome: 'stuck' }, { outcome: 'not dispatched' }];
+      const items = [{ outcome: 'shipped' }, { outcome: 'needs-decision' }, { outcome: 'needs-decision' }, { outcome: 'stuck' }, { outcome: 'not dispatched' }];
       const line = summaryLine({ runId: '2026-10-14-a1b2c3', items, skips: [{}, {}], notAdmitted: [{}] });
-      equal(line, 'Night dispatch 2026-10-14-a1b2c3: 1 shipped, 1 stuck, 4 skipped', 'summary line');
+      equal(line, 'Night dispatch 2026-10-14-a1b2c3: 1 shipped, 2 needs decision, 1 stuck, 4 skipped', 'summary line');
       equal(inboxBody(line, '# Dispatch run\n').split('\n').slice(0, 3), [line, '', '# Dispatch run'], 'inbox body shape');
       equal(resumeHint('abc-123'), 'claude --resume abc-123', 'resume hint');
     }],
@@ -411,7 +443,7 @@ export function sessionCases(kit) {
           const runs = readRuns(w);
           equal([runs[0].outcome, runs[0].sync.before.ok, runs[0].sync.before.reason, runs[0].items], ['stopped', false, 'exit 1', []], 'stopped record');
           equal(inbox.length, 1, 'a stopped run still sends its inbox item');
-          assert(inbox[0].body.body.startsWith(`Night dispatch ${runs[0].run_id}: 0 shipped, 0 stuck, 0 skipped`), 'stopped inbox first line');
+          assert(inbox[0].body.body.startsWith(`Night dispatch ${runs[0].run_id}: 0 shipped, 0 needs decision, 0 stuck, 0 skipped`), 'stopped inbox first line');
         });
       } finally {
         fs.rmSync(w.dir, { recursive: true, force: true });
@@ -473,7 +505,7 @@ export function sessionCases(kit) {
           equal(inbox.length, 1, 'a signalled run still sends its inbox item');
           const item = inbox[0].body;
           equal([item.source, item.project_id, item.metadata.run_id, 'project' in item], ['feature:dispatch', PROJECT_ID, runs[0].run_id, false], 'signal inbox item fields');
-          equal(item.body.split('\n')[0], `Night dispatch ${runs[0].run_id}: 0 shipped, 1 stuck, 2 skipped`, 'signal inbox first line');
+          equal(item.body.split('\n')[0], `Night dispatch ${runs[0].run_id}: 0 shipped, 0 needs decision, 1 stuck, 2 skipped`, 'signal inbox first line');
           assert(item.body.includes('interrupted by SIGTERM') && !item.body.includes(TOKEN), 'signal inbox body');
           const report = fs.readFileSync(path.join(w.stateDir, 'reports', `${runs[0].run_id}.md`), 'utf8');
           assert(!report.includes('no inbox item') && !report.includes('inbox capture failed'), `signal report notes: ${report}`);
@@ -496,7 +528,7 @@ export function sessionCases(kit) {
         access: { apiBase: `${origin}/api`, origin, token: TOKEN, tokenSource: 'env' },
         projectId: PROJECT_ID,
         runId: '2026-10-14-a1b2c3',
-        body: 'Night dispatch 2026-10-14-a1b2c3: 0 shipped, 1 stuck, 0 skipped\n',
+        body: 'Night dispatch 2026-10-14-a1b2c3: 0 shipped, 0 needs decision, 1 stuck, 0 skipped\n',
         env: { PATH: process.env.PATH },
         timeoutMs: 2_000,
       });
@@ -521,23 +553,32 @@ export function sessionCases(kit) {
     ['prs: a pull request\'s state and base, and the open one from a head', () => {
       const answer = (stdout, status = 0) => () => ({ stdout, stderr: '', status });
       const read = (stdout, status) => prState({ projectRoot: '/', env: {}, url: PR, runner: answer(stdout, status) });
-      equal(read('MERGED integration/ABC-20 false\n'), { ok: true, state: 'MERGED', base: 'integration/ABC-20', shipFailed: false }, 'state and base, unlabelled');
-      equal(read('OPEN main true\n'), { ok: true, state: 'OPEN', base: 'main', shipFailed: true }, 'state and base, labelled');
+      equal(read('MERGED integration/ABC-20 false false\n'), { ok: true, state: 'MERGED', base: 'integration/ABC-20', shipFailed: false, draft: false }, 'state and base, unlabelled');
+      equal(read('OPEN main true false\n'), { ok: true, state: 'OPEN', base: 'main', shipFailed: true, draft: false }, 'state and base, labelled');
+      equal(read('OPEN main false true\n'), { ok: true, state: 'OPEN', base: 'main', shipFailed: false, draft: true }, 'a draft');
       equal(read('OPEN\n').ok, false, 'no base is a failed read');
-      equal(read('WEIRD main false\n').ok, false, 'an unknown state is a failed read');
-      equal(read('OPEN main false\n', 1).ok, false, 'a non-zero exit is a failed read');
+      equal(read('WEIRD main false false\n').ok, false, 'an unknown state is a failed read');
+      equal(read('OPEN main false false\n', 1).ok, false, 'a non-zero exit is a failed read');
       equal(read('OPEN main\n').ok, false, 'no label answer is a failed read');
-      equal(read('OPEN main maybe\n').ok, false, 'a label answer other than true or false is a failed read');
-      equal(read('OPEN main true extra\n').ok, false, 'a fourth token is a failed read');
+      equal(read('OPEN main false\n').ok, false, 'no draft answer is a failed read');
+      equal(read('OPEN main maybe false\n').ok, false, 'a label answer other than true or false is a failed read');
+      equal(read('OPEN main false maybe\n').ok, false, 'a draft answer other than true or false is a failed read');
+      equal(read('OPEN main false TRUE\n').ok, false, 'an upper-case draft answer is a failed read');
+      equal(read('OPEN main true false extra\n').ok, false, 'a fifth token is a failed read');
       const argvs = [];
-      prState({ projectRoot: '/', env: {}, url: PR, runner: (command, args) => { argvs.push([command, ...args]); return { stdout: 'OPEN main false\n', stderr: '', status: 0 }; } });
-      equal(argvs, [['gh', 'pr', 'view', PR, '--json', 'state,baseRefName,labels', '--jq', '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring)']], 'the read\'s exact argument vector');
+      prState({ projectRoot: '/', env: {}, url: PR, runner: (command, args) => { argvs.push([command, ...args]); return { stdout: 'OPEN main false false\n', stderr: '', status: 0 }; } });
+      equal(argvs, [['gh', 'pr', 'view', PR, '--json', 'state,baseRefName,labels,isDraft', '--jq', '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring) + " " + (.isDraft | tostring)']], 'the read\'s exact argument vector');
 
       const lookup = (stdout, status) => openPrFromHead({ projectRoot: '/', env: {}, head: 'integration/ABC-20', base: 'main', runner: answer(stdout, status) });
-      const same = (number) => ({ number, url: `https://github.com/acme/my-app/pull/${number}`, isCrossRepository: false });
-      equal(lookup(JSON.stringify([same(3), same(9), { ...same(12), isCrossRepository: true }, { ...same(15), url: 'not a url' }])), { ok: true, url: same(9).url }, 'the newest same-repository pull request');
-      equal(lookup(JSON.stringify([{ ...same(12), isCrossRepository: true }])), { ok: true, url: null }, 'a fork\'s pull request does not count');
-      equal(lookup('[]'), { ok: true, url: null }, 'none open');
+      const same = (number, isDraft = false) => ({ number, url: `https://github.com/acme/my-app/pull/${number}`, isCrossRepository: false, isDraft });
+      equal(lookup(JSON.stringify([same(3), same(9), { ...same(12), isCrossRepository: true }, { ...same(15), url: 'not a url' }])), { ok: true, url: same(9).url, isDraft: false }, 'the newest same-repository pull request');
+      equal(lookup(JSON.stringify([same(3), same(9, true)])), { ok: true, url: same(9).url, isDraft: true }, 'a draft integration pull request');
+      equal(lookup(JSON.stringify([same(3), { ...same(9), isDraft: 'no' }])).ok, false, 'a chosen pull request with no draft answer is a failed read');
+      const headArgvs = [];
+      openPrFromHead({ projectRoot: '/', env: {}, head: 'integration/ABC-20', base: 'main', runner: (command, args) => { headArgvs.push([command, ...args]); return { stdout: '[]', stderr: '', status: 0 }; } });
+      equal(headArgvs, [['gh', 'pr', 'list', '--head', 'integration/ABC-20', '--base', 'main', '--state', 'open', '--json', 'number,url,isCrossRepository,isDraft']], 'the lookup\'s exact argument vector');
+      equal(lookup(JSON.stringify([{ ...same(12), isCrossRepository: true }])), { ok: true, url: null, isDraft: false }, 'a fork\'s pull request does not count');
+      equal(lookup('[]'), { ok: true, url: null, isDraft: false }, 'none open');
       equal(lookup('not json').ok, false, 'non-JSON is a failed read');
       equal(lookup('[]', 1).ok, false, 'a non-zero exit is a failed read');
       const failed = () => ({ stdout: '', stderr: 'HTTP 502\n  bad gateway\n', status: 1 });
@@ -560,7 +601,7 @@ export function sessionCases(kit) {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `red checks: exit ${res.status} ${res.stdout}`);
           equal(res.doc.items.map((i) => [i.id, i.outcome]), [['ABC-1', 'shipped'], ['ABC-2', 'shipped']], 'both items ship');
-          const note = `ABC-1: shipped with failing checks: ${shippedRow('ABC-1').pr_url} (1)`;
+          const note = `ABC-1: failing checks: ${shippedRow('ABC-1').pr_url} (1)`;
           assert(res.doc.notes.includes(note), `notes: ${JSON.stringify(res.doc.notes)}`);
           assert(fs.readFileSync(res.doc.report, 'utf8').includes(note), 'the report carries the note');
         });
@@ -573,7 +614,7 @@ export function sessionCases(kit) {
       const w = world('e2e-labelled', { config: twoItems });
       const inbox = [];
       try {
-        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.1`, 'OPEN main true\n');
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.1`, 'OPEN main true false\n');
         await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1'), 'ABC-2': shippedRow('ABC-2') }, inbox }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `labelled: exit ${res.status} ${res.stdout}`);
@@ -584,7 +625,7 @@ export function sessionCases(kit) {
           assert(fs.readFileSync(res.doc.report, 'utf8').includes(note), 'the report carries the note');
           const body = inbox[0].body.body;
           assert(body.includes(note), 'the inbox item carries the note');
-          equal(body.split('\n')[0], `Night dispatch ${res.doc.run_id}: 2 shipped, 0 stuck, 1 skipped`, 'the summary counts the item as shipped');
+          equal(body.split('\n')[0], `Night dispatch ${res.doc.run_id}: 2 shipped, 0 needs decision, 0 stuck, 1 skipped`, 'the summary counts the item as shipped');
         });
       } finally {
         fs.rmSync(w.dir, { recursive: true, force: true });
@@ -608,8 +649,8 @@ export function sessionCases(kit) {
     ['end to end: a child merged into an integration branch with an open pull request ships', async () => {
       const w = world('e2e-merged');
       try {
-        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'MERGED integration/ABC-20 false\n');
-        fs.writeFileSync(w.files.FAKE_GH_HEAD_OUT, JSON.stringify([{ number: 8, url: LAST, isCrossRepository: false }]));
+        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'MERGED integration/ABC-20 false false\n');
+        fs.writeFileSync(w.files.FAKE_GH_HEAD_OUT, JSON.stringify([{ number: 8, url: LAST, isCrossRepository: false, isDraft: false }]));
         await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1') } }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `merged child: exit ${res.status} ${res.stdout}`);
@@ -624,7 +665,7 @@ export function sessionCases(kit) {
     ['end to end: a child merged into an integration branch with no open pull request stops the run', async () => {
       const w = world('e2e-no-last', { config: twoItems });
       try {
-        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'MERGED integration/ABC-20 false\n');
+        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'MERGED integration/ABC-20 false false\n');
         await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1') } }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `no last PR: exit ${res.status} ${res.stdout}`);
@@ -639,7 +680,7 @@ export function sessionCases(kit) {
     ['end to end: a pull request open into another branch stops the run', async () => {
       const w = world('e2e-other-base', { config: twoItems });
       try {
-        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'OPEN integration/ABC-20 false\n');
+        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'OPEN integration/ABC-20 false false\n');
         await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1') } }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
           assert(res.status === 0, `other base: exit ${res.status} ${res.stdout}`);
@@ -680,9 +721,9 @@ export function sessionCases(kit) {
           { ...fresh, id: 'ABC-62', kind: 'child', parent_id: 'ABC-60', tags: [] },
           later,
         ];
-        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.61`, 'OPEN integration/ABC-60 false\n');
-        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.62`, 'MERGED integration/ABC-60 false\n');
-        fs.writeFileSync(w.files.FAKE_GH_HEAD_OUT, JSON.stringify([{ number: 8, url: LAST, isCrossRepository: false }]));
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.61`, 'OPEN integration/ABC-60 false false\n');
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.62`, 'MERGED integration/ABC-60 false false\n');
+        fs.writeFileSync(w.files.FAKE_GH_HEAD_OUT, JSON.stringify([{ number: 8, url: LAST, isCrossRepository: false, isDraft: false }]));
         const tickets = { 'ABC-61': shippedRow('ABC-61', { kind: 'child' }), 'ABC-62': shippedRow('ABC-62', { kind: 'child' }) };
         await withStub(stubHandler({ rows, tickets }), async (url) => {
           const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
@@ -692,6 +733,144 @@ export function sessionCases(kit) {
             ['ABC-2', ['ABC-2'], 'not dispatched', 'run stopped at ABC-60'],
           ], 'items');
           equal(claudeCalls(w).map((call) => call[2]), ['/feature:sync', '/feature:ship ABC-60 --worktree --base main --headless', '/feature:sync'], 'the invocation is the epic\'s, and the rest is not dispatched');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: a solo draft needs a decision, and the next item still runs', async () => {
+      const w = world('e2e-draft', { config: twoItems });
+      const inbox = [];
+      try {
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.1`, 'OPEN main false true\n');
+        const questions = {
+          'ABC-1': questionsBody('ABC-1', [[1, 'blocking', 'open', 'pick a cache'], [2, 'suggestion', 'open', 'rename | the <!-- flag -->']]),
+          'ABC-2': questionsBody('ABC-2', [[1, 'blocking', 'open', 'left by an earlier run']]),
+        };
+        await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1'), 'ABC-2': shippedRow('ABC-2') }, questions, inbox }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `draft: exit ${res.status} ${res.stdout}`);
+          equal(res.doc.items.map((i) => [i.id, i.outcome, i.reason, i.pr_url]), [['ABC-1', 'needs-decision', null, shippedRow('ABC-1').pr_url], ['ABC-2', 'shipped', null, shippedRow('ABC-2').pr_url]], 'items');
+          equal(claudeCalls(w).map((call) => call[2]), ['/feature:sync', '/feature:ship ABC-1 --worktree --base main --headless', '/feature:ship ABC-2 --worktree --base main --headless', '/feature:sync'], 'a needs-decision item does not stop the night');
+          equal(inbox[0].body.body.split('\n')[0], `Night dispatch ${res.doc.run_id}: 1 shipped, 1 needs decision, 0 stuck, 1 skipped`, 'the summary counts the draft');
+          equal(readRuns(w)[0].items.map((i) => i.outcome), ['needs-decision', 'shipped'], 'runs.json outcomes');
+          assert(!fs.readFileSync(path.join(w.stateDir, 'runs.json'), 'utf8').includes('pick a cache'), 'question text reached runs.json');
+          assert(!('questions' in res.doc), 'the run document gained a questions key');
+          const pr = shippedRow('ABC-1').pr_url;
+          const rows = [`| ABC-1 Q1 | blocking | pick a cache | ${pr} |`, `| ABC-1 Q2 | suggestion | rename \\| the &lt;!-- flag --&gt; | ${pr} |`, `- Next step for ABC-1: /feature:resolve ${pr}`];
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          for (const line of rows) {
+            assert(report.includes(line), `report lacks ${line}`);
+            assert(inbox[0].body.body.includes(line), `inbox body lacks ${line}`);
+          }
+          assert(!report.includes('<!-- flag'), 'an unescaped comment delimiter in the report');
+          assert(!report.includes('left by an earlier run') && !inbox[0].body.body.includes('left by an earlier run'), 'a shipped item\'s questions artifact was read');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: an epic with a held child and a waiting dependent needs a decision', async () => {
+      const w = world('e2e-held');
+      const integration = 'https://github.com/acme/my-app/pull/70';
+      try {
+        const [fresh] = e2eRows();
+        const rows = [
+          { ...fresh, id: 'ABC-60', kind: 'epic' },
+          { ...fresh, id: 'ABC-61', kind: 'child', parent_id: 'ABC-60', tags: [] },
+          { ...fresh, id: 'ABC-62', kind: 'child', parent_id: 'ABC-60', blocked_by: ['ABC-61'], tags: [] },
+        ];
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.61`, 'OPEN integration/ABC-60 false true\n');
+        fs.writeFileSync(w.files.FAKE_GH_HEAD_OUT, JSON.stringify([{ number: 70, url: integration, isCrossRepository: false, isDraft: true }]));
+        const tickets = {
+          'ABC-61': shippedRow('ABC-61', { kind: 'child' }),
+          'ABC-62': { id: 'ABC-62', status: 'backlog', kind: 'child', pr_url: null, blocked_by: ['ABC-61'] },
+        };
+        const questions = { 'ABC-61': questionsBody('ABC-61', [[1, 'blocking', 'open', 'which schema']]) };
+        await withStub(stubHandler({ rows, tickets, questions }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `held: exit ${res.status} ${res.stdout}`);
+          equal(res.doc.items.map((i) => [i.id, i.tickets, i.outcome, i.reason, i.pr_url]), [['ABC-60', ['ABC-61', 'ABC-62'], 'needs-decision', null, integration]], 'items');
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          assert(report.includes(`| ABC-61 Q1 | blocking | which schema | ${tickets['ABC-61'].pr_url} |`), 'the held child\'s question links its own draft');
+          assert(report.includes(`- Next step for ABC-60: /feature:resolve ${integration}`), 'the next step names the integration pull request');
+          assert(!report.includes('| ABC-62 |'), 'a waiting ticket with no artifact adds a row');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: a child item held on its epic\'s integration branch needs a decision, and the next item still runs', async () => {
+      const w = world('e2e-held-child', { config: twoItems });
+      try {
+        const [fresh, later] = e2eRows();
+        const rows = [
+          { ...fresh, id: 'ABC-40', kind: 'epic', tags: [] },
+          { ...fresh, id: 'ABC-41', kind: 'child', parent_id: 'ABC-40' },
+          later,
+        ];
+        fs.writeFileSync(`${w.files.FAKE_GH_VIEW_OUT}.41`, 'OPEN integration/ABC-40 false true\n');
+        const tickets = { 'ABC-41': shippedRow('ABC-41', { kind: 'child', parent_id: 'ABC-40' }), 'ABC-2': shippedRow('ABC-2') };
+        await withStub(stubHandler({ rows, tickets }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `held child: exit ${res.status} ${res.stdout}`);
+          equal(res.doc.items.map((i) => [i.id, i.kind, i.outcome, i.reason, i.pr_url]), [
+            ['ABC-41', 'child', 'needs-decision', null, tickets['ABC-41'].pr_url],
+            ['ABC-2', 'solo', 'shipped', null, tickets['ABC-2'].pr_url],
+          ], 'the held child needs a decision and the next item runs');
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          assert(report.includes(`- Next step for ABC-41: /feature:resolve ${tickets['ABC-41'].pr_url}`), 'the next step names the held child\'s draft');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: a stuck ticket with no pull request still carries its questions', async () => {
+      const w = world('e2e-stuck-questions');
+      try {
+        const questions = { 'ABC-1': questionsBody('ABC-1', [[1, 'blocking', 'open', 'the tests need a database']]) };
+        await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': { id: 'ABC-1', status: 'in-progress', kind: 'solo', pr_url: null } }, questions }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `stuck questions: exit ${res.status} ${res.stdout}`);
+          equal(res.doc.items.map((i) => [i.id, i.outcome, i.reason]), [['ABC-1', 'stuck', 'not in review (in-progress)']], 'items');
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          assert(report.includes('| ABC-1 Q1 | blocking | the tests need a database | — |'), 'the stuck ticket\'s question, with no pull request');
+          assert(!report.includes('Next step for'), 'a stuck item names a next step');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: an unreadable questions artifact changes no outcome', async () => {
+      const w = world('e2e-bad-questions');
+      try {
+        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'OPEN main false true\n');
+        await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1') }, questions: { 'ABC-1': 'not a questions artifact' } }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `bad questions: exit ${res.status} ${res.stdout}`);
+          equal(res.doc.items.map((i) => [i.id, i.outcome]), [['ABC-1', 'needs-decision']], 'items');
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          assert(report.includes(`| ABC-1 | — | questions unreadable — see 07-questions.md on the ticket | ${shippedRow('ABC-1').pr_url} |`), 'the unreadable row');
+        });
+      } finally {
+        fs.rmSync(w.dir, { recursive: true, force: true });
+      }
+    }],
+
+    ['end to end: a draft with no questions artifact says so', async () => {
+      const w = world('e2e-no-questions');
+      try {
+        fs.writeFileSync(w.files.FAKE_GH_VIEW_OUT, 'OPEN main false true\n');
+        await withStub(stubHandler({ rows: e2eRows(), tickets: { 'ABC-1': shippedRow('ABC-1') } }), async (url) => {
+          const res = await runEntry(['run', '--project-root', w.repo], { env: worldEnv(w, url) });
+          assert(res.status === 0, `no questions: exit ${res.status} ${res.stdout}`);
+          const report = fs.readFileSync(res.doc.report, 'utf8');
+          assert(report.includes(`| ABC-1 | — | no questions recorded — see the PR | ${shippedRow('ABC-1').pr_url} |`), 'the missing row');
         });
       } finally {
         fs.rmSync(w.dir, { recursive: true, force: true });

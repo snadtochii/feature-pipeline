@@ -94,6 +94,7 @@ export async function run({
     caps: null,
     preconditions: [],
     notes: [...lockNotes],
+    questions: [],
   };
   let config = null;
   let access = null;
@@ -246,6 +247,7 @@ export async function run({
         results: facts.items,
         lock,
         notes: facts.notes,
+        questions: facts.questions,
       });
       if (started > 0 && stopReason === 'rate_limit') {
         facts.notes.push('closing sync skipped after a rate-limit stop');
