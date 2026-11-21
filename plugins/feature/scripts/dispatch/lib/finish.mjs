@@ -215,11 +215,13 @@ export function decideItem({ session, tickets, others = [], integrationBranch = 
   const note = itemNote(denied, landings);
   const undecided = landings.some((entry) => !STATE[entry.state].decided);
   if (undecided || integration?.isDraft === true) {
-    const prOf = (test) => landings.find((entry) => test(STATE[entry.state], entry.state))?.url;
     return {
       outcome: 'needs-decision',
       reason: null,
-      pr_url: integration?.url ?? prOf((state) => state.merged) ?? prOf((_, name) => name === 'held') ?? prUrl,
+      pr_url: integration?.url
+        ?? landings.find((entry) => STATE[entry.state].merged)?.url
+        ?? landings.find((entry) => entry.state === 'held')?.url
+        ?? prUrl,
       note,
       links,
       awaiting: entries.filter((entry, i) => entry.id !== null && STATE[landings[i].state].ownDraft).map((entry) => entry.id),
