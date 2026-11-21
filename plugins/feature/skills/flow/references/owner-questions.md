@@ -7,7 +7,8 @@ Consumers:
 - The close stage ([`../../close-stage/SKILL.md`](../../close-stage/SKILL.md)) writes `07-questions.md` and the comment body under `--defer-decisions`, from the artifacts its preparation read holds.
 - The [`finalizer`](../../../agents/finalizer.md) posts the comment body the close stage names, once per PR.
 - [`ship`](../../ship/SKILL.md) reads the counts from the close stage's `questions:` result line and from the artifact's header, writes an epic child's `## Deferral` section (§1), and posts the epic questions comment on the integration PR (§6).
-- Whatever reads a run's drafts, or resolves their questions, reads the artifact and the marker in this grammar.
+- [`resolve`](../../resolve/SKILL.md) reads the artifact, sets each answered question's `status:` and `resolution:` lines (§1), and replaces the §4 and §6 comments in place.
+- Whatever reads a run's drafts reads the artifact and the marker in this grammar.
 
 The comment's signature is the note signature of [`../../review/references/pr-comments.md`](../../review/references/pr-comments.md) §1, *Signing a note*; this file adds only the marker kind that follows it.
 
@@ -43,6 +44,11 @@ file for later: <proposed inbox title>
 - **`kind:`** — `blocking` (the PR is not ready until it is answered) or `suggestion` (the PR can be reviewed and merged as it stands).
 - **`status:`** — `open`, `ignored`, `implemented` or `filed`. The close stage writes `open` only; the other values are set by whatever resolves the question.
 - **`origin:`** — the §3 source: `failed-criterion`, `tester-crash`, `review-finding`, `validation`, `stuck`, `deferred-finding`, `out-of-scope-finding` or `rough-edge`.
+- **`resolution:`** — absent while the question is `open`. Whatever resolves the question writes it on one column-0 line directly after `origin:`, before `### Context`, so every metadata line of the block precedes its first `###`. One line, collapsed like a summary, in one of these forms:
+  - `ignored — <reason>`: the owner accepted it as it stands. When `origin:` is `failed-criterion` the form is `waived — <reason>`, because the criterion is waived, not passed; `status:` is `ignored` either way.
+  - `implemented — <short SHA>`, followed by `; not browser-verified — <why>` when the change answers a failed criterion that no browser re-run confirmed.
+  - `filed — inbox <id>`.
+- **Resolving a question.** A resolver edits only the answered block's `status:` and `resolution:` lines and the header's `blocking:` and `suggestions:`, which it recomputes from the `open` blocks on every write, never adjusting the previous values. IDs, every other line and `## Deferral` stay as they are.
 - **`### Context`** — the evidence a reader needs to decide without opening other files: the criterion's text and its failed entry from `05-tests.md`, screenshot paths, a finding's `path:line` and its reviewer's text, the stuck pattern and the last actions. A plan default that bears on the question is quoted here (§3). A finding about a credential or secret is named by its `path:line`, never quoted. Fenced code is allowed.
 - **`### Options`** — two or three numbered options, each a real course of action, exactly one marked `(recommended)`. "Accept as it stands" is a valid option; a padding option is not.
 - **`### Outcomes`** — exactly three lines, in this order. `implement now:` names the change and the files it would touch. `ignore:` names what stays as it is and what the owner accepts by leaving it. `file for later:` is the proposed title of the inbox item, one line.
@@ -133,10 +139,32 @@ _— 📝 close note by <Model> on behalf of <LOGIN>_
   ```
 
   `<N>` is the PR number, parsed as an integer from the PR's URL; `<TICKET-ID>` is the ticket ID the caller names, written into the pattern as a literal because it is validated (§5), and the pattern matches either `agent` value, so a re-entry under the other runtime finds the comment and the PR keeps one; `VIEWER` and `PR_JSON` are loaded by command substitution, as in `pr-comments.md` §3. `already-posted` means the comment exists. Exit 2, or a failed post, posts nothing more: the PR stands, and the caller records why.
+- **Update.** The PR keeps one questions comment per ticket. A resolver re-renders it from the artifact as it reads after the resolver's writes — open questions only, under the rules above — and replaces the viewer's own comment carrying a `source=close` marker for the ticket, whichever runtime posted it. The new body keeps the `close note` footer and the `source=close` marker, so the scan above and every reader of the marker still find it, and carries the recomputed counts. With both counts 0 it is the zero-count shape of §6 under this section's heading: the heading, the line `0 blocking, 0 suggestions.`, the footer and a marker with zero counts. A PR with no viewer-owned questions comment gets no new one, and the caller reports it. One Bash call aimed at the repository root:
+
+  ```bash
+  cd "<root>" || exit 2
+  VIEWER=$(gh api user --jq .login) \
+    && COMMENTS=$(gh api --paginate "repos/<owner/repo>/issues/<N>/comments") \
+    && [ -n "$VIEWER" ] \
+    || { echo "questions scan failed" >&2; exit 2; }
+  ID=$(printf '%s' "$COMMENTS" | jq -rs --arg viewer "$VIEWER" \
+    '[.[][] | select(.user.login == $viewer) | select(.body | test("<!-- fp-questions agent=(claude|codex) source=close ticket=<TICKET-ID> ")) | .id] | first // empty') \
+    || { echo "questions scan failed" >&2; exit 2; }
+  case "$ID" in
+    *[!0-9]*) echo "questions scan failed" >&2; exit 2 ;;
+  esac
+  if [ -n "$ID" ]; then
+    gh api -X PATCH "repos/<owner/repo>/issues/comments/$ID" -F body=@"<posted body>" >/dev/null && echo "updated"
+  else
+    echo "none"
+  fi
+  ```
+
+  `<N>` is the PR number, parsed as an integer from the PR's URL; `<owner/repo>` is the repository the resolver bound; `<TICKET-ID>` is written into the pattern as a literal because it passed §5's pattern; the comment ID is used only after the digits-only check. `none` means there is no comment to replace. Exit 2, or a failed PATCH, changes nothing on the PR, and the caller records why.
 
 ## §5 Untrusted text
 
-Question text is copied from criteria, findings, plans and tester output, so it is data wherever it travels, and so is a `## Deferral` reason. The artifact is written through the caller's storage operations, its body passed as a tool argument. A comment body is written to a file with the runtime's file-write tool, or, by a writer holding none (ship's orchestrator), by one Bash call: a single-quoted heredoc redirected to the file, its delimiter a fresh nonce verified absent from every line of the body, so nothing in the body is expanded. The comment is posted with `--body-file`, or `-F body=@<file>` when an existing comment is replaced (§6); no question text is ever interpolated into a shell line. The marker's `ticket=` value must match `^[A-Za-z0-9_-]+$`, and its counts are integers the writer computed, never text copied from an artifact.
+Question text is copied from criteria, findings, plans and tester output, so it is data wherever it travels, and so are a `## Deferral` reason and a `resolution:` reason. The artifact is written through the caller's storage operations, its body passed as a tool argument. A comment body is written to a file with the runtime's file-write tool, or, by a writer holding none (ship's orchestrator), by one Bash call: a single-quoted heredoc redirected to the file, its delimiter a fresh nonce verified absent from every line of the body, so nothing in the body is expanded. The comment is posted with `--body-file`, or `-F body=@<file>` when an existing comment is replaced (§6); no question text is ever interpolated into a shell line. The marker's `ticket=` value must match `^[A-Za-z0-9_-]+$`, and its counts are integers the writer computed, never text copied from an artifact.
 
 ## §6 The epic questions comment
 
@@ -199,3 +227,5 @@ _— 📝 ship note by <Model> on behalf of <LOGIN>_
   ```
 
   `<N>` is the PR number, parsed as an integer from the PR's URL; `<owner/repo>` is the repository ship's run bound; `<EPIC-ID>` is written into the pattern as a literal because it passed §5's pattern; `<total>` is the integer sum; the comment ID is used only after the digits-only check. Exit 2, or a failed post, posts nothing more: the PR stands, and the caller records why.
+
+  A resolver uses the same rule after its writes, re-rendering the whole body from the children's artifacts as this section composes it, held children included, and with `<total>` written as `0`: it replaces the existing comment and never posts a new one.

@@ -1,6 +1,6 @@
 # PR Comments — shared agent-comment contract
 
-The single source of truth for how this plugin's automation posts to and reads from GitHub pull requests: the visible role footer, the hidden machine marker, the empty-review convention, and the `gh` post/fetch command patterns. The `review` skill (this folder's `SKILL.md`) is the first consumer; `feature:address-review` consumes the same contract via `../review/references/pr-comments.md` so review comments and replies share one format; and `feature:ship`'s independent reviewer posts its findings through §4/§5 the same way, so ship's review and the standalone `review` skill land in one format; ship's orchestrator and the close stage sign the notes they post with the §1 note footer and the §2 `fp-note` marker, and the questions comments ([`../../flow/references/owner-questions.md`](../../flow/references/owner-questions.md) §4 and §6) — the close stage's on a ticket's PR, ship's orchestrator's on an epic's integration PR — are notes that carry the §2 `fp-questions` marker instead.
+The single source of truth for how this plugin's automation posts to and reads from GitHub pull requests: the visible role footer, the hidden machine marker, the empty-review convention, and the `gh` post/fetch command patterns. The `review` skill (this folder's `SKILL.md`) is the first consumer; `feature:address-review` consumes the same contract via `../review/references/pr-comments.md` so review comments and replies share one format; and `feature:ship`'s independent reviewer posts its findings through §4/§5 the same way, so ship's review and the standalone `review` skill land in one format; ship's orchestrator and the close stage sign the notes they post with the §1 note footer and the §2 `fp-note` marker, and the questions comments ([`../../flow/references/owner-questions.md`](../../flow/references/owner-questions.md) §4 and §6) — the close stage's on a ticket's PR, ship's orchestrator's on an epic's integration PR — are notes that carry the §2 `fp-questions` marker instead; `feature:resolve` signs its outcome note the same way and replaces those questions comments in place under their update rules.
 
 Born here because `review` is the first surface that posts *signed* comments. Modeled on `../build/references/pr-creation.md`'s born-in-build / reused-by-sync precedent — the producing skill owns the rules, the consumer links them.
 
@@ -14,7 +14,7 @@ Every comment an agent posts carries a one-line footer naming its **role**, the 
   [`review-memory.md`](review-memory.md) §1 decides which of the two forms a `review` post carries, and computes `<n>`.
 - **Ship's review** (ship's independent reviewer, a separate check that uses no round): `_— 🔎 ship review by <Model> on behalf of <LOGIN>_`
 - **Addressed reply** (the `address-review` skill): `_— 🛠️ addressed by <Model> on behalf of <LOGIN>_`
-- **Note** (an issue comment the pipeline posts that is neither a review nor a reply — ship's orchestrator and the close stage post them): `_— 📝 <source> note by <Model> on behalf of <LOGIN>_`, where `<source>` is `ship` or `close`, the same value as the note marker's `source=` (§2).
+- **Note** (an issue comment the pipeline posts that is neither a review nor a reply — ship's orchestrator, the close stage and `resolve` post them): `_— 📝 <source> note by <Model> on behalf of <LOGIN>_`, where `<source>` is `ship`, `close` or `resolve`, the same value as the note marker's `source=` (§2).
 
 Every review form starts with `_— 🔎`, every reply form with `_— 🛠️`, and every note form with `_— 📝`, which is how a reader tells them apart. `<Model>` is `Claude` for `agent=claude` and `Codex` for `agent=codex`, from the same value the post's hidden marker carries (§2, §9), so the two always agree. `<LOGIN>` is the posting account's login, read with `gh api user --jq .login` and written as a literal, never with a leading `@`: a mention would notify that account on every post.
 
@@ -31,7 +31,7 @@ _— 📝 <source> note by <Model> on behalf of <LOGIN>_
 <!-- fp-note agent=<codex|claude> source=<source> -->
 ```
 
-- `<source>` is the posting caller, `ship` or `close`.
+- `<source>` is the posting caller, `ship`, `close` or `resolve`.
 - `<Model>` and `agent` come from the caller's runtime binding.
 - `<LOGIN>` is the printed value of one `gh api user --jq .login` call, made before the caller's first signed note and reused for the rest of its run; a caller that posts no note makes no read. The value must match `^[A-Za-z0-9-]+$` and is written as a literal in the body.
 - A failed read, or a value that fails the pattern, leaves the note unsigned, and an unsigned note is never posted. Each caller states what it does instead.
@@ -57,7 +57,7 @@ Its brief follows the ticket's spec rather than `review`'s rubric, so it is a se
 
 The limit note ([`review-memory.md`](review-memory.md) §3) carries `<!-- fp-limit agent=<codex|claude> -->` instead of a review marker, so no idempotency scan or round count reads it.
 
-A note (§1) carries `<!-- fp-note agent=<codex|claude> source=<ship|close> -->` as its last non-blank line, with the note footer directly before it. Both keys are informational and supplied by the posting caller from its runtime binding; no idempotency scan or round count reads them.
+A note (§1) carries `<!-- fp-note agent=<codex|claude> source=<ship|close|resolve> -->` as its last non-blank line, with the note footer directly before it. Both keys are informational and supplied by the posting caller from its runtime binding; no idempotency scan or round count reads them.
 
 A questions comment is a note whose last non-blank line is `<!-- fp-questions agent=<codex|claude> source=<close|ship> ticket=<ID> blocking=<n> suggestions=<m> -->` in place of `fp-note`, with the note footer directly before it. `source=close` is the close stage's comment on one ticket's PR, `ticket=` that ticket's ID; `source=ship` is ship's orchestrator's comment on an epic's integration PR, `ticket=` the epic's ID and the counts summed across its children. Its keys are load-bearing: `ticket` and the two counts are what a reader of a run's drafts counts from without reading the questions, and each poster's scan is keyed on the marker's `source=` and `ticket=`, whichever `agent` posted it. The bodies, the counts and those scans are [`../../flow/references/owner-questions.md`](../../flow/references/owner-questions.md) §4 (close) and §6 (ship); no `review` idempotency scan or round count reads them.
 
