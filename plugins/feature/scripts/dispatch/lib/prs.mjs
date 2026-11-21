@@ -3,8 +3,9 @@
 //
 // One `gh pr list` call per invocation, one `gh pr view` per dispatched ticket,
 // one `gh pr checks` per ticket with a pull request open into the base branch,
-// and one more `gh pr list` per ticket merged into an integration branch, each
-// run in the project root with an argument vector. `countOpenPrs`
+// and one more `gh pr list` per ticket merged into an integration branch and per
+// epic item with a child held on its integration branch, each run in the
+// project root with an argument vector. `countOpenPrs`
 // is pure: the number of dispatch slots held
 // by open PRs the dispatcher recorded in runs.json and open PRs titled `<ID>:`
 // for a tagged ticket, an epic's PRs holding one slot.
@@ -49,29 +50,31 @@ export function listOpenPrs({ projectRoot, env = process.env, runner = spawnSync
 
 const PR_URL = /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9._/-]+\/pull\/\d+$/;
 const PR_STATES = new Set(['OPEN', 'CLOSED', 'MERGED']);
-const PR_VIEW_JQ = '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring)';
+const PR_VIEW_JQ = '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring) + " " + (.isDraft | tostring)';
+const isBooleanToken = (token) => token === 'true' || token === 'false';
 
 /**
- * One pull request's state, base branch and whether it carries the `ship-failed`
- * label: `{ ok: true, state, base, shipFailed }` (`state` is `OPEN`, `CLOSED` or
- * `MERGED`) or `{ ok: false, detail }`. The answer is exactly three tokens, the
- * third `true` or `false`; anything else is a failed read. A URL that is not
+ * One pull request's state, base branch, whether it carries the `ship-failed`
+ * label and whether it is a draft: `{ ok: true, state, base, shipFailed, draft }`
+ * (`state` is `OPEN`, `CLOSED` or `MERGED`) or `{ ok: false, detail }`. The
+ * answer is exactly four tokens, the third and fourth `true` or `false`;
+ * anything else is a failed read. A URL that is not
  * `https://<host>/<path>/pull/<digits>` runs nothing.
  */
 export function prState({ projectRoot, env = process.env, url, runner = spawnSync }) {
   if (typeof url !== 'string' || !PR_URL.test(url)) {
     return { ok: false, detail: 'not a pull-request URL' };
   }
-  const run = runGh(['pr', 'view', url, '--json', 'state,baseRefName,labels', '--jq', PR_VIEW_JQ], { cwd: projectRoot, env, runner });
+  const run = runGh(['pr', 'view', url, '--json', 'state,baseRefName,labels,isDraft', '--jq', PR_VIEW_JQ], { cwd: projectRoot, env, runner });
   if (!run.ok) {
     return run;
   }
   const tokens = run.stdout.trim().split(' ');
-  const [state, base, label] = tokens;
-  if (tokens.length !== 3 || !PR_STATES.has(state) || !base || (label !== 'true' && label !== 'false')) {
-    return { ok: false, detail: 'gh pr view printed something other than a state, a base branch and a label answer' };
+  const [state, base, label, draft] = tokens;
+  if (tokens.length !== 4 || !PR_STATES.has(state) || !base || !isBooleanToken(label) || !isBooleanToken(draft)) {
+    return { ok: false, detail: 'gh pr view printed something other than a state, a base branch, a label answer and a draft answer' };
   }
-  return { ok: true, state, base, shipFailed: label === 'true' };
+  return { ok: true, state, base, shipFailed: label === 'true', draft: draft === 'true' };
 }
 
 /**
@@ -89,10 +92,12 @@ export function failingChecks({ projectRoot, env = process.env, url, runner = sp
 
 /**
  * The newest open same-repository pull request from `head` into `base`:
- * `{ ok: true, url }`, `url` null when there is none, or `{ ok: false, detail }`.
+ * `{ ok: true, url, isDraft }`, `url` null and `isDraft` false when there is
+ * none, or `{ ok: false, detail }`. A chosen pull request whose `isDraft` is not
+ * a boolean is a failed read.
  */
 export function openPrFromHead({ projectRoot, env = process.env, head, base, runner = spawnSync }) {
-  const run = runGh(['pr', 'list', '--head', head, '--base', base, '--state', 'open', '--json', 'number,url,isCrossRepository'], { cwd: projectRoot, env, runner });
+  const run = runGh(['pr', 'list', '--head', head, '--base', base, '--state', 'open', '--json', 'number,url,isCrossRepository,isDraft'], { cwd: projectRoot, env, runner });
   if (!run.ok) {
     return run;
   }
@@ -102,7 +107,13 @@ export function openPrFromHead({ projectRoot, env = process.env, head, base, run
   }
   const sameRepo = parsed.filter((pr) => pr?.isCrossRepository === false && Number.isInteger(pr.number) && PR_URL.test(pr.url));
   const newest = sameRepo.sort((a, b) => b.number - a.number)[0];
-  return { ok: true, url: newest?.url ?? null };
+  if (newest === undefined) {
+    return { ok: true, url: null, isDraft: false };
+  }
+  if (typeof newest.isDraft !== 'boolean') {
+    return { ok: false, detail: 'gh pr list printed a pull request with no draft answer' };
+  }
+  return { ok: true, url: newest.url, isDraft: newest.isDraft };
 }
 
 const TITLE_ID = /^([^\s:]+):/;

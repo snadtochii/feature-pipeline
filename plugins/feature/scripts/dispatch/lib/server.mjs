@@ -197,10 +197,13 @@ export function cleanPrUrl(value) {
   return url.href;
 }
 
+const isStringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+
 /**
  * Read one ticket: `{ found: false }` on 404, else
- * `{ found: true, row: { id, status, kind, pr_url } }`. Throws ComputeError
- * on any other failure, so the caller decides what an unknown state means.
+ * `{ found: true, row: { id, status, kind, pr_url, blocked_by } }`, `blocked_by`
+ * empty unless the server sent an array of strings. Throws ComputeError on any
+ * other failure, so the caller decides what an unknown state means.
  */
 export async function getTicket({ access, projectId, ticketId, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS }) {
   const { status, body } = await request(access, {
@@ -218,8 +221,39 @@ export async function getTicket({ access, projectId, ticketId, fetchImpl = fetch
   }
   return {
     found: true,
-    row: { id: body.id, status: body.status, kind: isSet(body.kind) ? body.kind : null, pr_url: cleanPrUrl(body.pr_url) },
+    row: {
+      id: body.id,
+      status: body.status,
+      kind: isSet(body.kind) ? body.kind : null,
+      pr_url: cleanPrUrl(body.pr_url),
+      blocked_by: isStringArray(body.blocked_by) ? [...body.blocked_by] : [],
+      parent_id: isSet(body.parent_id) ? body.parent_id : null,
+    },
   };
+}
+
+export const QUESTIONS_ARTIFACT = '07-questions.md';
+
+/**
+ * Read one ticket's questions artifact: `{ found: false }` on 404, else
+ * `{ found: true, body }`, the artifact's text. Throws ComputeError on any
+ * other failure, and on an answer that is not that ticket's questions artifact.
+ */
+export async function getQuestions({ access, projectId, ticketId, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS }) {
+  const { status, body } = await request(access, {
+    route: `/pipeline/tickets/${encodeURIComponent(ticketId)}/artifacts/${QUESTIONS_ARTIFACT}`,
+    query: { project_id: projectId },
+    allowStatus: [404],
+    fetchImpl,
+    timeoutMs,
+  });
+  if (status === 404) {
+    return { found: false };
+  }
+  if (body === null || typeof body !== 'object' || typeof body.body !== 'string' || body.name !== QUESTIONS_ARTIFACT || body.ticket_id !== ticketId) {
+    throw new ComputeError(`server at ${access.origin} answered with something other than the questions artifact`);
+  }
+  return { found: true, body: body.body };
 }
 
 /**

@@ -1,19 +1,24 @@
 // Item and run outcomes from session facts and server state (CONTRACT.md §10,
 // Finish predicate and Inbox item).
 //
-// Pure. An item is `shipped` only when its session ended cleanly — exit 0, no
-// cap fired, a `result` of subtype `success` that is not an error — and every
-// ticket of the item has landed: its row re-read from the server is `in-review`
-// and its pull request is open into the base branch, or merged into an
-// `integration/*` branch that has an open pull request into the base branch.
-// An epic's other non-terminal children, walked by the same session, must have
-// landed or become terminal too. Everything else is `stuck` with the first
-// reason that applies, in a fixed precedence; tools denied in a session that
-// ended cleanly are a note beside the ticket's reason, never the reason.
+// Pure. An item's session must have ended cleanly — exit 0, no cap fired, a
+// `result` of subtype `success` that is not an error — and every ticket of the
+// item must have landed, be held or be waiting. Landed: its row re-read from the
+// server is `in-review` and its pull request is open into the base branch, or
+// merged into an `integration/*` branch that has an open pull request into the
+// base branch. Held: an epic's child whose draft pull request is open into the
+// epic's integration branch. Waiting: a `backlog` ticket whose `blocked_by`
+// reaches a held or waiting one. An epic's other non-terminal children, walked
+// by the same session, follow the same rule or are terminal. Any other ticket
+// makes the item `stuck` with the first reason that applies, in a fixed
+// precedence. Otherwise a draft, a held or a waiting ticket, or a draft
+// integration pull request, makes it `needs-decision`, and only a ready item
+// is `shipped`. Tools denied in a session that ended cleanly are evidence in
+// the item's note, whatever its outcome, never its reason.
 //
 // Private to the implementation: only dispatch.mjs is a command.
 
-import { TERMINAL } from './select.mjs';
+import { CHILD_TERMINAL } from './select.mjs';
 
 const SIGTERM_EXIT = 143;
 
@@ -32,7 +37,22 @@ export function classifyPr(state, base, baseBranch) {
   return 'not-open';
 }
 
-function landing(ticket) {
+/**
+ * Whether a re-read ticket is held: `in-review`, its draft pull request open
+ * into the item's integration branch.
+ */
+export function isHeld(read, integrationBranch) {
+  return read?.row?.status === 'in-review' && read.kind === 'open-elsewhere' && read.draft === true
+    && integrationBranch !== null && read.base === integrationBranch;
+}
+
+/**
+ * One ticket's landing: `{ reason: null, url, failing, … }` when it landed
+ * (`draft` when its pull request into the base branch, or the integration pull
+ * request it merged through, is a draft) or is held (`held`), else
+ * `{ reason }`.
+ */
+function landing(ticket, integrationBranch) {
   if (ticket === null || ticket.kind === 'unknown') {
     return { reason: 'state unknown' };
   }
@@ -41,41 +61,96 @@ function landing(ticket) {
   }
   switch (ticket.kind) {
     case 'open-into-base':
-      return { reason: null, url: ticket.row.pr_url, failing: ticket.failing ?? 0, shipFailed: ticket.shipFailed === true };
+      return { reason: null, url: ticket.row.pr_url, failing: ticket.failing ?? 0, shipFailed: ticket.shipFailed === true, draft: ticket.draft === true };
     case 'open-elsewhere':
+      if (isHeld(ticket, integrationBranch)) {
+        return { reason: null, url: ticket.row.pr_url, failing: 0, held: true };
+      }
       return { reason: 'pull request open into another branch' };
     case 'merged-into-integration':
-      return ticket.last ? { reason: null, url: ticket.last, failing: 0 } : { reason: 'no open integration pull request' };
+      return ticket.last
+        ? { reason: null, url: ticket.last.url, failing: 0, draft: ticket.last.isDraft === true, merged: true }
+        : { reason: 'no open integration pull request' };
     default:
       return { reason: 'pull request not open' };
   }
 }
 
-function otherLanding({ id, read }) {
-  if (TERMINAL.has(read?.row?.status)) {
+function otherLanding({ id, read }, integrationBranch) {
+  if (CHILD_TERMINAL.has(read?.row?.status)) {
     return { reason: null, failing: 0 };
   }
-  const entry = landing(read);
+  const entry = landing(read, integrationBranch);
   return entry.reason === null ? entry : { reason: `child ${id} not landed: ${entry.reason}` };
+}
+
+/**
+ * Mark as waiting every `backlog` entry whose re-read `blocked_by` names a held
+ * or waiting entry, until no more change. Each pass marks at least one entry or
+ * ends, so a `blocked_by` cycle terminates. Returns the landings with the
+ * waiting ones replaced.
+ */
+function markWaiting(entries, landings) {
+  const marked = [...landings];
+  const pending = new Set(entries.filter((entry, i) => marked[i].held === true && entry.id !== null).map((entry) => entry.id));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    entries.forEach((entry, i) => {
+      const row = entry.read?.row;
+      if (marked[i].reason === null || entry.id === null || row?.status !== 'backlog') {
+        return;
+      }
+      if ((row.blocked_by ?? []).some((id) => pending.has(id))) {
+        marked[i] = { reason: null, failing: 0, waiting: true };
+        pending.add(entry.id);
+        grew = true;
+      }
+    });
+  }
+  return marked;
+}
+
+/** A ticket's pull request for a questions row: the integration pull request it merged through, else its row's. */
+function ticketLink(read) {
+  if (read?.kind === 'merged-into-integration' && read.last) {
+    return read.last.url;
+  }
+  return read?.row?.pr_url ?? null;
 }
 
 /**
  * Decide one item. `session` is the session runner's result
  * (`{ exit_code, cap, spawnError, facts }`); `tickets` holds one re-read per
- * ticket of the item: `{ row: { status, pr_url }, kind }`, `kind` a
- * `classifyPr` kind, `no-pr` when the row names no pull request, or `unknown`
- * when the row was read but the rest was not. An `open-into-base` also carries
- * `failing`, its failing checks or null when unread, and `shipFailed`, whether
- * it carries the `ship-failed` label, and a `merged-into-integration` carries
- * `last`, the open pull request from that branch or null. A re-read is null when
- * the row could not be read. `others` holds `{ id, read }` per other non-terminal
- * child of an epic item, `read` in the same form. Returns
- * `{ outcome, reason, pr_url, note }`; a stuck item keeps the first `pr_url`
- * among its tickets' rows.
+ * ticket of the item: `{ row: { id, status, pr_url, blocked_by }, kind, base,
+ * draft }`, `kind` a `classifyPr` kind, `no-pr` when the row names no pull
+ * request, or `unknown` when the row was read but the rest was not, and `base`
+ * and `draft` the pull request's base branch and draft answer. An
+ * `open-into-base` also carries `failing`, its failing checks or null when
+ * unread, and `shipFailed`, whether it carries the `ship-failed` label, and a
+ * `merged-into-integration` carries `last`, the open pull request from that
+ * branch as `{ url, isDraft }`, or null. A re-read is null when the row could
+ * not be read. `others` holds `{ id, read }` per other non-terminal child of an
+ * epic item, `read` in the same form. `integrationBranch` is the epic item's
+ * `integration/<EPIC-ID>`, or a child item's `integration/<parent>`, else null;
+ * `integration` is the
+ * `{ url, isDraft }` of its open integration pull request when the caller
+ * looked it up, else null. Returns
+ * `{ outcome, reason, pr_url, note, links, awaiting }`: a stuck item keeps the
+ * first `pr_url` among its tickets' rows, `links` maps each re-read ticket's id
+ * to its pull request for a questions row, and `awaiting` lists the ids whose
+ * own draft or held pull request waits on the owner — empty unless the item
+ * needs a decision, and never a ticket merged through a draft integration pull
+ * request.
  */
-export function decideItem({ session, tickets, others = [] }) {
+export function decideItem({ session, tickets, others = [], integrationBranch = null, integration = null }) {
   const prUrl = tickets.find((ticket) => ticket?.row?.pr_url)?.row.pr_url ?? null;
-  const stuck = (reason, note = null) => ({ outcome: 'stuck', reason, pr_url: prUrl, note });
+  const entries = [
+    ...tickets.map((read) => ({ id: read?.row?.id ?? null, read })),
+    ...others.map(({ id, read }) => ({ id, read })),
+  ];
+  const links = Object.fromEntries(entries.filter((entry) => entry.id !== null).map((entry) => [entry.id, ticketLink(entry.read)]));
+  const stuck = (reason, note = null) => ({ outcome: 'stuck', reason, pr_url: prUrl, note, links, awaiting: [] });
   const facts = session.facts;
   const exit = session.exit_code;
 
@@ -107,32 +182,44 @@ export function decideItem({ session, tickets, others = [] }) {
     return stuck(`result ${facts.result.subtype ?? 'unknown'}`);
   }
   const denied = deniedTools(facts);
-  const landings = [...tickets.map(landing), ...others.map(otherLanding)];
+  const landings = markWaiting(entries, [
+    ...tickets.map((read) => landing(read, integrationBranch)),
+    ...others.map((other) => otherLanding(other, integrationBranch)),
+  ]);
   const unlanded = landings.find((entry) => entry.reason !== null);
-  if (tickets.length > 0 && unlanded === undefined) {
+  if (tickets.length === 0 || unlanded !== undefined) {
+    return stuck(unlanded?.reason ?? 'state unknown', itemNote(denied, []));
+  }
+  const note = itemNote(denied, landings);
+  const undecided = landings.some((entry) => entry.draft === true || entry.held === true || entry.waiting === true);
+  if (undecided || integration?.isDraft === true) {
+    const prOf = (test) => landings.find((entry) => test(entry))?.url;
+    const ownDraft = (landed) => landed.held === true || (landed.draft === true && landed.merged !== true);
     return {
-      outcome: 'shipped',
+      outcome: 'needs-decision',
       reason: null,
-      pr_url: landings[0].url,
-      note: shippedNote(denied, landings),
+      pr_url: integration?.url ?? prOf((entry) => entry.merged === true) ?? prOf((entry) => entry.held === true) ?? prUrl,
+      note,
+      links,
+      awaiting: entries.filter((entry, i) => entry.id !== null && ownDraft(landings[i])).map((entry) => entry.id),
     };
   }
-  // A denial is evidence, not a cause: the ticket's own state names why it did
-  // not land, and the denied tools ride along as a note.
-  return stuck(
-    unlanded?.reason ?? 'state unknown',
-    denied.length > 0 ? `stuck with permission denials: ${denied.join(', ')}` : null,
-  );
+  return { outcome: 'shipped', reason: null, pr_url: landings[0].url, note, links, awaiting: [] };
 }
 
-function shippedNote(denied, landings) {
+/**
+ * The item's evidence note, whatever its outcome: `denied tools: …`,
+ * `failing checks: <url> (<n>)` and `labelled ship-failed: <url>`, joined by
+ * `; `, or null when there is none.
+ */
+function itemNote(denied, landings) {
   const parts = [];
   if (denied.length > 0) {
-    parts.push(`shipped with permission denials: ${denied.join(', ')}`);
+    parts.push(`denied tools: ${denied.join(', ')}`);
   }
   const red = landings.filter((entry) => entry.failing > 0).map((entry) => `${entry.url} (${entry.failing})`);
   if (red.length > 0) {
-    parts.push(`shipped with failing checks: ${red.join(', ')}`);
+    parts.push(`failing checks: ${red.join(', ')}`);
   }
   const labelled = landings.filter((entry) => entry.shipFailed).map((entry) => entry.url);
   if (labelled.length > 0) {
@@ -180,14 +267,14 @@ export function syncStatus({ session, result }) {
 }
 
 /**
- * The inbox item's first line: `Night dispatch <run-id>: <n> shipped, <m>
- * stuck, <k> skipped`, where skipped counts the selection skips, the
- * candidates not admitted and the admitted items never dispatched.
+ * The inbox item's first line: `Night dispatch <run-id>: <n> shipped, <d>
+ * needs decision, <m> stuck, <k> skipped`, where skipped counts the selection
+ * skips, the candidates not admitted and the admitted items never dispatched.
  */
 export function summaryLine({ runId, items, skips, notAdmitted }) {
   const count = (outcome) => items.filter((item) => item.outcome === outcome).length;
   const skipped = skips.length + notAdmitted.length + count('not dispatched');
-  return `Night dispatch ${runId}: ${count('shipped')} shipped, ${count('stuck')} stuck, ${skipped} skipped`;
+  return `Night dispatch ${runId}: ${count('shipped')} shipped, ${count('needs-decision')} needs decision, ${count('stuck')} stuck, ${skipped} skipped`;
 }
 
 /** The inbox item's body: the summary line, a blank line, the report. */
