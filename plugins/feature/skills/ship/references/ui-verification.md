@@ -50,7 +50,7 @@ Assembled branches run in walk order, one per resulting PR. Each is a distinct b
 
    **Driver pass brief.** A driver pass's brief carries `Auth recipe: carried by the driver session` in place of the §5 recipe, then this paragraph verbatim — the close stage's driver Auth paragraph ([`close-stage/SKILL.md`](../../close-stage/SKILL.md) §1 step b):
 
-   > **Auth — the driver session carries it.** The pre-flight imported any declared auth.storage_state into the session at launch; do not load or save a storage state, and do not attach to a tab. If the app shows a login wall, report the criteria behind it as not verified (unauthenticated session) — never script credential entry.
+   > **Auth — the driver session carries it.** The pre-flight imported any declared auth.storage_state into the session at launch; do not load or save a storage state, and do not attach to a tab. If the app shows a login wall, report the criteria behind it as failed criteria (unauthenticated session) — never script credential entry.
 
    and then the composed [driver block](../../close-stage/references/driver-pass.md#driver-block), every placeholder concrete and absolute, its `drive` timeout written in the runtime's own form ([`runtime-claude.md`](../../flow/references/runtime-claude.md) / [`runtime-codex.md`](../../flow/references/runtime-codex.md) §Tool results). The `ui-checks.md` injection is the same as on any other pass.
 

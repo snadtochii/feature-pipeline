@@ -178,8 +178,41 @@ leaked = [marker for marker in driver_markers if marker in ui_checks.lower()]
 if leaked:
     errors.append(f"ui-checks.md: carries driver text ({', '.join(leaked)}) — it is injected into every ui-tester prompt; the driver equivalents belong in driver-pass.md's driver block")
 
+# Every acceptance criterion ends with one of three results, and a criterion
+# users should see that the pass cannot confirm is a failed criterion — never a
+# not-verified line or an observation. The contract lives in ui-checks.md §6;
+# the tester points at it, and no tester instruction may invite "not verified".
+# Out-of-scope observations and n/a criteria reach the owner as suggestions.
+for literal in (
+    "## 6. Acceptance-criterion results",
+    "`PASS`",
+    "`FAIL`",
+    "`n/a (no browser surface)`",
+    "Such a criterion is never recorded as not-tested, not verified, unit-covered or an observation.",
+    "A functional gap — behaviour missing, wrong or not shown — is never an observation",
+    "## Out-of-scope observations",
+):
+    if literal not in ui_checks:
+        errors.append(f"ui-checks.md: missing criterion-result contract text {literal!r}")
+if "`n/a (no browser surface)`" not in tester_text or "injected block's §6" not in tester_text:
+    errors.append("ui-tester.md: must name `n/a (no browser surface)` and point at the injected block's §6")
+if "Per-criterion PASS/FAIL" in tester_text:
+    errors.append("ui-tester.md: results are the injected block's three, not PASS/FAIL")
+ship_ui_text = ship_ui.read_text(encoding="utf-8") if ship_ui.is_file() else ""
+for site, text in (("close-stage/SKILL.md", close), ("driver-pass.md", driver_pass), ("ship ui-verification.md", ship_ui_text)):
+    if "as not verified" in text:
+        errors.append(f"{site}: a tester instruction reports criteria as not verified — an unconfirmable criterion is a failed criterion")
+close_auth = re.search(r"^ *> \*\*Auth — the driver session carries it\.\*\*.*$", close, re.M)
+if not close_auth or close_auth.group(0).strip() not in ship_ui_text:
+    errors.append("ship ui-verification.md: driver Auth paragraph must match close-stage/SKILL.md's verbatim")
+owner_questions = (refs / "owner-questions.md").read_text(encoding="utf-8")
+if not re.search(r"^- \*\*`origin:`\*\*.*`test-observation`", owner_questions, re.M):
+    errors.append("owner-questions.md §1: origin enum must list `test-observation`")
+if not re.search(r"^\| .*`05-tests\.md`.* \| suggestion \| `test-observation` \|$", owner_questions, re.M):
+    errors.append("owner-questions.md §3: missing the `test-observation` suggestion source")
+
 if errors:
     print("\n".join(f"FAIL: {error}" for error in errors), file=sys.stderr)
     sys.exit(1)
-print("OK: 6 runtime consumers, 2 runtime implementations, 4 neutral stage templates, 1 stage chain, 4 read-only reviewer roles, 1 confidence-scale injection site, 1 mutating finalizer role, 2 shared epic sections in the finalizer read set, 2 ui-checks injection sites, 1 browser-driver seam (ui-tester branch, preflight §5 line, driver-pass.md driver-block equivalents)")
+print("OK: 6 runtime consumers, 2 runtime implementations, 4 neutral stage templates, 1 stage chain, 4 read-only reviewer roles, 1 confidence-scale injection site, 1 mutating finalizer role, 2 shared epic sections in the finalizer read set, 2 ui-checks injection sites, 1 browser-driver seam (ui-tester branch, preflight §5 line, driver-pass.md driver-block equivalents), 1 criterion-result contract (3 results in ui-checks.md §6, ui-tester pointer, 3 tester-instruction sites free of \"as not verified\", 1 verbatim ship Auth copy, 1 test-observation origin)")
 PY

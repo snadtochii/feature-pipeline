@@ -149,7 +149,7 @@ Then act in this order: Step 4's ignore and file outcomes, Step 5's implement-no
 
 ### 4. Ignore and file for later
 
-**Ignore.** Write the outcome (§3): `status: ignored`, and `resolution: ignored — <reason>`, or `resolution: waived — <reason>` when the block's `origin:` is `failed-criterion`.
+**Ignore.** Write the outcome (§3): `status: ignored`, and `resolution: ignored — <reason>`, or `resolution: waived — <reason>` when the block's `origin:` is `failed-criterion`. Every other origin, `test-observation` included, takes the `ignored —` form.
 
 **File for later.** The inbox lives only on the personal server, so this step makes the same calls in both storage modes: in an fs-native project, `inbox_capture` and `pipeline_list_projects` are the only server calls resolve makes, through the `server-native` connector.
 
