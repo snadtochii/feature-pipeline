@@ -460,6 +460,20 @@ const CASES = [
     const root = addInline(w, { login: 'reviewer', body: `Off by one.\n\n${REVIEW_FOOTER}\n` });
     equal(stateOf(w, `inline:${root.id}`).source, 'review', 'footer only');
   }],
+  ['markers: a signed inline root of a marked review is a review finding whose text drops the footer, in every review footer form', () => {
+    const forms = [
+      REVIEW_FOOTER,
+      `_— 🔎 review round 2/4 by Codex on behalf of ${VIEWER}_`,
+      `_— 🔎 ship review by Claude on behalf of ${VIEWER}_`,
+    ];
+    for (const footer of forms) {
+      const w = world();
+      const review = addReview(w, { body: reviewBody('One note inline.') });
+      const root = addInline(w, { login: 'reviewer', body: `The empty input is not guarded.\n\n${footer}`, reviewId: review.id });
+      const found = stateOf(w, `inline:${root.id}`);
+      equal([found.source, found.text, found.state], ['review', 'The empty input is not guarded.', 'open'], footer);
+    }
+  }],
   ['markers: a marker quoted inside a line is text, not a marker', () => {
     const w = world();
     const summary = addIssue(w, { body: reviewBody('[F1] the grammar line `<!-- fp-address agent=claude head=1 failed=1 -->` omits a key\n[F2] second finding') });
