@@ -90,7 +90,7 @@ Browser verification was not run, and no app was booted.
 
 A run of two or more passes records every pass in one `05-tests.md`. The consumer's artifact body decides where each section sits; these rules are shared by the close stage and ship's end-of-run pass:
 
-- **Merged criteria** — `## Acceptance Criteria` holds one line per criterion, merged across passes: failed when any pass failed it, passed when some pass passed it and none failed, `not-verified` when no pass covered it (every pass reported it not applicable, or ended without a report).
+- **Merged criteria** — `## Acceptance Criteria` holds one line per criterion, merged across passes: failed when any pass failed it, passed when some pass passed it and none failed, `n/a (no browser surface)` when some pass recorded it so and none passed or failed it, `not-verified` when no pass covered it (every pass reported it not applicable in its repository, or ended without a report).
 - **Combined failures** — `## Failed Criteria` combines every pass's failed entries, each carrying a `**Repo**: <repo>` line beside its `**Viewport**` line, and is present only when some pass recorded one.
 - **Per-pass record** — one `## Pass: <repo>` section per pass, in pass order: that pass's report minus the failed entries moved up, or the reason the pass ended without a report — its unreachable or duplicate-URL result, or another setup gap.
 

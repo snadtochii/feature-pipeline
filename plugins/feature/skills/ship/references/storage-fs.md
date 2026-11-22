@@ -69,12 +69,16 @@ verdict: <pass | partial>
 ## Acceptance Criteria
 - [x] AC <n> — PASS — <tester's note>
 - [ ] AC <n> — FAIL — <tester's note>
+- [ ] AC <n> — n/a (no browser surface) — <tester's reason>
 
 ## Failed Criteria
 <one entry per failed criterion or failed required UI check: what failed, where, the screenshot name and its `**Viewport**: desktop | mobile | both` line; for an epic child, the epic-wide required-check failures too, each marked epic-wide>
 
 ## Observations
 <the tester's non-failing notes; for an epic child, the epic-wide notes too, each marked epic-wide>
+
+## Out-of-scope observations
+<the tester's functional gaps outside the ticket's criteria, one gap per entry; for an epic child, the epic-wide ones too, each marked epic-wide>
 
 ## Screenshots
 <one entry per capture, or the empty-home line>
@@ -83,9 +87,9 @@ verdict: <pass | partial>
 - `<sha>` is the commit under test: `git -C "<tested-path>" rev-parse HEAD` of the checked-out assembled branch at test time, `<tested-path>` being the checkout the pass tested ([`ui-verification.md`](ui-verification.md) step 1), or the Tracked outcome's `<pushed-sha>` when step 3 pushed screenshots on top of it.
 - The provenance line is first and `verdict:` second on purpose. Routers read only `06-summary.md`'s first line, never this file's, and the provenance line is what tells a reader this result came from ship's pass rather than a close-stage checkpoint.
 - One `## Acceptance Criteria` line per criterion of this ticket, numbered as its own spec numbers them.
-- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure.
+- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure. `## Out-of-scope observations` is present only when the report carries one.
 
-**Verdict rule.** Every criterion and every required UI check passed → `pass`. `## Failed Criteria` present → `partial`. `fail` is never written.
+**Verdict rule.** Every criterion passed or `n/a (no browser surface)` and every required UI check passed → `pass`. `## Failed Criteria` present → `partial`. `fail` is never written.
 
 **`## Screenshots` section.** Composed by the rules in [the close stage's `storage-fs.md`](../../close-stage/references/storage-fs.md) §8 — the same one `wc -c -- "<evidence-home>"/*.png` listing, the same order ([`ui-attach.md`](../../build/references/ui-attach.md) §3's **Artifact order**, under `### Desktop`, `### Mobile` and `### Other` subheadings), entry form, relative-path rule, unsafe-name demotion to plain text and empty-home line — issued before the body is composed, since its names and sizes are inputs to that body. An epic's passes share the epic-level evidence home (§7) — split into per-repo homes when §7 splits it — so that listing goes out **once** for the whole epic and every covered child's section is composed from the one result. Three rules arise only here:
 

@@ -51,10 +51,25 @@ A screen with no form or dialog still gets the viewport checks in §2. A state t
 
 A defect on the findings list stays a finding. It is never reported as a polish note or an observation.
 
+A functional gap — behaviour missing, wrong or not shown — is never an observation: inside the ticket's criteria it is a failed criterion (§6), outside them an out-of-scope observation (§5).
+
 ## 5. Reporting
 
 - Each finding is a bug report with category `layout` or `error-state`, listed under `## Failed Criteria` against the spec's UI-states acceptance criterion. When the spec has no such criterion, list it against the implicit criterion **UI states (required check)**.
 - Every failed check from §1–§3 (untriggerable state, unavailable resize, unwritable screenshot) is listed the same way, with its reason.
 - Every failed criterion and every failed check — the implicit **UI states (required check)** included — names the viewport it failed at: `**Viewport**: desktop | mobile | both`. `both` is the value whenever the failure is not specific to one width.
-- Observations go in a separate `## Observations` section, which never affects the verdict.
+- Each acceptance criterion gets one line under `## Acceptance Criteria`, labelled as the brief labels it: `- [x] AC <n> — PASS — <note>`, `- [ ] AC <n> — FAIL — <reason>` or `- [ ] AC <n> — n/a (no browser surface) — <reason>`. Each `FAIL` line also has its entry under `## Failed Criteria`.
+- Observations go in a separate `## Observations` section. A functional gap outside the ticket's criteria goes in a separate `## Out-of-scope observations` section — one gap per entry, with where it shows. Neither section affects the verdict.
 - Name the evidence home and the screenshot filenames in the report.
+
+## 6. Acceptance-criterion results
+
+Every acceptance criterion ends with exactly one result:
+
+- `PASS` — the pass saw the behaviour the criterion promises.
+- `FAIL` — with the reason, listed under `## Failed Criteria`.
+- `n/a (no browser surface)` — with the reason, only for a criterion that promises nothing rendered, such as an API status code or a persisted value. A criterion naming rendered text, a state, a message or a control is never `n/a (no browser surface)`.
+
+A criterion that promises something users should see, and that the pass cannot confirm, is `FAIL` with the reason. That covers behaviour the UI never shows, by design or not, and a criterion the pass could not reach: a login wall, a lost session, a page that will not load. Such a criterion is never recorded as not-tested, not verified, unit-covered or an observation.
+
+A criterion the brief scopes out of this pass is reported as the brief says; it is not one of this pass's criteria.

@@ -68,12 +68,16 @@ verdict: <pass | partial>
 ## Acceptance Criteria
 - [x] AC <n> — PASS — <tester's note>
 - [ ] AC <n> — FAIL — <tester's note>
+- [ ] AC <n> — n/a (no browser surface) — <tester's reason>
 
 ## Failed Criteria
 <one entry per failed criterion or failed required UI check: what failed, where, the screenshot name and its `**Viewport**: desktop | mobile | both` line; for an epic child, the epic-wide required-check failures too, each marked epic-wide>
 
 ## Observations
 <the tester's non-failing notes; for an epic child, the epic-wide notes too, each marked epic-wide>
+
+## Out-of-scope observations
+<the tester's functional gaps outside the ticket's criteria, one gap per entry; for an epic child, the epic-wide ones too, each marked epic-wide>
 
 ## Screenshots
 <one entry per capture, or the empty-home line>
@@ -82,9 +86,9 @@ verdict: <pass | partial>
 - `<sha>` is the commit under test: `git -C "<tested-path>" rev-parse HEAD` of the checked-out assembled branch at test time, `<tested-path>` being the checkout the pass tested ([`ui-verification.md`](ui-verification.md) step 1).
 - The provenance line is first and `verdict:` second on purpose. Routers take the verdict from `06-summary.md`, never from this artifact's opening lines, and the provenance line is what tells a reader this result came from ship's pass rather than a close-stage checkpoint.
 - One `## Acceptance Criteria` line per criterion of this ticket, numbered as its own spec numbers them.
-- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure.
+- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure. `## Out-of-scope observations` is present only when the report carries one.
 
-**Verdict rule.** Every criterion and every required UI check passed → `pass`. `## Failed Criteria` present → `partial`. `fail` is never written. The Write artifact operation (`pipeline_write_artifact`) carries it as the row's `verdict` argument alongside the body, so the board's Tests tab shows the verdict.
+**Verdict rule.** Every criterion passed or `n/a (no browser surface)` and every required UI check passed → `pass`. `## Failed Criteria` present → `partial`. `fail` is never written. The Write artifact operation (`pipeline_write_artifact`) carries it as the row's `verdict` argument alongside the body, so the board's Tests tab shows the verdict.
 
 **`## Screenshots` section.** Composed by the rules in [the close stage's `storage-server.md`](../../close-stage/references/storage-server.md) §8 — the same listing, availability probe, path gate, candidate filter, `asset upload` call, one-JSON-object-per-line parse, exit-code→reason mapping, not-uploaded form, order ([`ui-attach.md`](../../build/references/ui-attach.md) §3's **Artifact order**, under `### Desktop`, `### Mobile` and `### Other` subheadings), entry form, unsafe-name demotion and empty-home line — applied before each covered ticket's body is composed. What repeats per ticket and what does not: an epic pass shares one evidence home (§7), so the listing goes out **once** for the whole pass, and `command -v personal-server` answers for the machine, so it is probed **once** and its result holds for the run — the rule [`ui-attach.md`](../../build/references/ui-attach.md) §8 already states for its own probe. The candidate set, the upload call and the parse are the per-covered-ticket part. The upload carries exactly one ticket's candidates per call, with that ticket's own `--ticket` value, so an epic pass makes one call per child over the captures whose names carry that child's `<ticket-id>-` prefix ([`ui-checks.md`](../../build/references/ui-checks.md) §3), its candidates in Artifact order, and never mixes two children's files into one call. All of it fits ship's existing Bash-only budget: `command -v personal-server`, the listing and `personal-server asset upload` are shell commands, and nothing needs a `Write`.
 

@@ -43,7 +43,7 @@ file for later: <proposed inbox title>
 - **Summary.** One line, with no `|` and no newline: a `|` is replaced by `/`, and a newline collapses to one space.
 - **`kind:`** — `blocking` (the PR is not ready until it is answered) or `suggestion` (the PR can be reviewed and merged as it stands).
 - **`status:`** — `open`, `ignored`, `implemented` or `filed`. The close stage writes `open` only; the other values are set by whatever resolves the question.
-- **`origin:`** — the §3 source: `failed-criterion`, `tester-crash`, `review-finding`, `validation`, `stuck`, `deferred-finding`, `out-of-scope-finding` or `rough-edge`.
+- **`origin:`** — the §3 source: `failed-criterion`, `tester-crash`, `review-finding`, `validation`, `stuck`, `deferred-finding`, `out-of-scope-finding`, `rough-edge` or `test-observation`.
 - **`resolution:`** — absent while the question is `open`. Whatever resolves the question writes it on one column-0 line directly after `origin:`, before `### Context`, so every metadata line of the block precedes its first `###`. One line, collapsed like a summary, in one of these forms:
   - `ignored — <reason>`: the owner accepted it as it stands. When `origin:` is `failed-criterion` the form is `waived — <reason>`, because the criterion is waived, not passed; `status:` is `ignored` either way.
   - `implemented — <short SHA>`, followed by `; not browser-verified — <why>` when the change answers a failed criterion that no browser re-run confirmed.
@@ -83,8 +83,13 @@ Every source is an artifact the close stage already holds. In source order:
 | Each `deferred (conflict)` finding in `04-review.md` | suggestion | `deferred-finding` |
 | Each finding dismissed as outside `02-plan.md`'s scope | suggestion | `out-of-scope-finding` |
 | Each handoff `rough edges` line other than `none` | suggestion | `rough-edge` |
+| Each `05-tests.md` `## Out-of-scope observations` entry | suggestion | `test-observation` |
+| Each criterion a browser pass recorded `n/a (no browser surface)`, listed as not browser-verified with the tester's reason — in a run of two or more passes, each merged `## Acceptance Criteria` line that is `n/a (no browser surface)`, or `not-verified` because every pass reported it not applicable in its repository | suggestion | `test-observation` |
 
 - A finding dismissed as wrong, stale or a false positive is never a question.
+- A skip artifact's criterion lines (`not-tested`, `not-verified`) are never a question: the `test-observation` rows read a browser pass's report only.
+- An `n/a (no browser surface)` question's options are "accept as covered by non-browser checks" (recommended) and "add an automated check for it"; its `implement now:` names that check.
+- A `not-verified` question's options are "add an automated check for it" (recommended) and "accept as not browser-verified"; its `implement now:` names that check, and its `### Context` names the repositories whose passes reported it not applicable.
 - A plan `auto-resolved` default is never its own question. When it bears on a question above, it is quoted in that question's `### Context` as the choice already made.
 - Two sources describing one problem — a failed criterion and the review finding that names its cause — merge into one question under the earlier source's row; the later source's evidence joins its `### Context`.
 - There is no count cap.
