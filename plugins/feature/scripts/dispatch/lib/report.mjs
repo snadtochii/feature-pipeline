@@ -1,15 +1,17 @@
 // The run report (CONTRACT.md §12).
 //
 // A pure renderer: one run's facts in, Markdown out, with the sections
-// Outcome, Sync, Dispatched, Skips, Caps, Preconditions and Notes in that
-// order. Every value is collapsed to one line and table cells escape `|`,
-// because ids and notes come from the server. The report never carries a
+// Outcome, Sync, Dispatched, Questions, Skips, Caps, Preconditions and Notes in
+// that order. Every value is collapsed to one line and table cells escape `|`,
+// because ids, notes and question summaries come from the server; a summary
+// also has its HTML comment delimiters escaped. The report never carries a
 // token, a credential-file line or a server URL.
 //
 // Private to the implementation: only dispatch.mjs is a command.
 
 import { oneLine } from '../../lib/output.mjs';
 import { resumeHint, summaryLine } from './finish.mjs';
+import { questionCell } from './questions.mjs';
 
 const NONE = 'None.';
 const DASH = '—';
@@ -26,11 +28,45 @@ function syncLine(label, entry) {
   return `- ${label}: ${state} ${DASH} session ${text(entry.session_id)}, exit ${text(entry.exit_code)}, cost ${text(entry.cost_usd)} USD, log ${text(entry.log)}`;
 }
 
+const UNREADABLE = 'questions unreadable — see 07-questions.md on the ticket';
+const MISSING = 'no questions recorded — see the PR';
+
+/**
+ * The Questions section's lines: one table row per open question, or per
+ * ticket whose questions are unreadable or missing, in collection order, then
+ * one `Next step` line per `needs-decision` item.
+ */
+function questionLines(entries, items) {
+  const lines = [];
+  const rows = entries.flatMap((entry) => {
+    if (entry.unreadable || entry.missing) {
+      return [[entry.ticket, null, entry.unreadable ? UNREADABLE : MISSING, entry.pr_url]];
+    }
+    return entry.questions.map((question) => [`${entry.ticket} ${question.id}`, question.kind, questionCell(question.summary), entry.pr_url]);
+  });
+  if (rows.length === 0) {
+    lines.push(NONE);
+  } else {
+    lines.push('| Question | Kind | Summary | Pull request |', '|---|---|---|---|');
+    for (const row of rows) {
+      lines.push(`| ${row.map(cell).join(' | ')} |`);
+    }
+  }
+  const undecided = items.filter((item) => item.outcome === 'needs-decision');
+  if (undecided.length > 0) {
+    lines.push('');
+    for (const item of undecided) {
+      lines.push(`- Next step for ${text(item.id)}: /feature:resolve ${text(item.pr_url)}`);
+    }
+  }
+  return lines;
+}
+
 /**
  * Render a report from
  * `{ run_id, project, started, finished, outcome, error, sync, items,
- *    not_admitted, skips, caps, preconditions, notes }`; missing parts render
- * as `None.`, a `sync` session that did not run as `not run`.
+ *    not_admitted, questions, skips, caps, preconditions, notes }`; missing
+ * parts render as `None.`, a `sync` session that did not run as `not run`.
  */
 export function renderReport(report) {
   const lines = [];
@@ -95,6 +131,8 @@ export function renderReport(report) {
     }
   }
   lines.push('');
+
+  lines.push('## Questions', '', ...questionLines(report.questions ?? [], items), '');
 
   lines.push('## Skips', '');
   if (skips.length === 0) {

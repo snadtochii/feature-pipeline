@@ -8,6 +8,8 @@
 // Private to the implementation: only dispatch.mjs is a command.
 
 export const TERMINAL = new Set(['done', 'cancelled']);
+/** Terminal for an epic's child, as the server's epic rule counts it; blockers keep `TERMINAL`. */
+export const CHILD_TERMINAL = new Set([...TERMINAL, 'partial-completion']);
 const DAY_MS = 86_400_000;
 const ID_PARTS = /^(.*?)(\d+)$/;
 
@@ -106,6 +108,11 @@ function partition(rows, { tag, maxAgeDays, now }, pool) {
       .filter((id) => !TERMINAL.has(byId.get(id)?.status))
       .sort(compareIds)
       .map((id) => `${id} (${byId.has(id) ? byId.get(id).status : 'not found'})`);
+  const openChildren = (children) =>
+    children
+      .filter((child) => !CHILD_TERMINAL.has(child.status))
+      .sort((a, b) => compareIds(a.id, b.id))
+      .map((child) => `${child.id} (${child.status})`);
 
   const staleness = (row) => {
     const updated = Date.parse(row.updated_at);
@@ -128,7 +135,7 @@ function partition(rows, { tag, maxAgeDays, now }, pool) {
       const children = childrenOf.get(row.id) ?? [];
       const backlog = children.filter((child) => child.status === 'backlog');
       if (backlog.length === 0) {
-        const open = waitingOn(children.map((child) => child.id));
+        const open = openChildren(children);
         skip(row, 'no backlog children', open.length > 0 ? `still open: ${open.join(', ')}` : null);
         continue;
       }
@@ -139,7 +146,7 @@ function partition(rows, { tag, maxAgeDays, now }, pool) {
         skip(row, 'blocked', `waiting on ${waiting.join(', ')}`);
         continue;
       }
-      const others = children.filter((child) => child.status !== 'backlog' && !TERMINAL.has(child.status));
+      const others = children.filter((child) => child.status !== 'backlog' && !CHILD_TERMINAL.has(child.status));
       candidate(row, backlog.map((child) => child.id).sort(compareIds), others.map((child) => child.id).sort(compareIds));
       continue;
     }

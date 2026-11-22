@@ -5,9 +5,12 @@
 // `<branch>` being the base branch the git_base precondition found checked out,
 // and each `sync` as one `claude -p "/feature:sync"` child.
 // After a ship child exits, the row of each of the item's tickets and other
-// walked children is re-read from the server and its pull request's state, base
-// and `ship-failed` label from `gh`; the finish predicate decides the outcome.
-// The run stops at the first stuck item. Results
+// walked children is re-read from the server and its pull request's state,
+// base, `ship-failed` label and draft answer from `gh`, with the epic's
+// integration pull request looked up when only a held child names it; the
+// finish predicate decides the outcome, and each of those tickets' questions
+// artifact is read for the report. The run stops at the first stuck item; a
+// needs-decision item does not stop it. Results
 // are written into the caller's pre-filled array as each session ends, and a
 // teardown hook records the in-flight session as interrupted when the
 // dispatcher is signalled, so every exit path keeps what finished.
@@ -17,11 +20,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { classifyPr, decideItem, syncStatus } from './finish.mjs';
+import { classifyPr, decideItem, isHeld, syncStatus } from './finish.mjs';
 import { holdsLock } from './lock.mjs';
 import { BASE_BRANCH_RE, gitClean, onPath } from './preconditions.mjs';
 import { failingChecks, openPrFromHead, prState } from './prs.mjs';
-import { getTicket } from './server.mjs';
+import { parseQuestions } from './questions.mjs';
+import { getQuestions, getTicket } from './server.mjs';
 import { startSession } from './session.mjs';
 import { logPathFor } from './state.mjs';
 import { parseJsonResult } from './stream.mjs';
@@ -106,11 +110,13 @@ export async function runSync(phase, { projectRoot, env, logDir, config, record 
 
 /**
  * Re-read one ticket's row and classify its pull request, retrying once:
- * `{ row, kind }`, `kind` a `classifyPr` kind or `no-pr` when the row names no
- * pull request. An `open-into-base` also carries `failing`, its failing checks
- * or null when unread, and `shipFailed`, whether it carries the `ship-failed`
- * label, and a `merged-into-integration` carries `last`, the open pull request
- * from that branch or null. `{ row, kind: 'unknown' }` when the
+ * `{ row, kind, base, draft }`, `kind` a `classifyPr` kind, `base` and `draft`
+ * the pull request's base branch and draft answer, or `{ row, kind: 'no-pr' }`
+ * when the row names no pull request. An `open-into-base` also carries
+ * `failing`, its failing checks or null when unread, and `shipFailed`, whether
+ * it carries the `ship-failed` label, and a `merged-into-integration` carries
+ * `last`, the open pull request from that branch as `{ url, isDraft }`, or
+ * null. `{ row, kind: 'unknown' }` when the
  * row was read but the rest failed twice, so the row's `pr_url` is kept; null
  * when the row itself could not be read (a 404 included).
  */
@@ -138,18 +144,98 @@ async function readTicket(id, { projectRoot, env, access, projectId, baseBranch,
       continue;
     }
     const kind = classifyPr(pr.state, pr.base, baseBranch);
+    const read = { row: got.row, kind, base: pr.base, draft: pr.draft };
     if (kind === 'open-into-base') {
-      return { row: got.row, kind, failing: failingChecks({ projectRoot, env, url: got.row.pr_url }), shipFailed: pr.shipFailed };
+      return { ...read, failing: failingChecks({ projectRoot, env, url: got.row.pr_url }), shipFailed: pr.shipFailed };
     }
     if (kind !== 'merged-into-integration') {
-      return { row: got.row, kind };
+      return read;
     }
     const last = openPrFromHead({ projectRoot, env, head: pr.base, base: baseBranch });
     if (last.ok) {
-      return { row: got.row, kind, last: last.url };
+      return { ...read, last: last.url === null ? null : { url: last.url, isDraft: last.isDraft } };
     }
   }
   return lastRow === null ? null : { row: lastRow, kind: 'unknown' };
+}
+
+/**
+ * The integration branch an item's tickets can be held on: `integration/<EPIC-ID>`
+ * for an epic item, `integration/<parent>` for a child item whose re-read row
+ * names a valid parent, else null.
+ */
+function integrationBranchOf(item, tickets) {
+  if (item.kind === 'epic') {
+    return `integration/${item.id}`;
+  }
+  const parent = item.kind === 'child' ? tickets[0]?.row?.parent_id : null;
+  return typeof parent === 'string' && ITEM_ID_RE.test(parent) ? `integration/${parent}` : null;
+}
+
+/**
+ * The open pull request from an item's integration branch, read only when
+ * a ticket is held on that branch and none merged into it, so its draft answer
+ * is otherwise unknown: `{ url, isDraft }`, or null when there is none or the
+ * read failed.
+ */
+function integrationLookup(reads, integrationBranch, { projectRoot, env, baseBranch }) {
+  if (integrationBranch === null) {
+    return null;
+  }
+  if (!reads.some((read) => isHeld(read, integrationBranch)) || reads.some((read) => read?.kind === 'merged-into-integration')) {
+    return null;
+  }
+  const found = openPrFromHead({ projectRoot, env, head: integrationBranch, base: baseBranch });
+  return found.ok && found.url !== null ? { url: found.url, isDraft: found.isDraft } : null;
+}
+
+/**
+ * Read one ticket's questions artifact, retrying a failed read once:
+ * `{ found: false }`, `{ found: true, body }`, or `{ failed: true }`.
+ */
+async function readQuestions(id, { access, projectId, fetchImpl, retryMs }) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryMs));
+    }
+    try {
+      return await getQuestions({ access, projectId, ticketId: id, ...(fetchImpl ? { fetchImpl } : {}) });
+    } catch {
+      continue;
+    }
+  }
+  return { failed: true };
+}
+
+/**
+ * Collect one needs-decision or stuck item's questions into `questions`: one entry per
+ * ticket of its `tickets`, then its `others`, that has open questions
+ * (`{ item, ticket, pr_url, questions }`), whose artifact is unreadable
+ * (`unreadable: true`), or whose own draft awaits the owner with no artifact
+ * (`missing: true`). A ticket with no artifact otherwise adds nothing. Never
+ * changes the item's outcome.
+ */
+async function collectQuestions(item, decision, questions, ctx) {
+  for (const ticket of [...item.tickets, ...item.others]) {
+    const entry = { item: item.id, ticket, pr_url: decision.links[ticket] ?? null };
+    const read = await readQuestions(ticket, ctx);
+    if (read.failed) {
+      questions.push({ ...entry, unreadable: true });
+      continue;
+    }
+    if (!read.found) {
+      if (decision.awaiting.includes(ticket)) {
+        questions.push({ ...entry, missing: true });
+      }
+      continue;
+    }
+    const parsed = parseQuestions(ticket, read.body);
+    if (!parsed.ok) {
+      questions.push({ ...entry, unreadable: true });
+    } else if (parsed.questions.length > 0) {
+      questions.push({ ...entry, questions: parsed.questions });
+    }
+  }
 }
 
 /**
@@ -159,7 +245,7 @@ async function readTicket(id, { projectRoot, env, access, projectId, baseBranch,
  * ship sessions started and why the loop stopped early, or null.
  */
 export async function dispatchItems(items, ctx) {
-  const { projectRoot, env, logDir, config, baseBranch, results, lock, notes, retryMs = REREAD_RETRY_MS } = ctx;
+  const { projectRoot, env, logDir, config, baseBranch, results, lock, notes, questions = [], retryMs = REREAD_RETRY_MS } = ctx;
   const leaveRest = (from, reason) => {
     for (let j = from; j < items.length; j += 1) {
       results[j] = { ...results[j], reason };
@@ -225,7 +311,9 @@ export async function dispatchItems(items, ctx) {
     for (const id of item.others) {
       others.push({ id, read: await readTicket(id, { ...ctx, retryMs }) });
     }
-    const decision = decideItem({ session, tickets, others });
+    const integrationBranch = integrationBranchOf(item, tickets);
+    const integration = integrationLookup([...tickets, ...others.map((other) => other.read)], integrationBranch, ctx);
+    const decision = decideItem({ session, tickets, others, integrationBranch, integration });
     results[i] = {
       ...base,
       outcome: decision.outcome,
@@ -239,6 +327,9 @@ export async function dispatchItems(items, ctx) {
     };
     if (decision.note !== null) {
       notes.push(`${item.id}: ${decision.note}`);
+    }
+    if (decision.outcome !== 'shipped') {
+      await collectQuestions(item, decision, questions, { ...ctx, retryMs });
     }
     if (decision.outcome === 'stuck') {
       leaveRest(i + 1, `run stopped at ${item.id}`);

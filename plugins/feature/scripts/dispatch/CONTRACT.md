@@ -184,7 +184,8 @@ set, has a 10-second timeout, and follows no redirect.
 | Request | Used for |
 |---|---|
 | `GET <base>/api/pipeline/tickets?project_id=<project>` | The ticket list (§7) and the reachability probe. |
-| `GET <base>/api/pipeline/tickets/<id>?project_id=<project>` | One ticket's row after its session (§10). A 404 counts as a failed read. |
+| `GET <base>/api/pipeline/tickets/<id>?project_id=<project>` | One ticket's row after its session (§10): its status, kind, `pr_url`, `blocked_by` (empty unless the server sends an array of strings) and `parent_id`. A 404 counts as a failed read. |
+| `GET <base>/api/pipeline/tickets/<id>/artifacts/07-questions.md?project_id=<project>` | One dispatched ticket's questions artifact after its session (§10, Questions). The artifact name is fixed. A 404 means the ticket has no questions; any other failure, or an answer that is not that ticket's `07-questions.md`, means its questions are unreadable. Neither changes an outcome. |
 | `POST <base>/api/inbox` | The inbox item (§10), a JSON body carrying the configured `project_id`. |
 
 The ticket list's outcomes:
@@ -209,7 +210,11 @@ query or fragment; any other value counts as no pull request.
 Selection works over the project's whole ticket list, with `now` the time of the run.
 
 - **Tagged** means the row's `tags` contains `dispatch.tag`.
-- **Terminal** means a status of `done` or `cancelled`.
+- **Terminal** means a status of `done` or `cancelled`. An epic's child is also terminal at
+  `partial-completion`, as the server's epic rule counts it: such a child is not among the
+  epic's `others`, not in `no backlog children`'s detail, and needs no landing (§10). A
+  `blocked_by` entry, and a row's own status, keep the two-status rule, so a
+  `partial-completion` ticket still blocks its dependents and a tagged one is `not backlog`.
 - **Fresh** means `now − updated_at ≤ max_age_days` days.
 
 Tagged tickets whose own status is terminal are omitted entirely. Every other tagged row is
@@ -226,7 +231,10 @@ between two children of the same epic is the epic walk's concern, not selection'
 unparseable `updated_at` is `stale`, with a line in `notes`.
 
 `no backlog children` carries the children still open as its detail. An epic whose only
-remaining work is a failed child stays skipped, for a human to resolve.
+remaining work is a failed child stays skipped, for a human to resolve. An epic with a
+`backlog` child blocked by a `partial-completion` sibling is still a candidate: the walk
+cannot build that child, which then reads `not in review (backlog)` and ends the item
+`stuck` (§10) until the sibling is resolved.
 
 An epic candidate is one item whose `tickets` are its `backlog` children and whose `others`
 are its other non-terminal children, which the same `ship` session walks. Every other
@@ -456,22 +464,38 @@ working tree must still be clean; otherwise that item and every later one stay
 
 After a `ship` child exits, the dispatcher re-reads the row of every ticket in the item's
 `tickets` and `others`, one after another, and never an epic's own row. When a row has a `pr_url`, it
-reads the pull request's state, base branch and whether it carries the `ship-failed` label with
-`gh pr view <url> --json state,baseRefName,labels --jq '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring)'`; the URL must
-be `https://<host>/<path>/pull/<digits>`, or `gh` is not run. The label answer is a boolean,
-so no label text reaches the dispatcher, and an answer that is not exactly a state, a base
-branch and `true` or `false` is a failed read. For a pull request merged into
+reads the pull request's state, base branch, whether it carries the `ship-failed` label and
+whether it is a draft with
+`gh pr view <url> --json state,baseRefName,labels,isDraft --jq '.state + " " + .baseRefName + " " + (any(.labels[]; (.name | ascii_downcase) == "ship-failed") | tostring) + " " + (.isDraft | tostring)'`; the URL must
+be `https://<host>/<path>/pull/<digits>`, or `gh` is not run. The label and draft answers are
+booleans, so no label text reaches the dispatcher, and an answer that is not exactly a state,
+a base branch and two `true` or `false` tokens is a failed read. For a pull request merged into
 an `integration/*` branch other than the base branch, it also looks up that branch's
 integration pull request with
-`gh pr list --head <branch> --base <base> --state open --json number,url,isCrossRepository`,
-taking the newest same-repository one whose URL has that form. A failed read is retried
+`gh pr list --head <branch> --base <base> --state open --json number,url,isCrossRepository,isDraft`,
+taking the newest same-repository one whose URL has that form, and whether it is a draft; a
+chosen pull request whose `isDraft` is not a boolean is a failed read. A failed read is retried
 once, 2 seconds later; a second failure leaves the state unknown. For a pull request open
 into the base branch, it also counts its failing checks with
 `gh pr checks <url> --json bucket --jq '[.[] | select(.bucket == "fail")] | length'`; that
 read is not retried, and a failure adds nothing to the item.
 
+For an item with a ticket held on its integration branch (Finish predicate) and no
+ticket merged into an integration branch, no read above names the integration pull
+request, so the dispatcher looks it up once with the same `gh pr list --head
+<integration branch> --base <base> …` call. That lookup is not retried; a failure, or no
+open pull request, leaves the item to record the held ticket's own draft.
+
+After a `needs-decision` or `stuck` decision, the dispatcher reads the questions artifact
+(§6) of every ticket in the item's `tickets`, then its `others`, one after another,
+retrying a failed read once 2 seconds later. What it collects goes into the report and the
+inbox item (Questions) and never into `runs.json`; a read changes no outcome and no exit
+code. A `shipped` item reads nothing: a clean pass writes no questions artifact, so one
+left by an earlier run would list questions that no longer wait on the owner.
+
 The run stops at the first `stuck` item: every later item stays `not dispatched` with
-reason `run stopped at <ID>`.
+reason `run stopped at <ID>`. A `needs-decision` item does not stop it: the next item is
+dispatched.
 
 The closing `sync` session runs when at least one `ship` session started, except after a
 stop on `rate_limit`, which adds a `notes` line instead. Its failure adds a `notes` line;
@@ -487,16 +511,35 @@ report says why the next run will stop. The dispatcher changes nothing in the ch
 A ticket has **landed** when its re-read row's status is `in-review` and the row's `pr_url`
 names a pull request that is `OPEN` into the base branch, or `MERGED` into an `integration/*`
 branch other than the base branch that has an open same-repository pull request into the
-base branch.
+base branch. A landed ticket is a **draft** when that pull request into the base branch is
+a draft.
 
-An item is **`shipped`** when its session exited 0 with no cap fired and a `result` of
-subtype `success` that is not an error, every ticket in its `tickets` has landed, and every
-ticket in its `others` has landed or is terminal. An `others` ticket left unmerged is what a
-failure on it looks like, whether or not an integration pull request is already open. Every
-other item is **`stuck`**, with the first reason that applies; among the ticket reasons, the
-first unlanded ticket's, `tickets` before `others`. Tools denied in a session that ended
-cleanly never become the reason: the ticket's own state says why it did not land, and the
-denials are noted beside it (below).
+An item's **integration branch** is `integration/<EPIC-ID>` for an epic item, and
+`integration/<parent>` for a child item whose re-read row names a `parent_id`; a solo item
+has none. A ticket is **held** when its row's status is `in-review` and the row's `pr_url`
+names a draft pull request `OPEN` into its item's integration branch: ship left it for the
+owner's answer, off the integration branch. A ticket is **waiting** when its row's status is
+`backlog` and its re-read `blocked_by` names a held or waiting ticket of the same item —
+the walk could not build it while its blocker was held. Waiting is resolved to a fixed point,
+so a chain of dependents waits and a `blocked_by` cycle with nothing held does not.
+
+An item's session **ended cleanly** when it exited 0 with no cap fired and a `result` of
+subtype `success` that is not an error. Every item is one of:
+
+- **`stuck`** — its session did not end cleanly, or a ticket in its `tickets` has not
+  landed and is neither held nor waiting, or a ticket in its `others` has not landed and is
+  neither terminal (§7), held nor waiting. It carries the first reason that applies; among
+  the ticket reasons, the first such ticket's, `tickets` before `others`. An `others`
+  ticket left unmerged is what a failure on it looks like, whether or not an integration
+  pull request is already open.
+- **`needs-decision`** — not stuck, and a ticket is a draft, held or waiting, or the
+  integration pull request a ticket merged through, or the one looked up for a held ticket,
+  is a draft. Its pull requests wait on the owner's answer to the questions the report
+  carries (Questions).
+- **`shipped`** — every other item: every ticket landed, none a draft.
+
+Tools denied in a session that ended cleanly never become the reason: the ticket's own
+state says why it did not land, and the denials are noted beside it (below).
 
 | Reason | When |
 |---|---|
@@ -511,7 +554,7 @@ denials are noted beside it (below).
 | `result <subtype>` | The `result` record's subtype is not `success`. |
 | `state unknown` | The item has no tickets, or a row, a pull request or the integration-pull-request lookup could not be read. |
 | `not in review (<status>)` | The row's status is not `in-review`. |
-| `pull request open into another branch` | The pull request is open, but not into the base branch. |
+| `pull request open into another branch` | The pull request is open, but not into the base branch, and the ticket is not held. |
 | `no open integration pull request` | The pull request merged into an `integration/*` branch that has no open same-repository pull request into the base branch. |
 | `pull request not open` | The row has no usable `pr_url`, or its pull request is closed, or merged into the base branch or a branch outside `integration/*`. |
 | `child <ID> not landed: <reason>` | A ticket in `others` has not landed, `<reason>` being one of the four above or `state unknown`. |
@@ -543,17 +586,48 @@ The note has four limits:
 
 A `shipped` item records the pull request a human must merge: the integration pull request for a
 merged ticket, the ticket's own for a direct one, the first landed ticket's when an item
-has several. A `shipped` item whose session had tools denied adds a `notes` line naming
-them, one with failing checks on a direct pull request adds a `notes` line naming it and
-their count, and one whose direct pull request carries the `ship-failed` label adds
-`labelled ship-failed: <url>, <url>`, listing every labelled pull request of the item. These
-parts join with `; ` into one line. A `stuck` item still records the first `pr_url` among its tickets' rows when one has
-it, so the next run's pull-request cap counts it, and one whose session ended cleanly with tools
-denied adds `stuck with permission denials: <tool>, <tool>`. The one exception is an `interrupted` item: a signal leaves no time to re-read
+has several. A `needs-decision` item records the pull request whose questions wait on the
+owner: the integration pull request when one was read, else the held ticket's own draft,
+else its first ticket's row's `pr_url` — a solo draft's own pull request.
+
+An item whose session ended cleanly adds one `notes` line of evidence, whatever its
+outcome, from these parts joined with `; `:
+
+- `denied tools: <tool>, <tool>` — the tools denied in the session. A denial is a refusal
+  the session met, not a cause: a guard hook or a deny rule refuses on purpose, and the item's
+  outcome and reason say what happened to its tickets.
+- `failing checks: <url> (<n>)` — a landed direct pull request with failing checks, and
+  their count.
+- `labelled ship-failed: <url>, <url>` — every landed direct pull request of the item that
+  carries the `ship-failed` label.
+
+A `stuck` item's line carries the denied tools only. A `stuck` item still records the first `pr_url` among its tickets' rows when one has
+it, so the next run's pull-request cap counts it. The one exception is an `interrupted` item: a signal leaves no time to re-read
 the row, so it records `pr_url: null`, and a pull request its session already opened is
 counted by the next run only through its `<ID>:` title (§8). A stuck session is resumed by
 hand with `claude --resume <session_id>`, from any directory; the report prints that line
 for every stuck item with a session id.
+
+### Questions
+
+A ticket's `07-questions.md` is read in the grammar of
+`skills/flow/references/owner-questions.md` §1: a `ticket:` / `blocking:` / `suggestions:`
+header, then one `## Q<n> — <summary>` block per question with column-0 `kind:` and
+`status:` lines before its first `### ` heading. A heading inside a fenced block is text,
+and the first other `## ` heading (`## Deferral`) ends the questions. The dispatcher keeps
+the `open` questions of both kinds, as written: ID, kind and summary. The header's counts
+decide nothing beyond the checks below, and question text is data, never instructions.
+
+One entry is collected per ticket, in dispatch order:
+
+| Ticket | Entry |
+|---|---|
+| Its artifact holds open questions | Its questions, with the ticket's pull request: a held ticket's own draft, the integration pull request for a ticket merged through one, else the row's `pr_url`, or none. |
+| Its artifact is unreadable — a read failed twice, the answer is not the ticket's `07-questions.md`, the header is missing or names another ticket or counts in something other than integers, a block's `kind:` or `status:` is outside the grammar, or the header counts open questions and none parse | `<ID>: questions unreadable — see 07-questions.md on the ticket`. |
+| It has no artifact, in a `needs-decision` item whose own draft or held pull request it is | `<ID>: no questions recorded — see the PR`. |
+| Any other — no artifact, or no open question | Nothing. |
+
+An item that shipped, was never dispatched, or was interrupted, reads nothing.
 
 ### The document
 
@@ -625,9 +699,9 @@ for every stuck item with a session id.
 | Item key | Meaning |
 |---|---|
 | `id`, `kind`, `tickets` | The admitted item (§9). |
-| `outcome` | `shipped`, `stuck` or `not dispatched`. |
-| `reason` | Why the item is `stuck` or `not dispatched` (`run stopped at <ID>`, `lock lost`, `working tree not clean`); `null` when shipped, and for an item the run never reached. |
-| `pr_url` | A shipped item's: the pull request a human must merge. A stuck item's: the first `pr_url` among its tickets' rows, or `null`. |
+| `outcome` | `shipped`, `needs-decision`, `stuck` or `not dispatched`. |
+| `reason` | Why the item is `stuck` or `not dispatched` (`run stopped at <ID>`, `lock lost`, `working tree not clean`); `null` when shipped or needs-decision, and for an item the run never reached. |
+| `pr_url` | A shipped item's: the pull request a human must merge. A needs-decision item's: the pull request whose questions wait on the owner. A stuck item's: the first `pr_url` among its tickets' rows, or `null`. |
 | `session_id` | The child session's id, or `null`. |
 | `exit_code` | The child's exit code (`128 + n` for an exit by signal `n`), or `null`. |
 | `cost_usd` | The `result` record's `total_cost_usd`, or `null`. |
@@ -644,16 +718,18 @@ line `no inbox item: the server failed the precondition`. The item is
 
 ```json
 {
-  "body": "Night dispatch 2026-10-14-a1b2c3: 1 shipped, 0 stuck, 2 skipped\n\n# Dispatch run 2026-10-14-a1b2c3\n…",
+  "body": "Night dispatch 2026-10-14-a1b2c3: 1 shipped, 0 needs decision, 0 stuck, 2 skipped\n\n# Dispatch run 2026-10-14-a1b2c3\n…",
   "metadata": { "run_id": "2026-10-14-a1b2c3" },
   "project_id": "5b0c8a52-3f0e-4c41-9a43-2f1d7f3c9e10",
   "source": "feature:dispatch"
 }
 ```
 
-- `body` is one summary line, a blank line, and the report (§12). The summary line is
-  `Night dispatch <run-id>: <n> shipped, <m> stuck, <k> skipped`, where `<k>` counts the
-  skips, the candidates not admitted and the items left `not dispatched`.
+- `body` is one summary line, a blank line, and the report (§12), its `## Questions`
+  section included. The summary line is
+  `Night dispatch <run-id>: <n> shipped, <d> needs decision, <m> stuck, <k> skipped`, where
+  `<d>` counts the `needs-decision` items and `<k>` the skips, the candidates not admitted
+  and the items left `not dispatched`.
 - `project_id` is the configured project's UUID (§5), so the server files the item under
   that existing project. The body never carries a `project` name: the server takes one or
   the other, and an unknown name registers a new project. A server that refuses the field
@@ -821,6 +897,14 @@ never overwritten.
   request, Session, Exit, Cost (USD), Rate-limit retries and Log; then one
   `Resume <ID>: claude --resume <session_id>` line per stuck item with a session id; then
   the candidates not admitted.
+- `## Questions` — the entries collected (§10, Questions), in dispatch order, as a table
+  with the columns Question (`<TICKET-ID> Q<n>`, or the ticket ID alone for an unreadable or
+  missing entry), Kind, Summary and Pull request (`—` when the ticket has none), one row per
+  open question in the order written; `None.` when there are none. Then one
+  `Next step for <ID>: /feature:resolve <pr_url>` line per `needs-decision` item. A summary
+  is collapsed to one line, capped at 200 characters with `…`, its `<!--` and `-->` written
+  as `&lt;!--` and `--&gt;` and its `|` escaped, so it can neither break the table nor hide the
+  rest of the report.
 - `## Skips`, `## Caps`, `## Preconditions`, `## Notes`.
 
 ## §13 `--self-test`
@@ -831,19 +915,24 @@ node dispatch.mjs --self-test
 
 Exercises the whole deterministic surface without a model, a real server, a real `gh` or a
 real `claude`: argument rejection, the configuration reader and its validation, credential
-resolution and token binding, selection over a fixture ticket list (blocked, stale, not
-backlog, epics, children of a tagged epic, ordering), the untagged-eligible selection, the open-PR count, admission under
+resolution and token binding, the one-ticket read (its `blocked_by`) and the questions
+artifact read and its route, the questions parser (open questions, CRLF, fenced headings, an
+unclosed fence, the deferral section, duplicate ids, every unreadable form) and the summary
+cell (one line, delimiter escape, the 200-character cap), selection over a fixture ticket list (blocked, stale, not
+backlog, epics, children of a tagged epic, `partial-completion` children, ordering), the untagged-eligible selection, the open-PR count, admission under
 both caps, the lock (acquire, held, stale takeover, unreadable owner, two concurrent
 takeovers of one stale lock, a leftover reclaim marker, release only by its owner) in a
 temporary git repository, the preconditions (a dirty tree, a branch off base,
 an unset `origin/HEAD`, a failing `gh auth status`), stream parsing over fixture
 `stream-json` lines (`system/init`, `api_retry` rate limits, `permission_denied`, `result`
-records, non-JSON lines, CRLF), the pull-request state read (its label answer and its exact
+records, non-JSON lines, CRLF), the pull-request state read (its label and draft answers and its exact
 argument vector included), the failing-checks and integration-pull-request reads over an
-injected runner, the finish predicate and every stuck reason over fixture
-ticket states (labelled and unlabelled pull requests included), the `sync` status, the exact argument vectors, the session runner's caps,
+injected runner (the draft answer and the lookup's exact argument vector included), the finish predicate, every stuck reason and `needs-decision` over fixture
+ticket states (labelled and unlabelled pull requests, a solo draft, a held child, waiting
+dependents and a `blocked_by` cycle, a draft integration pull request, the evidence note's
+wording, each ticket's link), the `sync` status, the exact argument vectors, the session runner's caps,
 escalation, group kill and timer clamp against stand-in `claude` scripts with millisecond
-caps, the report sections, the inbox body's shape, the signal-path inbox helper against an
+caps, the report sections (the Questions table and its next-step lines included), the inbox body's shape, the signal-path inbox helper against an
 unreachable server, the sorted-key document shape, `start`'s detached spawn (its exact
 argument vector and options over an injected spawn, a spawn failure, and a stand-in script
 started in a process group of its own), and end-to-end `plan`, `run` and `start`
@@ -851,7 +940,13 @@ invocations — a `start` whose run is refused before the lock and leaves nothin
 child, stuck, no open integration pull request, a pull request open into another branch, a
 walked child that did not merge beside a reused integration pull request, a direct pull
 request with failing checks, a labelled direct pull request that ships with a note while the
-next item runs, a pull-request read with no label answer, a failed first `sync`, a dirty tree, a failed inbox capture,
+next item runs, a pull-request read with no label answer, a solo draft that needs a decision
+while the next item ships (its questions in the report and the inbox item, never in
+`runs.json`, and the shipped item's questions artifact left unread), an epic with a held child and a waiting dependent recorded against the
+integration pull request its lookup found, a child item held on its epic's integration
+branch that needs a decision while the next item ships, a stuck ticket with no pull request whose
+questions still reach the report, an unreadable questions artifact, a draft with no
+questions artifact, a failed first `sync`, a dirty tree, a failed inbox capture,
 a signal while a session runs (its inbox item included), a repository whose base branch is
 `master`, and a `ship` that leaves the checkout off its base branch — against a loopback stand-in server that
 routes every request in §6, a stand-in `gh` and a stand-in `claude`, with `HOME`
