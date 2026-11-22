@@ -73,13 +73,3 @@ Every acceptance criterion ends with exactly one result:
 A criterion that promises something users should see, and that the pass cannot confirm, is `FAIL` with the reason. That covers behaviour the UI never shows, by design or not, and a criterion the pass could not reach: a login wall, a lost session, a page that will not load. Such a criterion is never recorded as not-tested, not verified, unit-covered or an observation.
 
 A criterion the brief scopes out of this pass is reported as the brief says; it is not one of this pass's criteria.
-
-## 7. Holding the report
-
-Whoever saves a tester's report — the close stage's test checkpoint and ship's end-of-run write-back — holds it to §6 before the save, each moved entry carrying the tester's text as its reason:
-
-- A criterion with no result, a result other than §6's three, or `n/a (no browser surface)` on a criterion naming rendered text, a state, a message or a control goes under `## Failed Criteria` — once per criterion, beside any entry the tester already listed for it.
-- An `## Observations` entry that describes a criterion's promised user-visible behaviour as missing or not shown goes under `## Failed Criteria` against that criterion.
-- An `## Observations` entry that describes any other functional gap moves to `## Out-of-scope observations`.
-
-A criterion the brief scoped out of the pass (§6) is not held.
