@@ -89,6 +89,7 @@ Every source is an artifact the close stage already holds. In source order:
 - A finding dismissed as wrong, stale or a false positive is never a question.
 - A skip artifact's criterion lines (`not-tested`, `not-verified`) are never a question: the `test-observation` rows read a browser pass's report only.
 - An `n/a (no browser surface)` question's options are "accept as covered by non-browser checks" (recommended) and "add an automated check for it"; its `implement now:` names that check.
+- A `not-verified` question's options are "add an automated check for it" (recommended) and "accept as not browser-verified"; its `implement now:` names that check, and its `### Context` names the repositories whose passes reported it not applicable.
 - A plan `auto-resolved` default is never its own question. When it bears on a question above, it is quoted in that question's `### Context` as the choice already made.
 - Two sources describing one problem — a failed criterion and the review finding that names its cause — merge into one question under the earlier source's row; the later source's evidence joins its `### Context`.
 - There is no count cap.

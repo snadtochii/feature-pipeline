@@ -76,6 +76,9 @@ verdict: <pass | partial>
 ## Observations
 <the tester's non-failing notes; for an epic child, the epic-wide notes too, each marked epic-wide>
 
+## Out-of-scope observations
+<the tester's functional gaps outside the ticket's criteria, one gap per entry; for an epic child, the epic-wide ones too, each marked epic-wide>
+
 ## Screenshots
 <one entry per capture, or the empty-home line>
 ```
@@ -83,7 +86,7 @@ verdict: <pass | partial>
 - `<sha>` is the commit under test: `git -C "<tested-path>" rev-parse HEAD` of the checked-out assembled branch at test time, `<tested-path>` being the checkout the pass tested ([`ui-verification.md`](ui-verification.md) step 1).
 - The provenance line is first and `verdict:` second on purpose. Routers take the verdict from `06-summary.md`, never from this artifact's opening lines, and the provenance line is what tells a reader this result came from ship's pass rather than a close-stage checkpoint.
 - One `## Acceptance Criteria` line per criterion of this ticket, numbered as its own spec numbers them.
-- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure.
+- `## Failed Criteria` is present only when a criterion or a required UI check failed — a required-check failure the tester listed against the implicit `UI states (required check)` criterion counts, even with no numbered criterion to attach it to. `## Observations` holds only non-failing notes, never a failure. `## Out-of-scope observations` is present only when the report carries one.
 
 **Verdict rule.** Every criterion passed or `n/a (no browser surface)` and every required UI check passed → `pass`. `## Failed Criteria` present → `partial`. `fail` is never written. The Write artifact operation (`pipeline_write_artifact`) carries it as the row's `verdict` argument alongside the body, so the board's Tests tab shows the verdict.
 

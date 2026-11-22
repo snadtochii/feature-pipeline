@@ -191,9 +191,17 @@ for literal in (
     "Such a criterion is never recorded as not-tested, not verified, unit-covered or an observation.",
     "A functional gap — behaviour missing, wrong or not shown — is never an observation",
     "## Out-of-scope observations",
+    "## 7. Holding the report",
 ):
     if literal not in ui_checks:
         errors.append(f"ui-checks.md: missing criterion-result contract text {literal!r}")
+# The caller-side hold lives once, in ui-checks.md §7; each report-saving site cites it.
+for site, text, citation in (
+    ("close-stage/SKILL.md", close, "held per the injected block's §7"),
+    ("ship ui-verification.md", ship_ui.read_text(encoding="utf-8") if ship_ui.is_file() else "", "held per [`ui-checks.md`](../../build/references/ui-checks.md) §7"),
+):
+    if citation not in text:
+        errors.append(f"{site}: must hold the tester report per ui-checks.md §7 ({citation!r})")
 if "`n/a (no browser surface)`" not in tester_text or "injected block's §6" not in tester_text:
     errors.append("ui-tester.md: must name `n/a (no browser surface)` and point at the injected block's §6")
 if "Per-criterion PASS/FAIL" in tester_text:
@@ -214,5 +222,5 @@ if not re.search(r"^\| .*`05-tests\.md`.* \| suggestion \| `test-observation` \|
 if errors:
     print("\n".join(f"FAIL: {error}" for error in errors), file=sys.stderr)
     sys.exit(1)
-print("OK: 6 runtime consumers, 2 runtime implementations, 4 neutral stage templates, 1 stage chain, 4 read-only reviewer roles, 1 confidence-scale injection site, 1 mutating finalizer role, 2 shared epic sections in the finalizer read set, 2 ui-checks injection sites, 1 browser-driver seam (ui-tester branch, preflight §5 line, driver-pass.md driver-block equivalents), 1 criterion-result contract (3 results in ui-checks.md §6, ui-tester pointer, 3 tester-instruction sites free of \"as not verified\", 1 verbatim ship Auth copy, 1 test-observation origin)")
+print("OK: 6 runtime consumers, 2 runtime implementations, 4 neutral stage templates, 1 stage chain, 4 read-only reviewer roles, 1 confidence-scale injection site, 1 mutating finalizer role, 2 shared epic sections in the finalizer read set, 2 ui-checks injection sites, 1 browser-driver seam (ui-tester branch, preflight §5 line, driver-pass.md driver-block equivalents), 1 criterion-result contract (3 results in ui-checks.md §6, ui-tester pointer, 3 tester-instruction sites free of \"as not verified\", 1 verbatim ship Auth copy, 1 test-observation origin, 1 report hold in ui-checks.md §7 cited by 2 sites)")
 PY
