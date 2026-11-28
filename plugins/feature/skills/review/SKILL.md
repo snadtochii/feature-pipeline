@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review one PR at its exact head against the embedded maintainability rubric and post signed findings."
+description: "Review one PR at its exact head against the embedded maintainability and correctness rubric and post signed findings."
 allowed-tools:
   - Read
   - Glob
@@ -10,9 +10,9 @@ allowed-tools:
 argument-hint: "--agent <claude|codex> [--full] <pr-number-or-url>"
 ---
 
-# Review — PR reviewer with an embedded maintainability rubric
+# Review — PR reviewer with an embedded maintainability and correctness rubric
 
-Take one PR by number or URL; skip it when this model already reviewed its **current head SHA**, stop and flag it when this model has used its round limit ([`references/review-memory.md`](references/review-memory.md) §1; a head that added only merges is not a round, and the owner removing `review-round-limit` gives each model a new budget), otherwise read the PR at that exact head in a throwaway checkout, apply the embedded maintainability rubric ([`references/review-rubric.md`](references/review-rubric.md)) to the whole change, or only to the changes since the earlier head when this model has one, drop findings matching an earlier dismissal, and post findings — inline where line-anchored, plus one summary comment, or a single signed "no blocking issues" comment when clean. Add the model-neutral `auto-reviewed` label (removal belongs to `feature:address-review`), then print a per-run summary.
+Take one PR by number or URL; skip it when this model already reviewed its **current head SHA**, stop and flag it when this model has used its round limit ([`references/review-memory.md`](references/review-memory.md) §1; a head that added only merges is not a round, and the owner removing `review-round-limit` gives each model a new budget), otherwise read the PR at that exact head in a throwaway checkout, apply the embedded maintainability and correctness rubric ([`references/review-rubric.md`](references/review-rubric.md)) to the whole change, or only to the changes since the earlier head when this model has one, drop findings matching an earlier dismissal, and post findings — inline where line-anchored, plus one summary comment, or a single signed "no blocking issues" comment when clean. Add the model-neutral `auto-reviewed` label (removal belongs to `feature:address-review`), then print a per-run summary.
 
 **This skill runs in the main conversation, standalone** — **not a pipeline stage**. It spawns **no subagents** (no `Task`) and uses **no MCP**, so it behaves identically on Claude Code and Codex, including headless/scheduled runs. It is **PR-coupled**: it operates on the given PR's own repo and never resolves a ticket.
 
@@ -82,7 +82,7 @@ In order:
 
 - Make the checkout per [`references/pr-checkout.md`](references/pr-checkout.md). It proves its commit equals `<HEAD_SHA>`, and its failure rule covers this step's reads.
 - Fetch the change. A full review: the diff per [`references/pr-checkout.md`](references/pr-checkout.md) Full diff, and `gh pr view "<PR_URL>" --json title,body,headRefName,baseRefName,files`. A follow-up: the same `gh pr view`, and the commit diffs and merge edits in [`references/review-memory.md`](references/review-memory.md) §4. When §4 leaves nothing to review, remove the checkout and go to Step 4's merge-only comment. Read surrounding source and tests from the checkout as the rubric demands, never from the invoking directory.
-- Apply [`references/review-rubric.md`](references/review-rubric.md) to the diff (a full review's is the file Full diff writes, and a follow-up's is `review-memory.md` §4's). Produce a **small number of high-conviction findings**, prioritized structural-regression → missed-simplification → spaghetti → boundary → file-size → modularity → legibility. Do not flood with low-value nits; prefer fewer, sharper findings. Do **not** narrate whether to comment — just review.
+- Apply [`references/review-rubric.md`](references/review-rubric.md) to the diff (a full review's is the file Full diff writes, and a follow-up's is `review-memory.md` §4's). Form findings by the rubric's Correctness Standards and its Approval Bar, ordered as its Output Expectations rank them. Do **not** narrate whether to comment — just review.
 - Classify each finding: **line-anchored** (maps to a `path:line` in the diff) → an inline comment; **not cleanly line-anchored** → folded into the summary body.
 - Print the formed findings as a numbered list. Nothing earlier has been read yet, and this list can only shrink. With at least one finding, run `review-memory.md` §5 and §6.
 - Remove the checkout before Step 4.
