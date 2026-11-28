@@ -48,9 +48,9 @@ Good phrase:
 
 **Do not report:**
 
-- A pre-existing bug the change does not touch. A correctness finding is introduced by the change or newly exposed by it. A bug sitting unchanged in code the change neither edits nor newly reaches is out of scope, on a full review as on a follow-up.
+- A pre-existing bug the change does not touch. A correctness finding is introduced by the change or newly exposed by it. A bug the change leaves as it was and does not newly reach is out of scope, on a full review as on a follow-up, even when it sits on an unchanged line of a function the change edits or in a block the change only moves.
 - Test-coverage gaps. A test the change adds that asserts wrong behavior is reported only as the production bug it pins.
-- Anything the PR's own CI or tests would already catch: type errors, compile or syntax errors, lint violations, failing tests. Judge this by the kind of defect.
+- Anything the PR's own CI or tests would already catch: type errors, compile or syntax errors, lint violations, failing tests. The exclusion covers a kind of defect only where the checkout declares a check for it: a CI workflow, or a typecheck, lint or test script. A wrong result the tests do not exercise stays in scope.
 
 ## Non-Negotiable Additional Standards
 
