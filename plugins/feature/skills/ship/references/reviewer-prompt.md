@@ -26,7 +26,8 @@ Be specific. Per finding: severity (blocking|major|minor|nit), file:line, what's
 POST the review by following the shared contract at <PR_COMMENTS_PATH> — the absolute path
 resolved under the plugin root in your Pipeline runtime block. Read that file and apply it
 as written; the notes below are only your brief, not a restatement of it:
-- Post ONE logical review via the Reviews API (§4): line-anchored findings as `comments[]`, other
+- Post ONE logical review via the Reviews API (§4): line-anchored findings as `comments[]`, each
+  entry's body ending with a blank line and then the same §1 ship footer as its last line (no marker), other
   findings in the summary body each tagged `[F<k>]`, ending with the §1 ship footer `_— 🔎 ship review by <Model> on behalf of <LOGIN>_`
   (`<Model>` is `Claude` or `Codex` per your verified runtime identity; `<LOGIN>` is the printed value of
   `gh api user --jq .login`, written as a literal with no `@`)

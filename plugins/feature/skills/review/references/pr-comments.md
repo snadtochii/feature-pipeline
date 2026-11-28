@@ -110,10 +110,11 @@ cat > "$WORK/review-body.md" <<'__FP_BODY_3f9c1ad7e2__'
 <§1 review footer>
 <!-- fp-review agent=<codex|claude> head=<SHA> -->
 __FP_BODY_3f9c1ad7e2__
-#  2. Build each line-anchored finding as JSON with jq (finding text rides as a --arg value,
-#     never shell-parsed), collect them into a JSON array $COMMENTS_JSON (default '[]'), e.g.:
-#       entry=$(jq -n --arg path "$p" --argjson line "$ln" --arg side RIGHT --arg body "$txt" \
-#                 '{path:$path, line:$line, side:$side, body:$body}')
+#  2. Build each line-anchored finding as JSON with jq (finding text and footer ride as --arg values,
+#     never shell-parsed; the footer is the same §1 review footer line the summary body carries),
+#     collect them into a JSON array $COMMENTS_JSON (default '[]'), e.g.:
+#       entry=$(jq -n --arg path "$p" --argjson line "$ln" --arg side RIGHT --arg txt "$txt" --arg footer "$footer" \
+#                 '{path:$path, line:$line, side:$side, body:($txt + "\n\n" + $footer)}')
 #  3. Assemble the payload with jq, passing body + comments as DATA (--rawfile / --argjson),
 #     so nothing model-generated is ever parsed by the shell:
 jq -n --rawfile body "$WORK/review-body.md" --argjson comments "${COMMENTS_JSON:-[]}" \
@@ -124,6 +125,7 @@ gh api --method POST "repos/$OWNER/$REPO/pulls/$NUMBER/reviews" --input "$WORK/p
 - `event` is **`COMMENT`** — never `APPROVE` or `REQUEST_CHANGES`. The skill comments; it never approves or requests changes.
 - The top-level `body` carries the summary findings, the §1 role footer, and the §2 hidden marker.
 - Each `comments[]` entry anchors a finding to `{path, line, side}` (`side: "RIGHT"` for the new version). Findings that aren't cleanly line-anchored go in the summary `body`, not the array.
+- Each `comments[]` entry's `body` is the finding text, a blank line, then the §1 review footer as its last line — exactly the footer the summary `body` carries, in the same form (numbered, unnumbered or ship). GitHub's Files view shows an inline comment apart from its review, so the footer is what tells its reader which model wrote it. An inline comment carries no §2 marker: the review has one marker, in the summary `body`.
 - **Every finding in a summary gets a stable ordinal** so `address-review` can triage and reply to them individually (a consumer that treats a whole multi-finding summary as one item can only assign one verdict to several independent findings). Tag **each** finding `**[F<k>]**` (k = 1, 2, …) on its own line — on the Reviews-API path that is each unanchored finding; on the §5 fallback path it is **every** finding including the folded-in former-inline ones (`[F<k>] path:line — finding`), so a consumer that splits on `[F<k>]` drops none. The ordinal is unique only **within one summary**, so the consumer keys each finding by the **source review/comment id plus its ordinal** — `[F1]` in two different summaries are distinct. A single-finding summary is just `[F1]`.
 - Capture failure: if the Reviews-API call errors (including the self-review restriction below), fall back to §5.
 
