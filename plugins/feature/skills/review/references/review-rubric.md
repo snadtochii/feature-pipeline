@@ -1,22 +1,60 @@
-# Maintainability Review Rubric
+# Review Rubric
 
-The maintainability standard the `review` skill applies to **every** PR diff. It is embedded in the plugin so a review needs no user-level skill installed. It is an unusually strict review focused on implementation quality, maintainability, abstraction quality, and codebase health.
+The standard the `review` skill applies to **every** PR diff: correctness first, then maintainability. It is embedded in the plugin so a review needs no user-level skill installed. On implementation quality it is an unusually strict review, focused on maintainability, abstraction quality, and codebase health.
 
-Above all, this rubric pushes the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
+On structure, this rubric pushes the reviewer to be **ambitious**. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
 
 ## Core Prompt
 
 Start from this baseline for the change under review (the PR diff):
 
+> Find the concrete bugs the change under review introduces, held to the Correctness Standards below.
 > Perform a deep code quality audit of the change under review.
-> Rethink how to structure / implement the changes to meaningfully improve code quality without impacting behavior.
+> Rethink how to structure / implement the changes to meaningfully improve code quality; the restructuring keeps the behavior the change intends.
 > Work to improve abstractions, modularity, reduce Spaghetti code, improve succinctness and legibility.
 > Be ambitious; if there is a clear path to improving the implementation that involves restructuring some of the codebase, say so.
 > Be extremely thorough and rigorous. Measure twice, cut once.
 
+## Correctness Standards
+
+Report the concrete bugs the change under review introduces. These findings rank ahead of every maintainability finding.
+
+**What counts:**
+
+- Logic errors: the code produces the wrong output.
+- Unhandled edge cases.
+- Null / undefined handling.
+- Off-by-one errors.
+- Ordering and race bugs.
+- Broken contracts with callers: a changed signature, return shape or invariant a caller still relies on, including callers the diff leaves unchanged.
+- Security defects with a concrete exploit path.
+
+Performance is not a correctness criterion.
+
+**The bar is a concrete failure scenario:**
+
+- A finding states the inputs or state that lead to a wrong result or a crash, and names the `path:line` where it happens.
+- Confirm the scenario by reading the code in the checkout: the changed lines, their callers, and the code they call.
+- For a security defect, the scenario is the exploit path.
+- A suspicion with no scenario gets no comment.
+- Report every finding that meets the bar.
+- State the scenario in plain words in the finding's own text, with no category tag.
+
+Good phrase:
+
+- `when <input or state>, this returns <wrong result> because <path:line> <does what>. can we <fix direction>?`
+
+**One defect, one finding.** A concrete interleaving or partial failure that leaves wrong state is reported here, and not again under rule 7 of the Non-Negotiable Additional Standards. Rule 7 covers atomicity and orchestration concerns with no such scenario.
+
+**Do not report:**
+
+- A pre-existing bug the change does not touch. A correctness finding is introduced by the change or newly exposed by it. A bug sitting unchanged in code the change neither edits nor newly reaches is out of scope, on a full review as on a follow-up.
+- Test-coverage gaps. A test the change adds that asserts wrong behavior is reported only as the production bug it pins.
+- Anything the PR's own CI or tests would already catch: type errors, compile or syntax errors, lint violations, failing tests. Judge this by the kind of defect.
+
 ## Non-Negotiable Additional Standards
 
-Apply the baseline above, plus these explicit review rules:
+Apply the Core Prompt's baseline, plus these explicit review rules for maintainability:
 
 0. **Be ambitious about structural simplification.**
 
@@ -42,7 +80,7 @@ Apply the baseline above, plus these explicit review rules:
 
 3. **Bias toward cleaning the design, not just accepting working code.**
 
-   - If behavior can stay the same while the structure becomes meaningfully cleaner, push for the cleaner version.
+   - Where the behavior is correct and can stay the same while the structure becomes meaningfully cleaner, push for the cleaner version.
    - Do not rubber-stamp "it works" implementations that leave the codebase messier.
    - Strongly prefer simplifications that remove moving pieces altogether over refactors that merely spread the same complexity around.
 
@@ -156,21 +194,23 @@ Good phrases:
 
 Prioritize findings in this order:
 
-1. Structural code-quality regressions
-2. Missed opportunities for dramatic simplification / code-judo restructuring
-3. Spaghetti / branching complexity increases
-4. Boundary / abstraction / type-contract problems that make the code harder to reason about
-5. File-size and decomposition concerns
-6. Modularity and abstraction issues
-7. Legibility and maintainability concerns
+1. Correctness defects with a concrete failure scenario
+2. Structural code-quality regressions
+3. Missed opportunities for dramatic simplification / code-judo restructuring
+4. Spaghetti / branching complexity increases
+5. Boundary / abstraction / type-contract problems that make the code harder to reason about
+6. File-size and decomposition concerns
+7. Modularity and abstraction issues
+8. Legibility and maintainability concerns
 
-Do not flood the review with low-value nits if there are larger structural issues.
-Prefer a smaller number of high-conviction comments over a long list of cosmetic notes.
+Report every correctness finding that meets the failure-scenario bar.
+For maintainability, do not flood the review with low-value nits if there are larger structural issues, and prefer a smaller number of high-conviction comments over a long list of cosmetic notes.
 
 ## Approval Bar
 
 The `review` skill never approves a PR — but this bar defines what counts as a blocking finding (worth a comment) versus a cosmetic nit (not worth one). A change clears the bar when:
 
+- no confirmed bug: a defect with a concrete failure scenario
 - no clear structural regression
 - no obvious missed opportunity to make the implementation dramatically simpler when such a path is visible
 - no unjustified file-size explosion
@@ -182,6 +222,7 @@ The `review` skill never approves a PR — but this bar defines what counts as a
 
 Treat these as presumptive blocking findings unless the author can justify them clearly:
 
+- the PR introduces a bug with a concrete failure scenario
 - the PR preserves a lot of incidental complexity when there is a plausible code-judo move that would delete it
 - the PR pushes a file from below 1000 lines to above 1000 lines
 - the PR adds ad-hoc branching that makes an existing flow more tangled
@@ -189,4 +230,4 @@ Treat these as presumptive blocking findings unless the author can justify them 
 - the PR adds an unnecessary abstraction, wrapper, or cast-heavy contract that makes the design more indirect
 - the PR duplicates an existing helper or puts logic in the wrong layer when there is a clear canonical home
 
-If those conditions are not met, leave explicit, actionable feedback and push for a cleaner decomposition.
+If those conditions are not met, leave explicit, actionable feedback: the failure scenario for a bug, a cleaner decomposition for a structural problem.
