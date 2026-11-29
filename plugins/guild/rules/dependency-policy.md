@@ -1,0 +1,4 @@
+# Dependency Policy
+
+- **Think twice before adding any new dependency.** Every package is a long-term liability (abandonment risk). First check whether a small amount of owned code (~50 lines) covers the need. If a library is genuinely warranted, wrap it behind a small owned abstraction so it stays swappable. Surface the trade-off before installing — never add silently.
+- **Prefer the existing ecosystem.** When equivalent packages exist and an ecosystem already in the stack offers one (e.g. TanStack), choose the in-ecosystem option. Override only with a concrete disqualifier: abandoned, deprecated, or early-alpha/unstable. Example: prefer TanStack AI over Vercel AI SDK in a TanStack app. This is not ecosystem lock-in — it's choosing for long-term maintainability: in-ecosystem packages evolve together and share conventions.
