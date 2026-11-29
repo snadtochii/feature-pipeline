@@ -46,6 +46,12 @@
       "description": "Read code in a local browser viewer, optionally with an overview of the area's measurements, file roles and deepening candidates, or with a diagram of the area that the agent draws or opens, leave notes on lines, files, folders, candidates, diagram boxes and arrows and the scope as a whole, send them to the agent round by round with your edits to the diagram, and read its reply beside each note.",
       "source": "./plugins/margin",
       "category": "development"
+    },
+    {
+      "name": "guild",
+      "description": "Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and a hook that refuses reading env and key files or printing the environment.",
+      "source": "./plugins/guild",
+      "category": "development"
     }
   ]
 }

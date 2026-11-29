@@ -37,6 +37,7 @@ roots=(
   "plugins/deepen"
   "plugins/verify"
   "plugins/margin"
+  "plugins/guild"
 )
 
 for root in "${roots[@]}"; do

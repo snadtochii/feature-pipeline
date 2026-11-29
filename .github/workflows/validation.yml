@@ -63,6 +63,9 @@ jobs:
       - name: Stack-first guard decision table
         run: bash scripts/check-stack-first-guard.sh
 
+      - name: Guild hook decision table
+        run: bash scripts/check-guild-hook.sh
+
       - name: Verify driver self-test
         run: node plugins/verify/drivers/browser/cli.mjs --self-test
 
