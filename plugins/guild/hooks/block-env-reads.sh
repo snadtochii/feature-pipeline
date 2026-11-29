@@ -39,7 +39,7 @@ SEP=$'\002'
 RDR=$'\003'
 pat_unquoted="[ ${tab}\"'\\\\;&|()\`\$<>#]"
 pat_double="[\"\\\\\$]"
-pat_heredoc="[\\\\\$]"
+pat_heredoc="[\\\\\$\`]"
 name_delims=$' \t\n\r\v\f!"#$%&\'()+,/:;<=>@\\^`{|}~'
 for hi in 8 9 a b c d e f; do
     for lo in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do
@@ -260,12 +260,21 @@ names_env_file() {
 # Shell tokenizer: fills $toks with the command's words, the SEP mark between
 # commands and the RDR mark before a redirection target. Quotes and escapes are
 # resolved, so a quoted word stays one word, and a quoted or escaped separator
-# is text. Heredoc bodies are skipped (quoted delimiter) or read for `$(` only.
-# Every step consumes input, and each line is scanned on its own.
+# is text. A heredoc body is read as commands when its line names a shell;
+# otherwise it is skipped (quoted delimiter) or read for `$(` and backticks.
+# `<<` inside `((…))` or `$((…))` is a shift. Every step consumes input, and
+# each line, empty ones included, is scanned on its own.
+#
+# $pstack holds one mark per open paren or backtick: U a command, D a `$(`
+# inside double quotes, H a `$(` in a heredoc body, h a backtick in one,
+# A arithmetic.
 
 end_word() {
     if [ "$inw" -eq 1 ]; then
         toks[${#toks[@]}]=$w
+        case "$w" in
+            sh|bash|zsh|dash|ksh|source|.|eval|*/sh|*/bash|*/zsh|*/dash|*/ksh) line_shell=1 ;;
+        esac
         if [ "$hd_want" -eq 1 ]; then
             hd_delim[${#hd_delim[@]}]=$w
             hd_quoted[${#hd_quoted[@]}]=$wq
@@ -288,10 +297,28 @@ mark_redirect() {
 
 start_heredoc() {
     hd_active=1
-    if [ "${hd_quoted[$hd_i]}" = 1 ]; then
+    if [ "$hd_shell" -eq 1 ]; then
+        mode=U
+        hd_code=1
+    elif [ "${hd_quoted[$hd_i]}" = 1 ]; then
         mode=Q
     else
         mode=H
+    fi
+}
+
+in_arith() {
+    if [ -n "$pstack" ] && [ "${pstack:${#pstack}-1}" = A ]; then
+        return 0
+    fi
+    return 1
+}
+
+# Called just past a `(` or `$(`: a second `(` opens arithmetic.
+arith_open() {
+    if [ "${rest:0:1}" = '(' ]; then
+        rest=${rest:1}
+        pstack+=A
     fi
 }
 
@@ -311,7 +338,19 @@ close_paren() {
     fi
 }
 
+# A backtick in mode U closes one opened in a heredoc body, else only separates.
+close_backtick() {
+    if [ -n "$pstack" ] && [ "${pstack:${#pstack}-1}" = h ]; then
+        pstack=${pstack:0:${#pstack}-1}
+        mode=H
+    fi
+}
+
 redirection() {
+    if in_arith; then
+        end_word
+        return 0
+    fi
     if [ "$inw" -eq 1 ] && [ "$wq" -eq 0 ] && [[ $w =~ ^[0-9]+$ ]]; then
         w=""
         inw=0
@@ -329,6 +368,9 @@ redirection() {
             rest=${rest:1}
             mark_redirect
             return 0
+        fi
+        if [ "$hd_code" -eq 1 ]; then
+            hd_nested=1
         fi
         hd_dash_next=0
         if [ "${rest:0:1}" = '-' ]; then
@@ -360,7 +402,8 @@ char_unquoted() {
                 rest=${rest:1}
             fi
             ;;
-        ';'|'|'|'`') end_word; mark_sep ;;
+        ';'|'|') end_word; mark_sep ;;
+        '`') end_word; mark_sep; close_backtick ;;
         '&')
             end_word
             if [ "$c2" = '>' ]; then
@@ -373,13 +416,23 @@ char_unquoted() {
                 mark_sep
             fi
             ;;
-        '(') end_word; mark_sep; pstack+=U ;;
+        '(')
+            end_word
+            mark_sep
+            if in_arith; then
+                pstack+=A
+            else
+                pstack+=U
+                arith_open
+            fi
+            ;;
         ')') end_word; mark_sep; close_paren ;;
         '#')
             if [ "$inw" -eq 1 ]; then
                 w+=$c
             else
                 rest=""
+                tail=""
             fi
             ;;
         '$')
@@ -388,6 +441,7 @@ char_unquoted() {
                 mark_sep
                 pstack+=U
                 rest=${rest:1}
+                arith_open
             else
                 w+=$c
                 inw=1
@@ -414,6 +468,7 @@ char_double() {
                 pstack+=D
                 mode=U
                 rest=${rest:1}
+                arith_open
             else
                 w+=$c
             fi
@@ -424,11 +479,16 @@ char_double() {
 char_heredoc() {
     if [ "$c" = "$bs" ]; then
         rest=${rest:1}
+    elif [ "$c" = '`' ]; then
+        mark_sep
+        pstack+=h
+        mode=U
     elif [ "$c2" = '(' ]; then
         mark_sep
         pstack+=H
         mode=U
         rest=${rest:1}
+        arith_open
     fi
 }
 
@@ -442,8 +502,10 @@ line_end() {
             end_word
             mark_sep
             if [ "$hd_active" -eq 0 ] && [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
+                hd_shell=$line_shell
                 start_heredoc
             fi
+            line_shell=0
             ;;
         D)
             if [ "$cont" -eq 1 ]; then
@@ -460,20 +522,23 @@ line_end() {
 tokenize_command() {
     local line rest tail chunk c c2 probe window=256
     local mode=U pstack="" cont=0 hd_active=0 hd_dash_next=0 hd_want=0 hd_i=0
+    local hd_shell=0 hd_code=0 hd_nested=0 line_shell=0
     local w="" inw=0 wq=0
-    local -a lines hd_delim hd_quoted hd_dash
+    local -a hd_delim hd_quoted hd_dash
     toks=()
-    local oldifs=$IFS
-    IFS=$nl
-    lines=($1)
-    IFS=$oldifs
-    for line in "${lines[@]+"${lines[@]}"}"; do
-        if [ "$mode" = Q ] || [ "$mode" = H ]; then
+    while IFS= read -r line; do
+        if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_code" -eq 1 ]; then
             probe=$line
             if [ "${hd_dash[$hd_i]}" = 1 ]; then
                 probe=${probe#"${probe%%[!$tab]*}"}
             fi
             if [ "$probe" = "${hd_delim[$hd_i]}" ]; then
+                if [ "$hd_code" -eq 1 ]; then
+                    end_word
+                    mark_sep
+                    cont=0
+                    hd_code=0
+                fi
                 hd_i=$((hd_i + 1))
                 if [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
                     start_heredoc
@@ -528,10 +593,10 @@ tokenize_command() {
             esac
         done
         line_end
-    done
+    done <<< "$1"
     end_word
     mark_sep
-    if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
+    if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_code" -eq 1 ] || [ "$hd_nested" -eq 1 ] || [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
         return 1
     fi
     return 0
