@@ -479,6 +479,12 @@ char_double() {
 
 char_heredoc() {
     if [ "$c" = "$bs" ]; then
+        # bash joins a body line ending in an unescaped backslash to the next
+        # one before it looks for the delimiter, so a split delimiter
+        # (`EO\`, `F`) ends the body where this scan would not; refuse it.
+        if [ -z "$c2" ]; then
+            hd_unsafe=1
+        fi
         rest=${rest:1}
     elif [ "$c" = '`' ]; then
         mark_sep
@@ -494,10 +500,12 @@ char_heredoc() {
 }
 
 line_end() {
+    line_joined=0
     case "$mode" in
         U)
             if [ "$cont" -eq 1 ]; then
                 cont=0
+                line_joined=1
                 return 0
             fi
             end_word
@@ -532,7 +540,7 @@ tokenize_command() {
     local read_code=$2
     local line rest tail chunk c c2 probe window=256
     local mode=U pstack="" cont=0 hd_active=0 hd_dash_next=0 hd_want=0 hd_i=0
-    local hd_shell=0 hd_code=0 hd_unsafe=0 hd_pstack="" line_shell=0 ran=0
+    local hd_shell=0 hd_code=0 hd_unsafe=0 hd_pstack="" line_shell=0 line_joined=0 ran=0
     local w="" inw=0 wq=0
     local -a hd_delim hd_quoted hd_dash
     toks=()
@@ -547,10 +555,11 @@ tokenize_command() {
             fi
             if [ "$probe" = "${hd_delim[$hd_i]}" ]; then
                 if [ "$hd_code" -eq 1 ]; then
-                    # A shell-fed body that leaves a paren, a backtick or a
-                    # quote open does not parse on its own; refuse it rather
-                    # than carry its state into the outer command.
-                    if [ "$pstack" != "$hd_pstack" ] || [ "$mode" != U ]; then
+                    # A shell-fed body that leaves a paren, a backtick, a quote
+                    # or a line continuation open does not parse on its own;
+                    # refuse it rather than carry its state into the outer
+                    # command.
+                    if [ "$pstack" != "$hd_pstack" ] || [ "$mode" != U ] || [ "$line_joined" -eq 1 ]; then
                         hd_unsafe=1
                     fi
                     end_word

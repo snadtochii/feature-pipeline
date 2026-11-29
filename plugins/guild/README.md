@@ -38,7 +38,7 @@ It refuses:
 
 It lets through everything else, including `env` as a wrapper (`env FOO=1 npm test`, `/usr/bin/env node`), `printenv` inside a quoted argument (`git commit -m "drop printenv"`) or a quoted heredoc body that no shell reads, `<<` as a shift inside `((…))` and `$((…))`, `set -euo pipefail`, `export FOO=1`, `.envrc`, `environment.ts` and the `dotenv` package.
 
-It needs bash and nothing else — no `jq`, `grep` or `sed` — and runs the same on macOS (bash 3.2) and Linux. It finds itself through `${CLAUDE_PLUGIN_ROOT}`, so no machine path is involved. A shell payload it cannot read, a heredoc that never reaches its delimiter, and any failure it did not plan for, are refused rather than let through. `scripts/check-guild-hook.sh` at the repository root runs its decision table with an empty `PATH`, so a dependency on any other tool fails the check, and times its large-payload cases.
+It needs bash and nothing else — no `jq`, `grep` or `sed` — and runs the same on macOS (bash 3.2) and Linux. It finds itself through `${CLAUDE_PLUGIN_ROOT}`, so no machine path is involved. A shell payload it cannot read, a heredoc that never reaches its delimiter, an unquoted heredoc body line that ends in an unescaped backslash (bash joins it to the next line before it looks for the delimiter), a heredoc body fed to a shell that leaves a paren, backtick, quote or line continuation open, and any failure it did not plan for, are refused rather than let through. `scripts/check-guild-hook.sh` at the repository root runs its decision table with an empty `PATH`, so a dependency on any other tool fails the check, and times its large-payload cases.
 
 Known gaps:
 
@@ -46,8 +46,14 @@ Known gaps:
 - Shell commands that read a key file (`cat ~/.npmrc`, `cat server.key`) pass: the shell rule names env files only, as the deny list it replaces did, because a key file is usually handed to the command that uses it (`ssh -i id.pem`, `curl --cert client.p12`).
 - Names the shell builds at run time: a variable (`f=.e; cat ${f}nv`), ANSI-C quoting (`$'.\x65nv'`) and globs that neither start `.e` nor contain `env` (`.?nv`, `.[e]nv`).
 - A command word hidden inside `bash -c "…"`, after `xargs` or `env -S`, or inside a backtick substitution within double quotes (backticks inside double quotes are read as text, so Markdown in a commit message passes).
-- A heredoc whose shell is named only on a later line (`cat <<'EOF' |`, the body, `EOF`, then `sh`): its body is read as text.
+- A heredoc body run by a program the guard does not recognize as a shell is read as text, not as commands:
+  - a shell named only after the body (`cat <<'EOF' |`, the body, `EOF`, then `sh`; `{ cat <<'EOF' … EOF } | sh`; `( … ) | sh`);
+  - a shell whose name is built at run time (`$SHELL <<'EOF'`);
+  - a shell missing from the list (`ash`, `mksh`, `fish`, `busybox sh`);
+  - an interpreter (`python - <<'EOF'`, `perl`, `node`).
 - `Glob` lists names only and is not bound; `Edit` and `Write` are not bound either.
+
+The guard filters what an agent is likely to run by accident, in front of the settings deny list; it is not a boundary against a command written to get around it.
 
 ## Admission rule
 
