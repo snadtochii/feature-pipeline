@@ -328,6 +328,11 @@ close_paren() {
     if [ -z "$pstack" ]; then
         return 0
     fi
+    # A shell-fed heredoc body cannot close a mark it did not open, such as
+    # the `$(` around `out=$(bash <<'EOF'`; its `)` (a case arm) only separates.
+    if [ "$hd_code" -eq 1 ] && [ "${#pstack}" -le "${#hd_pstack}" ]; then
+        return 0
+    fi
     top=${pstack:${#pstack}-1}
     pstack=${pstack:0:${#pstack}-1}
     if [ "$top" = D ]; then
