@@ -1,6 +1,6 @@
 # Tool budgets
 
-Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify` and `margin` plugins with the `margin` agent's budget, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify` and `margin` sections name their paths in full.
+Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify`, `margin` and `guild` plugins with the `margin` agent's budget, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify`, `margin` and `guild` sections name their paths in full.
 
 ## Skills
 
@@ -70,3 +70,16 @@ The `margin` plugin ships one skill and one agent, under `plugins/margin/skills/
 | Agent | Tools | Rationale |
 |---|---|---|
 | `file-roles` (`margin:file-roles`) | `Glob`, `Grep`, `LS`, `Read` | Describes the files an overview lists and returns their kind, role, exports and mixes as JSON: it reads only the listed files and what they import, so it holds no `NotebookRead`, `WebFetch`, `WebSearch` or `TodoWrite`, and no write or shell tool. It pins `model: sonnet` rather than the repository's `opus` default: labelling each file with a kind from a fixed set, a one-sentence role and its export names is mechanical work where Opus's reasoning is wasted, and the pass runs before the viewer opens on every overview, emitting one entry per file, so a faster model shortens that wait |
+
+## guild plugin
+
+The `guild` plugin ships six skills and no agents, under `plugins/guild/skills/`. They are vendored craft skills, so a budget is whatever the skill declared where it was proven; a skill that declares none runs under the session's own permissions.
+
+| Skill | Typical budget |
+|---|---|
+| `angular-developer` | none declared — guidance and reference files; it reads and edits whatever the Angular work at hand needs |
+| `astro-developer` | none declared — guidance and reference files for the Astro work at hand |
+| `qwik-developer` | none declared — guidance and reference files for the Qwik work at hand |
+| `comment-cleanup` | Bash, Read, Edit, Grep, Glob — `Grep`/`Glob`/`Read` find and read the comments in scope, `Edit` deletes them and reshapes the code, `Bash` runs the project's checks around the sweep |
+| `read-the-damn-docs` | none declared — a discipline skill; the docs it sends the agent to are read with the session's own web and file tools |
+| `git-workflow` | Bash, Read, Grep, Glob — `Bash` runs the `git` status, diff, branch and commit commands, each branch and commit only after the user confirms; `Read`/`Grep`/`Glob` read the tickets config for the prefix; no `Write`/`Edit` — it changes no file |
