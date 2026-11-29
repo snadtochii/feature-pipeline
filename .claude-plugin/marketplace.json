@@ -49,7 +49,7 @@
     },
     {
       "name": "guild",
-      "description": "Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and a hook that refuses reading env and key files or printing the environment.",
+      "description": "Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and a hook that refuses shell commands naming an env file.",
       "source": "./plugins/guild",
       "category": "development"
     }
