@@ -17,9 +17,6 @@ fi
 
 cmd=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["tool_input"]["command"])') || exit 1
 
-# Drop the allowed, non-secret template before scanning.
-scan=${cmd//.env.example/}
-
 # Narrow exemption: a bare `cp SRC DST` of plain paths that copies a .env or
 # .env.* file to the same name elsewhere. It copies bytes file to file and
 # never shows the contents, and it is what a worktree setup that carries env
@@ -34,12 +31,18 @@ if [[ "$cmd" =~ ^[[:space:]]*cp[[:space:]]+([^[:space:]\;\&\|\<\>\`\$\(\)\*\?\"\
   fi
 fi
 
-# A .env name: a literal ".env" that begins a basename (after the start of the
-# command, whitespace, /, a quote, =, : or a backtick) and is not followed by a
-# letter or digit, so ".environment" and "myenv" do not match.
-env_re='(^|[[:space:]/"'\''=:`])\.env([^A-Za-z0-9]|$)'
-if [[ "$scan" =~ $env_re ]]; then
-  deny "guild env-read guard: this command names a .env file. Use .env.example, a value the user already shared, or ask the user."
-fi
+# A .env name: a literal ".env" that begins a name (after the start of the
+# command or any character that cannot be part of one, such as whitespace, /,
+# <, @ or {) and is not followed by a letter or digit, so ".envrc" and
+# "staging.env" do not match. .env.example is exempt as a whole name only.
+env_re='(^|[^A-Za-z0-9_.-])(\.env[A-Za-z0-9_.-]*)'
+rest=$cmd
+while [[ "$rest" =~ $env_re ]]; do
+  name=${BASH_REMATCH[2]}
+  if [[ "$name" != .env.example && "${name:4:1}" != [A-Za-z0-9] ]]; then
+    deny "guild env-read guard: this command names a .env file. Use .env.example, a value the user already shared, or ask the user."
+  fi
+  rest=${rest#*"${BASH_REMATCH[0]}"}
+done
 
 exit 0
