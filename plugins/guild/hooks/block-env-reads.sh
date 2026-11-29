@@ -502,7 +502,12 @@ line_end() {
             end_word
             mark_sep
             if [ "$hd_active" -eq 0 ] && [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
-                hd_shell=$line_shell
+                if [ "$line_shell" -eq 1 ]; then
+                    shell_heredoc=1
+                fi
+                if [ "$read_code" -eq 1 ]; then
+                    hd_shell=$line_shell
+                fi
                 start_heredoc
             fi
             line_shell=0
@@ -518,8 +523,12 @@ line_end() {
     esac
 }
 
-# Fails when a heredoc never reaches its delimiter line.
+# $2 is 1 to read the body of a heredoc fed to a shell as that shell's
+# commands, 0 to read every body as the outer shell does (skipped behind a
+# quoted delimiter, else read for `$(` and backticks); sets $shell_heredoc when
+# a heredoc is fed to a shell. Fails when a heredoc never reaches its delimiter.
 tokenize_command() {
+    local read_code=$2
     local line rest tail chunk c c2 probe window=256
     local mode=U pstack="" cont=0 hd_active=0 hd_dash_next=0 hd_want=0 hd_i=0
     local hd_shell=0 hd_code=0 hd_nested=0 line_shell=0
@@ -726,11 +735,22 @@ bash_command_denied() {
     if [[ $scan =~ $environ_re ]]; then
         return 0
     fi
-    if ! tokenize_command "$1"; then
+    # The outer shell expands an unquoted heredoc body before a shell fed by it
+    # runs the result, so such a body is checked both ways.
+    shell_heredoc=0
+    if ! tokenize_command "$1" 0; then
         return 0
     fi
     if dumps_environment; then
         return 0
+    fi
+    if [ "$shell_heredoc" -eq 1 ]; then
+        if ! tokenize_command "$1" 1; then
+            return 0
+        fi
+        if dumps_environment; then
+            return 0
+        fi
     fi
     return 1
 }
