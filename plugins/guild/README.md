@@ -57,6 +57,6 @@ A rule is shared when it holds on every machine that imports it: it names no mac
 
 - `angular-developer` is Google's Angular agent skill (MIT, copyright Google LLC, kept in its frontmatter).
 - `read-the-damn-docs` comes from agent-native's skills collection.
-- `rules/principles.md` and `rules/rules.md` derive from the SuperClaude framework's `PRINCIPLES.md` and `RULES.md` (MIT, copyright SuperClaude Framework Contributors). `rules/rules.md` keeps the shared sections only, and its Small Commits and Create Restore Points lines are reworded.
+- `rules/principles.md` and `rules/rules.md` derive from the SuperClaude framework's `PRINCIPLES.md` and `RULES.md` (MIT, copyright SuperClaude Framework Contributors; the full notice is [`rules/LICENSE-SuperClaude`](rules/LICENSE-SuperClaude), which `index.md` does not import). `rules/rules.md` keeps the shared sections only, and its Small Commits and Create Restore Points lines are reworded.
 
 Each is a snapshot; an upstream change comes in by pull request, like any other change to `guild`. The cross-skill names inside `astro-developer` and `qwik-developer`, and the usage examples of `comment-cleanup`, `git-workflow` and `read-the-damn-docs`, carry the `guild:` prefix so they resolve inside the plugin. `read-the-damn-docs` differs from its source in two more places: its README installs it with `/plugin install guild@…` instead of `npx @agent-native/skills@latest add --skill read-the-damn-docs`, and its `agents/openai.yaml` (the source's Codex interface metadata) is left out, because `guild` is Claude-only.
