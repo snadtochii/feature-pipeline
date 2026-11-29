@@ -300,6 +300,7 @@ start_heredoc() {
     if [ "$hd_shell" -eq 1 ]; then
         mode=U
         hd_code=1
+        hd_pstack=$pstack
     elif [ "${hd_quoted[$hd_i]}" = 1 ]; then
         mode=Q
     else
@@ -370,7 +371,7 @@ redirection() {
             return 0
         fi
         if [ "$hd_code" -eq 1 ]; then
-            hd_nested=1
+            hd_unsafe=1
         fi
         hd_dash_next=0
         if [ "${rest:0:1}" = '-' ]; then
@@ -531,11 +532,14 @@ tokenize_command() {
     local read_code=$2
     local line rest tail chunk c c2 probe window=256
     local mode=U pstack="" cont=0 hd_active=0 hd_dash_next=0 hd_want=0 hd_i=0
-    local hd_shell=0 hd_code=0 hd_nested=0 line_shell=0
+    local hd_shell=0 hd_code=0 hd_unsafe=0 hd_pstack="" line_shell=0 ran=0
     local w="" inw=0 wq=0
     local -a hd_delim hd_quoted hd_dash
     toks=()
+    # A here-string yields at least one line, so a loop that never ran means the
+    # here-string itself failed (no writable temp directory on bash 3.2).
     while IFS= read -r line; do
+        ran=1
         if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_code" -eq 1 ]; then
             probe=$line
             if [ "${hd_dash[$hd_i]}" = 1 ]; then
@@ -543,6 +547,12 @@ tokenize_command() {
             fi
             if [ "$probe" = "${hd_delim[$hd_i]}" ]; then
                 if [ "$hd_code" -eq 1 ]; then
+                    # A shell-fed body that leaves a paren, a backtick or a
+                    # quote open does not parse on its own; refuse it rather
+                    # than carry its state into the outer command.
+                    if [ "$pstack" != "$hd_pstack" ] || [ "$mode" != U ]; then
+                        hd_unsafe=1
+                    fi
                     end_word
                     mark_sep
                     cont=0
@@ -603,9 +613,12 @@ tokenize_command() {
         done
         line_end
     done <<< "$1"
+    if [ "$ran" -eq 0 ]; then
+        return 1
+    fi
     end_word
     mark_sep
-    if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_code" -eq 1 ] || [ "$hd_nested" -eq 1 ] || [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
+    if [ "$mode" = Q ] || [ "$mode" = H ] || [ "$hd_code" -eq 1 ] || [ "$hd_unsafe" -eq 1 ] || [ "$hd_i" -lt "${#hd_delim[@]}" ]; then
         return 1
     fi
     return 0
