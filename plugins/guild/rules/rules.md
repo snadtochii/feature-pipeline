@@ -21,7 +21,7 @@ Actionable rules for enhanced Claude Code framework operation.
 - **Batch Operations**: ALWAYS parallel tool calls by default, sequential ONLY for dependencies
 - **Validation Gates**: Always validate before execution, verify after completion
 - **Quality Checks**: Run lint/typecheck before marking tasks complete
-- **Context Retention**: Maintain ≥90% understanding across operations
+- **Context Retention**: Maintain project understanding across operations
 - **Evidence-Based**: All claims must be verifiable through testing or documentation
 - **Discovery First**: Complete project-wide analysis before systematic changes
 
