@@ -1,7 +1,7 @@
 {
   "name": "guild",
   "description": "Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and the shared coding rules a machine's CLAUDE.md imports.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Serhii Nadtochii"
   },
