@@ -485,8 +485,8 @@ Each criterion ends with exactly one status:
 - **`pass`** — applicable and none of the above. `reason` is `null`.
 
 To look for findings, open each captured PNG with `Read`. A finding is overflow or
-horizontal scroll, an overlapping or clipped control, an unreadable or truncated label, or a
-layout shift when an error message appears; it fails the criterion and is never downgraded.
+horizontal scroll, an overlapping or clipped control, or an unreadable or truncated label;
+it fails the criterion and is never downgraded.
 A wrapped heading, a spacing preference or any other aesthetic judgment is an
 **observation**: it goes to the summary and never changes a status. Console errors, failed
 requests and dialogs are recorded and never decide a status on their own.

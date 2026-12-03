@@ -377,7 +377,7 @@ const CASES = [
     const w = world();
     const signed = (text, footer = NOTE_FOOTER, marker = NOTE_MARKER) => `${text}\n\n${footer}\n${marker}`;
     addIssue(w, { body: signed('Review stage: 4 parallel reviewers — zero findings at confidence ≥ 80') });
-    addIssue(w, { body: signed('## UI evidence\n<!-- feature:ui-evidence FP-1 -->\n**[F1]** AC-2 failed — layout shift\n![AC-2](https://example.com/ac-2.png)') });
+    addIssue(w, { body: signed('## UI evidence\n<!-- feature:ui-evidence FP-1 -->\n**[F1]** AC-2 failed — label truncated at mobile width\n![AC-2](https://example.com/ac-2.png)') });
     addIssue(w, { body: signed('## UI evidence (part 2 of 2)\n<!-- feature:ui-evidence FP-1 part 2 -->\n![AC-9](https://example.com/ac-9.png)', `_— 📝 close note by Codex on behalf of ${VIEWER}_`, '<!-- fp-note agent=codex source=close -->') });
     addIssue(w, { body: `Not verified at this head.\n\n${NOTE_FOOTER}\n` });
     equal(keysOf(w), [], 'no threads');

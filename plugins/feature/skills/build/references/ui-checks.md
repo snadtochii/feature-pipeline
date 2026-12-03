@@ -27,7 +27,6 @@ A screen with no form or dialog still gets the viewport checks in §2. A state t
 
 - Write every screenshot to an explicit path inside the evidence home named in the brief — the `filename` parameter for Playwright, `filePath` for DevTools. Never rely on the tool's default output directory.
 - Take full-page screenshots. When a screenshot suggests clipping or truncation, confirm it with an accessibility snapshot, read inline and never saved to a file.
-- Detect layout shift by comparing the same viewport before and after the error message appears.
 - Names — fixed, so a rerun overwrites the earlier capture:
   - Acceptance criteria: `<AC-n>-desktop.png`, `<AC-n>-mobile.png`.
   - States: `<screen-slug>-<error|empty|disabled>-<desktop|mobile>.png`. `<screen-slug>` is lowercase `[a-z0-9-]` only — strip every other character and collapse consecutive dashes — so a name never carries `#`, a space or a shell metacharacter.
@@ -40,8 +39,7 @@ A screen with no form or dialog still gets the viewport checks in §2. A state t
 
 - overflow or horizontal scroll;
 - overlapping or clipped controls;
-- an unreadable or truncated label;
-- layout shift when an error message appears.
+- an unreadable or truncated label.
 
 **Observations** — reported, never verdict-affecting:
 
