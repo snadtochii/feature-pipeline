@@ -216,7 +216,17 @@ The [`commit.md`](commit.md) and [`pr-creation.md`](pr-creation.md) rows, and §
 
 The caller supplies the **trigger** (§0); this section owns the **safety predicate** and the mechanics. Under the close stage, the finalizer performs them against the paths its prompt carries. The rule is that commits are repository-level: once the work is committed on `<branch>`, the worktree holds nothing the repository does not, so it is disposable. Uncommitted work is never silently orphaned.
 
-**Config copy first.** A `<wt-path>/claudedocs/tickets/config.yaml` the worktree does not track is a copy §2 step 6 (or step 4) placed there from the main checkout, which still holds its source, so it is an accounted-for leftover. Test it in a `Bash` call of its own — `git -C "<wt-path>" ls-files --error-unmatch -- claudedocs/tickets/config.yaml` — and on a non-zero exit remove it before the predicate runs, with a standalone `rm -f <wt-path>/claudedocs/tickets/config.yaml` call. Where the base does not ignore `claudedocs/`, the copy is otherwise an untracked line that fails the predicate and leaves the worktree in place.
+**Config copy first.** A `<wt-path>/claudedocs/tickets/config.yaml` the worktree does not track is a copy §2 step 6 (or step 4) placed there from the main checkout. It is an accounted-for leftover only while it still matches its source, since an edit made in the worktree lives nowhere else. Classify it in one `Bash` call of its own:
+
+```bash
+if git -C "<wt-path>" ls-files --error-unmatch -- claudedocs/tickets/config.yaml >/dev/null 2>&1; then echo tracked; elif cmp -s "<wt-path>/claudedocs/tickets/config.yaml" "<repo-root>/claudedocs/tickets/config.yaml"; then echo copy; else echo keep; fi
+```
+
+- **`copy`** (untracked, and byte-identical to `<repo-root>/claudedocs/tickets/config.yaml`) → remove it before the predicate runs, in a `Bash` call of its own: `rm -f "<wt-path>/claudedocs/tickets/config.yaml"`, the path quoted so a `<wt-path>` holding a space stays one argument.
+- **`tracked`** → nothing to do; it is the branch's own file.
+- **`keep`** — no file, a copy that differs from its source, or a source that is gone → leave it. A differing copy then fails the predicate, and the worktree stays in place with its path printed, so an edit to that copy is never deleted.
+
+Where the base does not ignore `claudedocs/`, an untracked copy left in place is a line that fails the predicate.
 
 **Predicate — remove only when both hold:**
 
