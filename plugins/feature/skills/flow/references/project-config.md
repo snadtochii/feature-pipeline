@@ -14,6 +14,8 @@ The file selected is the **active** file, and it is the whole config. When both 
 
 Existence decides, never content: an empty or comment-only `.feature-pipeline.yaml` is still the active file. A directory at either path counts as absent.
 
+**A named file.** When the brief a skill runs under carries a `Project config:` line in its `## Stage overrides`, that absolute path is the active file for the whole run: mode detection and every block read take it, and the lookup above is not run. The line comes from a caller that read the config in the main checkout and runs its children in a worktree, where the lookup could select another file or none.
+
 ## Config errors
 
 Every rule of storage.md §Mode detection, config errors included, is judged on the active file alone. A `.feature-pipeline.yaml` with `mode: server-native` and no `project` is a config error even when `claudedocs/tickets/config.yaml` holds a complete server-native config; the stop names the active file.
@@ -37,4 +39,4 @@ Either form is a model-read: never `yq`/`jq`, and never a `Glob` probe.
 
 ## Children
 
-A spawn prompt never links this rule. A stage brief carries the resolved `Storage mode:` line ([stage-briefs.md](stage-briefs.md) §3). A stage that reads a config block reads the file its brief's `## Stage overrides` name on a `Project config:` line, an absolute main-checkout path, when there is one: that stage works in a worktree, and this rule run from there could select another file or none. Otherwise it applies this rule itself, from its project root. A role child's spawn prompt inlines the config values its caller read.
+A spawn prompt never links this rule. A stage brief carries the resolved `Storage mode:` line ([stage-briefs.md](stage-briefs.md) §3). A stage that reads a config block takes the file its brief names on a `Project config:` line (§The rule, **A named file**) when there is one, and otherwise applies this rule itself, from its project root. A role child's spawn prompt inlines the config values its caller read.
