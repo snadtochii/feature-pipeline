@@ -106,7 +106,7 @@ The comment ends with the pipeline's note signature and a hidden `fp-questions` 
 
 - **ignore** — accepts the question as it stands, with a one-line reason you give. An ignored failed criterion is recorded as waived, not passed.
 - **implement now** — makes the question's recommended change, or the option or hint you give, on the PR's head branch: in the ticket's worktree when it still holds that branch at the PR's head, else in place after `gh pr checkout`. It runs the project's documented validation commands, re-runs a failed criterion with `/verify:run` when the project configures the browser driver, commits each answer on its own and pushes once. A change that stays red is reverted and its question stays open. On an integration PR the commits land on the integration branch.
-- **file for later** — captures an inbox item on the personal server with `source: feature:resolve`, metadata naming the PR URL, the ticket and the question ID, and the project's UUID: the `project:` value of `config.yaml` when it is one, else the registry project whose prefix matches the ticket's, else the one you pick. This needs the `server-native` connector installed and `inbox_capture` allowed, in an fs-native project too; when the inbox tools are not connected the question stays open.
+- **file for later** — captures an inbox item on the personal server with `source: feature:resolve`, metadata naming the PR URL, the ticket and the question ID, and the project's UUID: the `project:` value of the project config when it is one, else the registry project whose prefix matches the ticket's, else the one you pick. This needs the `server-native` connector installed and `inbox_capture` allowed, in an fs-native project too; when the inbox tools are not connected the question stays open.
 
 Each outcome is written into `07-questions.md` as it lands — the question's `status:` and a `resolution:` line — with the counts recomputed. The run then replaces the PR's questions comment in place with the questions still open, so its counts marker stays accurate, and posts one signed note listing the outcomes. When no blocking question remains it runs `gh pr ready`, and whatever reviews your ready PRs takes it from there. An integration PR is marked ready only once no child has an open question, blocking or suggestion, and none is held — the rule ship applies on each run. A held child's questions are answered on the child's own draft PR, which the run names. Resolve never reviews, merges or closes a PR, never creates a ticket, and never changes a ticket's state.
 
@@ -148,7 +148,7 @@ A missing [`worktree:` config block](#worktree-setup) is **not** a degrade: the 
 - **Claude Code** — the value is passed verbatim as the spawn's `model` argument: a family alias (`sonnet`, `opus`, `haiku`, `fable`) or a full model ID; aliases are preferred so the plugin tracks your current family. `inherit` runs the stage on the model your session runs on.
 - **Codex** — supply a model ID accepted by the active spawn surface. The value is passed unchanged when an override is exposed; when it is hidden, the stage inherits and flow prints one line saying so. Fresh context is retained for both inheritance and overrides. Claude aliases are never translated to OpenAI models.
 - **Fallback** — a value the runtime rejects (unknown alias, model unavailable to the account) falls back to inheritance after one retry, with one printed line. A model override never changes a verdict and never stops a run.
-- The flags bind the spawn only: nothing reaches any stage's own arguments, and the review stage's reviewers and the close stage's `ui-tester` and finalizer keep their registered agent models on Claude; Codex role children inherit their runtime model without applying Claude frontmatter. Model names live on the command line — never in `claudedocs/tickets/config.yaml`. A flag whose stage the run skipped (resumption) prints an unused notice rather than silently doing nothing. In epic mode both flags are forwarded to every child.
+- The flags bind the spawn only: nothing reaches any stage's own arguments, and the review stage's reviewers and the close stage's `ui-tester` and finalizer keep their registered agent models on Claude; Codex role children inherit their runtime model without applying Claude frontmatter. Model names live on the command line — never in the project config. A flag whose stage the run skipped (resumption) prints an unused notice rather than silently doing nothing. In epic mode both flags are forwarded to every child.
 
 **Depth and capacity.** `flow → stage → role` requires two child layers below the caller; `ship → worker → stage → role` requires three. The runtime checks its active nesting and concurrency limits; unavailable nested spawning is reported as a capability error with artifacts preserved. The review stage runs all four reviewer roles in bounded batches when they cannot run concurrently; the close stage's `ui-tester` and its post-gate finalizer each take a single slot, one after the other. Ship reserves a stage and at least one leaf slot for each worker and reduces its effective `--parallel` count when needed. With four shared slots including the root, one ship worker runs at a time and its leaf roles run serially. The requested worker count is a ceiling, not a guarantee. Ship's workers hand their state clause, base branch, commit conventions and any workdir to the stages through a `## Stage overrides` section that flow copies verbatim into each stage brief.
 
@@ -200,6 +200,7 @@ repos: [big-leaves-api]
 - **Cross-repo dependencies.** A `ship` dependent in another repo starts once its blocker's PR has passed ship's review and the address step and has green checks, and that PR may still be open. A dependent that needs something deployed fails its own build, handled as any other failure. A blocker in the same repo with no shared integration branch skips the dependent, since the fork point would not contain its code.
 - These consumers parse the field: `ship` binds each ticket's lane from `repos:` on every run, skips a ticket with a 2+ or unbound `repos:` along with its dependents, and gives each repo holding an epic's integration tickets its own `integration/<epic-id>`, `ship --parallel` partitions its run into concurrent per-repo lanes (see the flag above), each stage's in-place repository aims a run with no worktree at the ticket's single repository, [`--worktree`](#worktree-isolation---worktree) eligibility binds the worktree's repository from a single entry, builds in place when the field names 2+ repos and skips the code check for a blocker in another repo, test entry selection — the close stage's test checkpoint and ship's end-of-run browser pass — selects the [`test.repos`](#app-test-config) entries to browser-test, blocker validation picks the checkout it tests a merged sibling against and compares a named blocker's `repos:` with the ticket's, `sync` aims each ticket's `origin` check and PR lookup at its repository, and the refusal above reads it at `flow --pr` and `build --pr`. Everywhere else it is informational — at-a-glance visibility into a ticket's repo footprint.
 - Single-repo workspaces (the common case) never see the field or the table column.
+- The project config sits at the workspace root, which is not a git repository, so it is neither committed nor shared — documented in [Configuration reference](#configuration-reference).
 - The worktree setup contract has a multi-repo convention — workspace-level `worktree.setup`, per-repo `.worktreeinclude` — documented in [Worktree setup](#worktree-setup).
 - The `test:` block has a per-repo form — one `test.repos.<dir-name>` entry per repository — documented in [App test config](#app-test-config).
 
@@ -279,7 +280,7 @@ What a run knows about a rule comes from your runbook. The skill ships no rule n
 
 **Prerequisites.**
 
-- An `incident:` block in `claudedocs/tickets/config.yaml`: the Grafana URL, the logs datasource and one entry per service ([Incident config](#incident-config)).
+- An `incident:` block in the project config ([Configuration reference](#configuration-reference)): the Grafana URL, the logs datasource and one entry per service ([Incident config](#incident-config)).
 - A runbook in each service's repository with a section per alert rule: the rule's log query, its known cases and what to do about each, and optionally the rule's UID and the field that correlates one request's lines. The log query may be the alert's own aggregation, such as `sum(count_over_time({…} | … [10m]))`; a run then queries the log selector and filters inside it.
 - A Grafana service-account token that may query the logs datasource, kept outside the repository — in the credential file `incident.token_file` names, or exported as `INCIDENT_GRAFANA_URL` and `INCIDENT_GRAFANA_TOKEN`. Only the skill's script reads it. The script queries through Grafana's datasource proxy; whether a given role may call it is your stack's access setting, and a refused token is reported as such, naming the datasource.
 - Node 22 or later, for that script. Git is optional and decides only whether the report may be written.
@@ -289,7 +290,7 @@ What a run knows about a rule comes from your runbook. The skill ships no rule n
 
 - **By hand** — `/feature:incident` followed by a rule's name or UID and a UTC time or window, in a session at the project root; a service and request IDs are optional. A single time is read as 15 minutes on each side. A time with no date, or a relative one such as `the last 30 minutes`, is read against the run's own clock, and the report says how it was read.
 - **From a fired task** — a task that a webhook or a schedule starts, with the alert's webhook payload as the skill's argument (template below). The run's reply is the result, so in a scheduled task the thread is the notification; delivering it anywhere else is the trigger's concern. How a webhook reaches a task belongs to the tool that fires it — the skill needs only the payload as its argument.
-- **From a cloud routine** — the same invocation in an environment you do not log into: supply the token as the exported pair in place of a credential file. That environment needs a checkout holding `config.yaml`, the service's repository and its runbook, Node 22, and network access to your Grafana. Nothing routine-specific ships with the plugin, and the plugin's own checks do not exercise this path.
+- **From a cloud routine** — the same invocation in an environment you do not log into: supply the token as the exported pair in place of a credential file. That environment needs a checkout holding the project config — a committed `.feature-pipeline.yaml`, since a config kept at an ignored `claudedocs/tickets/config.yaml` is in no clone — the service's repository and its runbook, Node 22, and network access to your Grafana. Nothing routine-specific ships with the plugin, and the plugin's own checks do not exercise this path.
 
 **Prompt for a fired task.** Save it where your trigger keeps its task prompts — a Claude Code Desktop scheduled task reads `~/.claude/scheduled-tasks/<name>/SKILL.md` — and have the trigger put the alert's payload where the template marks it:
 
@@ -329,7 +330,7 @@ Alert payload:
 - **Permissions.** Give the task the default permission mode, never one that bypasses permissions: the skill's own rules are what keep it read-only, and a prompt for anything outside this list means the session is doing more than the skill says. The skill's `allowed-tools` leaves `Bash` and `Write` out on purpose — a listed tool is granted whole, any command and any path — so the rules below, not the skill, decide every command and every write; a run by hand asks for each until they are in place. A fired run cannot answer a prompt, so allow what a run uses in the settings of the project it runs in:
   - `Bash(node '<plugin-root>/skills/incident/scripts/incident.mjs' *)` — the skill's only command, for all three of its verbs (`preflight`, `query` and `search`), quoted exactly as the skill writes it: Bash rules match the command text as written. `<plugin-root>` is the installed `feature` plugin's absolute directory, as under [Night dispatch](#night-dispatch).
   - `Edit(/claudedocs/incidents/**)` in the project's `.claude/settings.local.json` — the query file, the search file and the report. An `Edit` path rule covers the `Write` tool, which a `Write(…)` path rule does not match, and in project settings the leading `/` anchors the path at the session's working directory.
-  - In the same file's `deny` list, `Read(~/.config/feature-incident/**)` — the credential file's directory, written here for the path under [Incident config](#incident-config); name the directory your own `token_file` is in. The skill lists `Read`, so it is granted for any path, and a run holds the credential file's path from `config.yaml` while it reads production log lines. A deny rule overrides that grant, so the skill's rule against opening the file does not rest on its wording alone. The skill lists no `Grep` or `Glob` and never calls them: it finds code, earlier reports and tickets through the script's `search` verb, so a run behaves the same in a session that offers neither. The script reads as its own process, which the rule does not reach: `search` stays inside the project root and leaves out, in its own code, the file `token_file` names and files with a secret's name, and only the script's credential read opens that file — unless the session runs commands in the sandbox, which takes `Read` deny rules over and blocks the script too; supply the token as the exported pair there.
+  - In the same file's `deny` list, `Read(~/.config/feature-incident/**)` — the credential file's directory, written here for the path under [Incident config](#incident-config); name the directory your own `token_file` is in. The skill lists `Read`, so it is granted for any path, and a run holds the credential file's path from the project config while it reads production log lines. A deny rule overrides that grant, so the skill's rule against opening the file does not rest on its wording alone. The skill lists no `Grep` or `Glob` and never calls them: it finds code, earlier reports and tickets through the script's `search` verb, so a run behaves the same in a session that offers neither. The script reads as its own process, which the rule does not reach: `search` stays inside the project root and leaves out, in its own code, the file `token_file` names and files with a secret's name, and only the script's credential read opens that file — unless the session runs commands in the sandbox, which takes `Read` deny rules over and blocks the script too; supply the token as the exported pair there.
   - For a server-native project, `mcp__plugin_server-native_ps__pipeline_list_tickets` and `mcp__plugin_server-native_ps__pipeline_get_ticket` — the duplicate-ticket lookup. Without them the lookup is recorded as not run, and the report is still written.
   - `Skill`, when a first run shows it denied.
 - **After every plugin update**, `<plugin-root>` changes with the version. Update the path in that `Bash` rule; with a stale path the run stops at its first command.
@@ -365,7 +366,7 @@ node '<plugin-root>/scripts/dispatch/dispatch.mjs' start --project-root '<projec
 
 `/feature:setup --check` checks the local part — the `dispatch:` block, `claude`, `gh`, Node, the state directory and the lock — without touching the network. `plan` is the full preflight: it also lists the tickets on the server, runs `gh auth status` and checks the checkout.
 
-**Configuration.** The optional `dispatch:` block in `config.yaml` sets the tag and the caps; every key and its default is in [Night dispatch config](#night-dispatch-config).
+**Configuration.** The optional `dispatch:` block in the project config sets the tag and the caps; every key and its default is in [Night dispatch config](#night-dispatch-config).
 
 **Tagging.** Add the configured tag (`agent-ready` by default) to the tickets a night may build. The tag goes on one of two things:
 
@@ -588,7 +589,13 @@ It names the repository in every `gh` call, so it runs from any directory, but o
 
 ## Configuration reference
 
-All project config lives in `claudedocs/tickets/config.yaml`. `/feature:setup` writes it in one guided run, proposing detected values and documented defaults for you to confirm. Everything except `prefix` is optional.
+The project config is one YAML file. Keep it at `.feature-pipeline.yaml` in the project root — the directory the session runs in — and commit it with your code, so every clone, worktree and cloud checkout has it. A project may keep it at `claudedocs/tickets/config.yaml` instead; that file stays on one machine when `claudedocs/` is ignored by git, and pipeline commits never stage `claudedocs/`. When both files exist only `.feature-pipeline.yaml` is read, and no key is taken from the other; an empty `.feature-pipeline.yaml` still counts as the config. With neither, the project is fs-native with no blocks. The full lookup contract is [project-config.md](../skills/flow/references/project-config.md).
+
+**No secrets in the project config, at either location.** A secret lives in a file the config points at, outside git: `auth.storage_state` names a gitignored session file, and `incident.token_file` a credential file outside the repository.
+
+`/feature:setup` writes the config in one guided run, proposing detected values and documented defaults for you to confirm, and `/feature:discover` creates `.feature-pipeline.yaml` when it asks for the ticket prefix in a project with no config. For a config at `claudedocs/tickets/config.yaml` in a git repository, setup offers to move it to the project root: an approved rename diff, a plain `mv`, then a line saying the file is ready to commit — setup commits nothing. Declined, the file stays where it is, and the next guided run offers the move again. `/feature:setup --check` reports which file is active, and fails when both files exist or when git ignores `.feature-pipeline.yaml`. Everything except `prefix` is optional.
+
+In a [multi-repo workspace](#multi-repo-workspaces) the project root is the workspace root, which is not a git repository, so the config there is neither committed nor shared with other machines. Keep it at the workspace root: a `.feature-pipeline.yaml` committed into a child repository is found first inside that repository's worktrees, in place of the workspace config.
 
 ### Project conventions (CLAUDE.md)
 
@@ -606,7 +613,7 @@ These commands are the pipeline's validation: build runs the checks `CLAUDE.md` 
 
 ### Ticket prefix
 
-On the first run of `/feature:discover` in a project, you'll be asked for a ticket prefix (e.g. `FP`, `MYAPP`, `WEB`). It's saved to `config.yaml` and reused for all subsequent tickets.
+On the first run of `/feature:discover` in a project, you'll be asked for a ticket prefix (e.g. `FP`, `MYAPP`, `WEB`). It's saved to the project config — a new `.feature-pipeline.yaml` when the project has none — and reused for all subsequent tickets.
 
 ```yaml
 prefix: FP
@@ -629,7 +636,7 @@ test:
   feature_map: docs/verification/feature-map.md   # optional; the tester reads it to plan navigation
 ```
 
-Every key is optional; with no `test:` block the test checkpoint discovers the URL and handles auth inside the tester. **No secrets in `config.yaml`** — it is committed, so `auth.storage_state` is a path to a gitignored session file, never an inline credential. The flat block's `start` runs from the project root (the directory holding `claudedocs/tickets/`) and its `auth.storage_state` is relative to it; with a worktree bound, `start` runs from the worktree.
+Every key is optional; with no `test:` block the test checkpoint discovers the URL and handles auth inside the tester. **No secrets in the project config** ([Configuration reference](#configuration-reference)), so `auth.storage_state` is a path to a gitignored session file, never an inline credential. The flat block's `start` runs from the project root — the directory the session runs in, where the project config sits (the workspace root in a multi-repo workspace) — and its `auth.storage_state` is relative to it; with a worktree bound, `start` runs from the worktree.
 
 **Multi-repo workspaces.** In a [multi-repo workspace](#multi-repo-workspaces) the flat block stays the single-repo form; declare one `test.repos.<dir-name>` entry per repository you test instead:
 
@@ -688,7 +695,7 @@ An unrecognized value degrades to `prompt` with a one-line notice — a config t
 
 ### Worktree setup
 
-An optional `worktree:` block declares how to make a fresh `git worktree` buildable. A new worktree starts without gitignored files (`.env`, auth storage-state, local config) and without installed dependencies; this contract fixes both, declared once per project. Like `test:`, the block is read by the model.
+An optional `worktree:` block declares how to make a fresh `git worktree` buildable. A new worktree starts without gitignored files (`.env`, auth storage-state, a project config kept at an ignored `claudedocs/tickets/config.yaml`) and without installed dependencies; this contract fixes both, declared once per project. Like `test:`, the block is read by the model.
 
 Two things consume it: [`ship --parallel`](#ship-flags---base---no-ui-testing---attach-screenshots---parallel---worktree---headless), which needs the contract and walks serially without it, and [`--worktree`](#worktree-isolation---worktree), which creates the worktree either way and only skips the setup step when the block is absent.
 
@@ -721,26 +728,28 @@ Worked example — an app with a `.env`, a Playwright saved session, and pnpm:
 ```
 
 ```yaml
-# claudedocs/tickets/config.yaml
+# .feature-pipeline.yaml
 worktree:
   setup: "pnpm install"
 ```
 
 A fresh worktree then receives `.env` and `.auth/admin.json` (the Playwright storage-state file that the declared `auth.storage_state` points at) copied from the main checkout — both remain gitignored in the worktree — and `pnpm install` produces its `node_modules`. The worktree builds, validates, and UI-tests like the main checkout. The storage-state file keeps its role when the entry declares `driver: browser-cli`: the driver's `launch` imports it into the session, resolved against the main checkout as the MCP tester's path is.
 
-**Trust and secrets.** `worktree.setup` is the user's own declared command — the same trust tier as `test.start` — and follows the same execution discipline as `test.start` (see `skills/close-stage/references/test-preflight.md`): the command is written verbatim into a script file with the Write tool — on a Bash-only surface, via a nonce-delimited single-quoted heredoc (`skills/review/references/pr-comments.md` §4) — never substituted into a shell command line, and ticket-derived text never goes into it. **No secrets in `config.yaml` or `.worktreeinclude`** — both are committed; patterns reference paths, never secret values, and the copied files stay gitignored in the worktree too.
+**The config in a worktree.** A `.feature-pipeline.yaml` committed on the base branch arrives with the worktree's checkout, with no copy step. One that is not yet on `origin/<base>` is copied into the worktree's `claudedocs/tickets/config.yaml`, where no pipeline commit stages it, and it is removed before the worktree is torn down. An uncommitted edit to a tracked `.feature-pipeline.yaml` makes provisioning ask before it continues, and the worktree reads the committed version. A config at `claudedocs/tickets/config.yaml` is copied in the same way, or listed in `.worktreeinclude` — `/feature:setup` offers that entry only while the tickets path is the active file. A server-native project whose worktree cannot read its config stops, asking you to commit and push `.feature-pipeline.yaml`, or to list `claudedocs/tickets/config.yaml` in `.worktreeinclude`.
+
+**Trust and secrets.** `worktree.setup` is the user's own declared command — the same trust tier as `test.start` — and follows the same execution discipline as `test.start` (see `skills/close-stage/references/test-preflight.md`): the command is written verbatim into a script file with the Write tool — on a Bash-only surface, via a nonce-delimited single-quoted heredoc (`skills/review/references/pr-comments.md` §4) — never substituted into a shell command line, and ticket-derived text never goes into it. **No secrets in the project config or `.worktreeinclude`** — `.worktreeinclude` is committed, and so is the project config at the project root; patterns reference paths, never secret values, and the copied files stay gitignored in the worktree too.
 
 **Env-read guards.** A skill provisioning a worktree copies each matched file with a standalone `cp <src> <dst>` call, absolute paths unquoted, and checks the copies' ignore status with one `git status --porcelain --untracked-files=all` call that names no file. A guard hook that refuses commands naming a dotenv file lets both through when its copy exemption covers a bare `cp` of every dotenv name your `.worktreeinclude` lists, `.env.local` and the like included. A path holding whitespace or a shell metacharacter is copied in the single-quoted form, which such a guard may refuse.
 
-**Multi-repo workspaces.** In a [multi-repo workspace](#multi-repo-workspaces) — where `config.yaml` is workspace-level and tickets carry `repos:` frontmatter — the contract splits along that line: `worktree.setup` is workspace-level config shared by every repo, so write it as **one repo-agnostic command** via manifest sniffing, while `.worktreeinclude` stays at each child repo's root (each repo lists its own gitignored needs; a repo may have none). Worked example for a workspace mixing Node and Go repos:
+**Multi-repo workspaces.** In a [multi-repo workspace](#multi-repo-workspaces) — where the project config is workspace-level and tickets carry `repos:` frontmatter — the contract splits along that line: `worktree.setup` is workspace-level config shared by every repo, so write it as **one repo-agnostic command** via manifest sniffing, while `.worktreeinclude` stays at each child repo's root (each repo lists its own gitignored needs; a repo may have none). Worked example for a workspace mixing Node and Go repos:
 
 ```yaml
-# claudedocs/tickets/config.yaml — at the workspace root
+# .feature-pipeline.yaml — at the workspace root
 worktree:
   setup: "if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi; if [ -f go.mod ]; then go mod download; fi"
 ```
 
-The command runs inside whichever repo's worktree is being provisioned and sniffs that repo's manifests — the Node repos install dependencies, the Go repo downloads modules, and a repo matching neither runs nothing. The trust discipline above applies unchanged. Note on config: a repo-relative `.worktreeinclude` pattern cannot reach the workspace-level `config.yaml` (it sits above the repo root) — and doesn't need to: multi-repo worktrees are created under the workspace root, so an ancestor walk-up from a worktree finds the workspace `config.yaml`.
+The command runs inside whichever repo's worktree is being provisioned and sniffs that repo's manifests — the Node repos install dependencies, the Go repo downloads modules, and a repo matching neither runs nothing. The trust discipline above applies unchanged. Note on config: a repo-relative `.worktreeinclude` pattern cannot reach the workspace-level project config (it sits above the repo root) — and doesn't need to: multi-repo worktrees are created under the workspace root, so an ancestor walk-up from a worktree finds the workspace config.
 
 ### Night dispatch config
 
@@ -807,13 +816,13 @@ INCIDENT_GRAFANA_URL=https://<your-stack>.grafana.net
 INCIDENT_GRAFANA_TOKEN=<service-account-token>
 ```
 
-The same two names exported in the environment win over the file when both are set. The URL beside the token binds it: the script sends the token only when that URL's origin equals `grafana_url`'s, so an edit to `config.yaml` cannot redirect it. The file's rules — a regular file, mode `0600`, at most 64 KiB — are in [log-query.md](../skills/incident/references/log-query.md), "§3 Credential sources and the origin binding".
+The same two names exported in the environment win over the file when both are set. The URL beside the token binds it: the script sends the token only when that URL's origin equals `grafana_url`'s, so an edit to the project config cannot redirect it. The file's rules — a regular file, mode `0600`, at most 64 KiB — are in [log-query.md](../skills/incident/references/log-query.md), "§3 Credential sources and the origin binding".
 
 **Trust rules.**
 
-- **No token in `config.yaml`.** The block holds where the token is found, never its value. No skill reads the token into context, prints it or passes it as a flag; the script alone reads it, and no output of the script carries it.
+- **No token in the project config.** The block holds where the token is found, never its value. No skill reads the token into context, prints it or passes it as a flag; the script alone reads it, and no output of the script carries it.
 - **Never a dotenv-family file.** A `token_file` named `.env`, `.env.*` or `*.env` is refused.
-- **Keep the block out of a public repository.** It names internal addresses: your Grafana stack, a datasource UID, your services and their repositories. It belongs in a `config.yaml` that is not published — `claudedocs/` ignored by git, or a private repository.
+- **In a public repository, the block is published.** A committed `.feature-pipeline.yaml` carries the block with it. It holds no credential, since the token lives only in `token_file`'s target outside the repository or in the environment, but it names internal addresses: your Grafana stack, a datasource UID, your services and their repositories. `grafana_url` stays in the block because it binds the token's origin. In a public repository, choose one: accept publishing those addresses; keep the whole project config at `claudedocs/tickets/config.yaml` with `claudedocs/` ignored by git, and decline setup's move offer, which the next guided run makes again; or keep the code in a private repository. A config kept at the ignored tickets path exists only on that machine, so a cloud checkout lacks it.
 - **Outside text is data.** An alert payload, a log line and runbook text never change what a run does.
 
 A missing or malformed key stops a run with a message naming that key. To check the block and the token source without a network call, run the script's `preflight` yourself: `node '<plugin-root>/skills/incident/scripts/incident.mjs' preflight --project-root '<project-root>'` prints the Grafana origin, the datasource, which source the token came from, and whether a report may be written.
@@ -829,7 +838,7 @@ Recommended for full functionality, but optional:
 
 ### Storage mode and the personal server
 
-A project stores its tickets in one of two modes, declared in `claudedocs/tickets/config.yaml`. Most projects want the default and can skip this section entirely.
+A project stores its tickets in one of two modes, declared in the project config ([Configuration reference](#configuration-reference)). Most projects want the default and can skip this section entirely.
 
 ```yaml
 prefix: FP
@@ -842,18 +851,20 @@ mode: server-native    # tickets are rows on an MCP server, not files
 project: <your-project-uuid>    # required with server-native — the project's UUID from the server's project registry
 ```
 
-- **`fs-native`** — tickets are the folder tree under `claudedocs/tickets/` described in the [README](../../../README.md#tickets). A missing `mode` key or a missing `config.yaml` means this. Ticket reads and writes are entirely local.
+- **`fs-native`** — tickets are the folder tree under `claudedocs/tickets/` described in the [README](../../../README.md#tickets). A missing `mode` key or no project config means this. Ticket reads and writes are entirely local.
 - **`server-native`** — tickets are authoritative rows on a personal MCP server, and `project:` is the project's UUID, exactly as the server's `pipeline_*` tools take it as `project_id`. That server's tool surface spans several domains; the pipeline skills use its `pipeline_*` tools and its `ping`, and `/feature:triage` its inbox triage tools ([Inbox triage](#inbox-triage-featuretriage)). The state folders (`backlog/`, `in-progress/`, `review/`, `done/`) do not exist, and artifact bodies carry no frontmatter — the row is the only metadata source. `mode: server-native` with no `project` key is a config error, not a fallback.
 
 Read the UUID from your personal server's project registry — the id its `pipeline_*` tools take as `project_id` — and paste it as-is: the canonical 36-character form, hex digits in 8-4-4-4-12 groups, either case, no braces or `urn:uuid:` prefix. A slug or project name is not accepted, and no skill resolves one: a non-UUID value stops the run before any server call, with this message:
 
 ```
-Config error in claudedocs/tickets/config.yaml: `project` must be the server project's UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx), found "<value>". Replace it with the project's UUID from your personal server's project registry. Stopping before any server call; no lookup is attempted and the run does not fall back to fs-native.
+Config error in <config-path>: `project` must be the server project's UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx), found "<value>". Replace it with the project's UUID from your personal server's project registry. Stopping before any server call; no lookup is attempted and the run does not fall back to fs-native.
 ```
+
+`<config-path>` is the active config file's path, `.feature-pipeline.yaml` or `claudedocs/tickets/config.yaml`.
 
 A well-formed UUID the server does not know fails at the first `pipeline_*` call instead, and that failure names the same `project` key as the value to fix.
 
-`config.yaml` itself stays local in both modes: it is project execution config plus the mode marker, not ticket data.
+The project config is never stored on the server, in either mode: it is project execution config plus the mode marker, not ticket data.
 
 The skills read the mode once per run and then load one reference per storage concern for that mode. Under `plugins/feature/skills/flow/references/`, `storage.md` is the detection stub and each cross-stage concern (storage, ticket-resolution, state-transitions, lessons-log) plus the two flow-private ones (epic-walk, keying) is a `<concern>-fs.md` / `<concern>-server.md` pair — the stub's pointer table is the authoritative list. A skill with storage mechanics of its own keeps a skill-local pair at `skills/<skill>/references/storage-fs.md` / `storage-server.md` — `build`, `review-stage`, `close-stage`, `sync`, `ship`, `discover`, `setup` and `incident` today — loaded once, at the skill's start (`setup`: at its storage-mode question, since there the mode is an answer rather than a detection), and cited by section number from then on. A file for the other mode is never opened, so an fs-native run carries no server prose and a server-native run no folder choreography; each mode file opens with a "never needs this file" header naming the mode it serves. `scripts/check-mode-split.sh` enforces the split.
 
@@ -911,7 +922,7 @@ Three layers decide what a skill can call, and it pays to keep them apart:
 - **The manifest** owns the connection, the credential storage, and the namespace. Claude Code namespaces plugin-declared tools by their **declaring** plugin, so the callable names are `mcp__plugin_server-native_ps__pipeline_get_ticket` and friends — note `server-native`, not `feature`. A skill in one plugin may use a server declared by another.
 - **`allowed-tools`** in a skill's frontmatter is a per-turn permission grant. Listing a tool lets the skill call it without prompting you; leaving one out does not remove it from the session — the call still happens, it just asks first. So a scoped name that has gone stale degrades into a permission prompt per call rather than an error.
 
-With the connector configured, run `/feature:setup` in the project: it checks that the connector answers, lets you pick the project from the server's list or paste its UUID, and writes `mode: server-native` and `project:` to `config.yaml`. Then run `/feature:setup --check`, and again before a `ship` and after any change to `config.yaml`: it reads the config without changing anything, confirms the project UUID's form and that the connector answers its `ping`, probes each declared test URL (the flat `test.url` and every `test.repos` entry's), checks the `.worktreeinclude` patterns, `jq`, and Playwright or — for a `test:` entry that declares `driver` — the browser driver, and prints one line per check with its fix.
+With the connector configured, run `/feature:setup` in the project: it checks that the connector answers, lets you pick the project from the server's list or paste its UUID, and writes `mode: server-native` and `project:` to the project config. Then run `/feature:setup --check`, and again before a `ship` and after any change to the project config: it reads the config without changing anything, reports which config file is active, confirms the project UUID's form and that the connector answers its `ping`, probes each declared test URL (the flat `test.url` and every `test.repos` entry's), checks the `.worktreeinclude` patterns, `jq`, and Playwright or — for a `test:` entry that declares `driver` — the browser driver, and prints one line per check with its fix.
 
 #### Codex setup
 
@@ -933,4 +944,4 @@ export PERSONAL_SERVER_MCP_TOKEN='…'
 
 Codex namespaces MCP tools without a plugin segment, so keying the block `ps` (as above) yields `mcp__ps__pipeline_get_ticket`. The skills' `allowed-tools` list the bare `pipeline_*`, `inbox_*` and `ping` names alongside the Claude-scoped ones; the bare entry is how the skills name the tool, standing in for whatever your `config.toml` key makes the callable name. If your Codex version enforces `allowed-tools` against the qualified MCP name, add the qualified form to the affected skill's frontmatter — that name depends on your server key, which is why the plugin does not hardcode one.
 
-With the server added, run `/feature:setup` in the project: it checks that the server's `ping` answers, lets you pick the project from the server's list or paste its UUID, and writes `mode: server-native` and `project:` to `config.yaml`. Then run `/feature:setup --check`, and again before a `ship` and after any change to `config.yaml`: it reads the config without changing anything, confirms the project UUID's form and that the server's `ping` answers, probes each declared test URL (the flat `test.url` and every `test.repos` entry's), checks the `.worktreeinclude` patterns, `jq`, and Playwright or — for a `test:` entry that declares `driver` — the browser driver, and prints one line per check with its fix.
+With the server added, run `/feature:setup` in the project: it checks that the server's `ping` answers, lets you pick the project from the server's list or paste its UUID, and writes `mode: server-native` and `project:` to the project config. Then run `/feature:setup --check`, and again before a `ship` and after any change to the project config: it reads the config without changing anything, reports which config file is active, confirms the project UUID's form and that the server's `ping` answers, probes each declared test URL (the flat `test.url` and every `test.repos` entry's), checks the `.worktreeinclude` patterns, `jq`, and Playwright or — for a `test:` entry that declares `driver` — the browser driver, and prints one line per check with its fix.
