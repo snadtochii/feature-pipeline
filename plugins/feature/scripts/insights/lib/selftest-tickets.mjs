@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ROOT_CONFIG, TICKETS_CONFIG } from '../../lib/project-config.mjs';
 import { equal } from '../../lib/selftest-kit.mjs';
 import { SENTINEL } from './fixtures.mjs';
 import { defaultReadTree, joinOutcomes, ticketDataset } from './outcomes.mjs';
@@ -138,7 +139,7 @@ export const TICKET_CASES = [
     [`# Summary ${SENTINEL}\n\nverdict: pass\n`, 'verdict: passed\n', ''].forEach((text, index) => equal([classifySummary(text).verdict, classifySummary(text).unrecognized], [null, true], `verdict form ${index}`));
     equal(classifySummary(null), { has_branch: false, pr: null, present: false, unrecognized: false, verdict: null }, 'an absent file');
   }],
-  ['tickets: the storage mode from config.yaml, and a tree read without following symlinks', (world) => {
+  ['tickets: the storage mode from the project config, and a tree read without following symlinks', (world) => {
     const base = path.join(world.dir, 'modes');
     const projectRoot = (name) => {
       const dir = path.join(base, name);
@@ -147,13 +148,31 @@ export const TICKET_CASES = [
     };
     const withConfig = (name, text) => {
       const dir = projectRoot(name);
-      fs.writeFileSync(path.join(dir, 'claudedocs', 'tickets', 'config.yaml'), text);
+      fs.writeFileSync(path.join(dir, ...TICKETS_CONFIG.split('/')), text);
+      return dir;
+    };
+    const withRootConfig = (name, text, { tickets } = {}) => {
+      const dir = tickets === undefined ? path.join(base, name) : withConfig(name, tickets);
+      fs.mkdirSync(dir, { recursive: true });
+      if (text !== null) {
+        fs.writeFileSync(path.join(dir, ROOT_CONFIG), text);
+      }
       return dir;
     };
     const configDir = projectRoot('config-dir');
-    fs.mkdirSync(path.join(configDir, 'claudedocs', 'tickets', 'config.yaml'));
+    fs.mkdirSync(path.join(configDir, ...TICKETS_CONFIG.split('/')));
     const configLink = projectRoot('config-link');
-    fs.symlinkSync(path.join(base, 'server', 'claudedocs', 'tickets', 'config.yaml'), path.join(configLink, 'claudedocs', 'tickets', 'config.yaml'));
+    fs.symlinkSync(path.join(base, 'server', ...TICKETS_CONFIG.split('/')), path.join(configLink, ...TICKETS_CONFIG.split('/')));
+    const sharedConfig = path.join(base, 'shared-config.yaml');
+    fs.mkdirSync(base, { recursive: true });
+    fs.writeFileSync(sharedConfig, 'mode: server-native\n');
+    const rootOnly = withRootConfig('root-only', 'mode: server-native\n');
+    const rootLink = withRootConfig('root-link', null);
+    fs.symlinkSync(sharedConfig, path.join(rootLink, ROOT_CONFIG));
+    const rootDir = withRootConfig('root-dir', null, { tickets: 'mode: server-native\n' });
+    fs.mkdirSync(path.join(rootDir, ROOT_CONFIG));
+    const rootDangling = withRootConfig('root-dangling', null, { tickets: 'mode: server-native\n' });
+    fs.symlinkSync(path.join(base, 'absent.yaml'), path.join(rootDangling, ROOT_CONFIG));
     equal(
       [
         storageModeOf(projectRoot('none')),
@@ -167,10 +186,22 @@ export const TICKET_CASES = [
         storageModeOf(configLink),
         storageModeOf(path.join(base, 'gone')),
         storageModeOf('relative/dir'),
+        storageModeOf(rootOnly),
+        storageModeOf(withRootConfig('root-fs', 'mode: fs-native\n', { tickets: 'mode: server-native\n' })),
+        storageModeOf(withRootConfig('root-server', 'mode: server-native\n', { tickets: 'mode: fs-native\n' })),
+        storageModeOf(withRootConfig('root-empty', '', { tickets: 'mode: server-native\n' })),
+        storageModeOf(rootLink),
+        storageModeOf(withRootConfig('root-big', `mode: server-native\n# ${SENTINEL}${'x'.repeat(1024 * 1024)}\n`)),
+        storageModeOf(rootDir),
+        storageModeOf(rootDangling),
       ],
-      ['fs', 'fs', 'server-native', 'fs', 'unknown-mode', 'unknown-mode', 'unknown-mode', 'missing', 'missing', 'missing', 'missing'],
-      'modes: any other mode value is never guessed',
+      [
+        'fs', 'fs', 'server-native', 'fs', 'unknown-mode', 'unknown-mode', 'unknown-mode', 'fs', 'missing', 'missing', 'missing',
+        'server-native', 'fs', 'server-native', 'fs', 'missing', 'missing', 'server-native', 'server-native',
+      ],
+      'modes: the root file wins and is never merged, a directory or dangling link at a path is absent, any other mode value is never guessed',
     );
+    equal(fs.existsSync(path.join(rootOnly, 'claudedocs')), false, 'the root-only project holds no claudedocs/ directory');
     equal(defaultReadTree(path.join(base, 'odd')), { duplicates: 0, join: 'unknown-mode', skipped_folders: 0, tickets: new Map() }, 'an unknown mode reads no tree');
     equal(readTicketTree(path.join(base, 'gone')), null, 'no store');
     const tree = projectRoot('tree');

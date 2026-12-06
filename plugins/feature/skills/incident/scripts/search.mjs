@@ -12,9 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseMiniYaml } from '../../../scripts/lib/mini-yaml.mjs';
 import { ComputeError, UsageError, largestFit, oneLine, render } from '../../../scripts/lib/output.mjs';
-import { INCIDENTS_DIR, MAX_DOCUMENT_BYTES, REPO_RULE, RUN_ID, TICKETS_DIR, configFile, inputFile, isRepoName, takeInputFile, tokenFilePath } from './project.mjs';
+import { INCIDENTS_DIR, MAX_DOCUMENT_BYTES, REPO_RULE, RUN_ID, TICKETS_DIR, inputFile, isRepoName, readProjectConfig, takeInputFile, tokenFilePath } from './project.mjs';
 
 const MAX_SEARCH_BYTES = 4 * 1024;
 const MAX_PATTERNS = 20;
@@ -115,11 +114,14 @@ export function takePatterns(projectRoot, run) {
   return patterns;
 }
 
-/** The device and inode of the file `incident.token_file` names, or undefined when config names none that exists. */
+/** The device and inode of the file `incident.token_file` names, or undefined when the project config names none that exists. */
 function credentialOf(projectRoot, home) {
   try {
-    const block = parseMiniYaml(fs.readFileSync(configFile(projectRoot), 'utf8')).incident;
-    const named = tokenFilePath(block?.token_file, home);
+    const config = readProjectConfig(projectRoot);
+    if (config === null) {
+      return undefined;
+    }
+    const named = tokenFilePath(config.doc.incident?.token_file, home, config.name);
     if (named === undefined) {
       return undefined;
     }
