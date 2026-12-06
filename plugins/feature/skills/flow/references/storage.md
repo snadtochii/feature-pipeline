@@ -1,10 +1,10 @@
 # Storage — Mode Detection and Per-Mode References
 
-A project runs in exactly one of two **storage modes** — **fs-native** (tickets are files under `claudedocs/tickets/`) or **server-native** (tickets are rows on a personal server, reached through the pipeline MCP tools). This file owns mode detection and names the reference to read for each storage concern in the detected mode; the procedures themselves live in those files.
+A project runs in exactly one of two **storage modes** — **fs-native** (tickets are files under `claudedocs/tickets/`) or **server-native** (tickets are rows on a personal server, reached through the pipeline MCP tools). This file owns mode detection and names the reference to read for each storage concern in the detected mode; the procedures live in those files.
 
 ## Mode detection
 
-Detect the mode **once per skill run**, locally, from `claudedocs/tickets/config.yaml` (model-read with the `Read` tool — never `yq`/`jq`):
+Detect the mode **once per skill run**, locally, from the [project config](project-config.md) (model-read with the `Read` tool — never `yq`/`jq`):
 
 - `mode: server-native` **and** `project: <uuid>` both present → **server-native**. `project` is the UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) every `pipeline_*` tool takes verbatim as `project_id`.
 - Missing file, missing `mode` key, or `mode: fs-native` → **fs-native**.

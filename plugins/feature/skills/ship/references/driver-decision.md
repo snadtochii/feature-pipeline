@@ -1,6 +1,6 @@
 # Ship — driver decision
 
-Read this file only when ship's [`SKILL.md`](../SKILL.md) SETUP step 2 points here. That happens on a run whose `config.yaml` `test:` block declares `driver` on some entry, flat or `test.repos`, and that was not given `--no-ui-testing`: ship's own `--no-ui-testing` turns every browser pass of the run off, the per-ticket ones included. Without both conditions this file is never read and every per-ticket build runs `flow … --no-ui-testing`.
+Read this file only when ship's [`SKILL.md`](../SKILL.md) SETUP step 2 points here. That happens on a run whose project config's `test:` block declares `driver` on some entry, flat or `test.repos`, and that was not given `--no-ui-testing`: ship's own `--no-ui-testing` turns every browser pass of the run off, the per-ticket ones included. Without both conditions this file is never read and every per-ticket build runs `flow … --no-ui-testing`.
 
 The decision names the run's **driver tickets**. A driver ticket's per-ticket build drops `--no-ui-testing` (PER TICKET Step 1), so its close stage runs the browser checkpoint through the driver. Every other ticket keeps the flag.
 

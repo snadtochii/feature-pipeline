@@ -2,7 +2,7 @@
 
 Canonical logic for the storage operations in fs-native storage mode. Read when the storage mode detected per [`storage.md`](storage.md) is fs-native — a run in the other storage mode never needs this file. Referenced by [`ticket-resolution-fs.md`](ticket-resolution-fs.md), [`state-transitions-fs.md`](state-transitions-fs.md), [`lessons-log-fs.md`](lessons-log-fs.md), and the stage skills.
 
-Tickets are files under `claudedocs/tickets/`, read and written entirely offline. A ticket's state is its folder — one of `backlog/`, `in-progress/`, `review/`, `done/` — plus the `status` field in its frontmatter. `config.yaml`'s `prefix` is the ID prefix used for allocation.
+Tickets are files under `claudedocs/tickets/`, read and written entirely offline. A ticket's state is its folder — one of `backlog/`, `in-progress/`, `review/`, `done/` — plus the `status` field in its frontmatter. The [project config](project-config.md)'s `prefix` is the ID prefix used for allocation.
 
 ---
 

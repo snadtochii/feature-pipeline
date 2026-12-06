@@ -19,7 +19,7 @@ This file is mode-neutral. The two values that differ by storage mode — `<TICK
 
 - Apply the selected runtime's Model operation: `inherit` (default) omits an explicit model; another value is passed verbatim when the schema exposes it. If the override is unavailable, print `--<flag> <value>: model override not exposed by this surface; <stage> inherits.` and spawn with runtime inheritance.
 - A **model-specific** rejection (unknown model, unavailable to the account) → spawn once more without the override, retaining fresh context, and print `--<flag> <value>: rejected by the runtime; <stage> inherits.` Capacity, permission, or missing-tool errors follow the runtime's own failure handling. A rejected model choice never changes the verdict or selects a smaller hard-coded model.
-- Model names live in the command line only — never in `claudedocs/tickets/config.yaml`.
+- Model names live in the command line only — never in the project config.
 - The route skipped every stage the flag binds (resumption) → the flag did nothing; print `plan skipped by resumption — --plan-model unused.` or `implement, review and close skipped by resumption — --build-model unused.` so the no-op is visible.
 
 ## §3 Common placeholders

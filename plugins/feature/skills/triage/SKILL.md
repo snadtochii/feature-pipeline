@@ -25,7 +25,7 @@ Classify every `unreviewed` inbox item on the personal server whose triage asses
 
 The same prompt runs three ways, unchanged: invoked by hand as `/feature:triage`, under `/loop 6h /feature:triage` while tuning, and from a Desktop scheduled task afterwards. Every run is unattended in effect — it asks the operator nothing and ends with its summary.
 
-**This skill runs in the main conversation, standalone** — not a pipeline stage. It spawns no subagents: one run handles every pending entry in one session. It is independent of the project's storage mode — it reads no `claudedocs/tickets/config.yaml` and detects no mode, because the inbox exists only on the personal server. It therefore needs the `server-native` connector installed whatever the current project's mode, and a server credential that carries the `triage` capability.
+**This skill runs in the main conversation, standalone** — not a pipeline stage. It spawns no subagents: one run handles every pending entry in one session. It is independent of the project's storage mode — it reads no project config and detects no mode, because the inbox exists only on the personal server. It therefore needs the `server-native` connector installed whatever the current project's mode, and a server credential that carries the `triage` capability.
 
 Takes no arguments.
 

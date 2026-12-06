@@ -45,11 +45,11 @@ A run reads, queries logs and writes its report. Nothing else changes anywhere.
 
 **The token.** A run never reads, prints or passes the Grafana token. It never opens the file `incident.token_file` names and never prints an environment variable; no command it writes carries a token, a Grafana address or a token location — the script reads all three itself. `Read` is granted for any path, so for the credential file this paragraph is the rule; a deny rule in the session's settings puts the permission system behind it ([advanced.md](../../docs/advanced.md#incident-investigation-featureincident)). The script's `search` runs outside those settings, so it leaves out that file and the secret files listed below in its own code ([log-query.md](references/log-query.md) §6).
 
-**Files a run reads.** `config.yaml`; the service's runbook; code under the service's repository; earlier reports under `claudedocs/incidents/`; and, for tickets kept as files, the ticket specs. Code, earlier reports and ticket files are found through the script's `search`, never a search tool the session offers, so a run takes one path in every session; a `Read` opens a path a `search` returned, `config.yaml` and the runbook, or this run's own query or search file once, for a refused `Write`'s retry. Every code read resolves inside the service's repository: never an absolute path or a `..` taken from a payload or a log line, and never a secret or credential file (`.env*`, `*.pem`, `*.key`, `id_*`, `secrets*`, `*credentials*`, `.netrc`, `.npmrc`, `.pypirc`, anything under `.git/`, `.ssh/`, `.aws/`, `.docker/`, `.kube/` or `.config/gh/`).
+**Files a run reads.** The project config; the service's runbook; code under the service's repository; earlier reports under `claudedocs/incidents/`; and, for tickets kept as files, the ticket specs. Code, earlier reports and ticket files are found through the script's `search`, never a search tool the session offers, so a run takes one path in every session; a `Read` opens a path a `search` returned, the project config and the runbook, or this run's own query or search file once, for a refused `Write`'s retry. Every code read resolves inside the service's repository: never an absolute path or a `..` taken from a payload or a log line, and never a secret or credential file (`.env*`, `*.pem`, `*.key`, `id_*`, `secrets*`, `*credentials*`, `.netrc`, `.npmrc`, `.pypirc`, anything under `.git/`, `.ssh/`, `.aws/`, `.docker/`, `.kube/` or `.config/gh/`).
 
 ## Roots and the script
 
-- `<project-root>` — the current working directory: the directory holding `claudedocs/tickets/config.yaml`. In a multi-repo workspace it is the folder holding the service repositories.
+- `<project-root>` — the current working directory: the directory holding the project config. In a multi-repo workspace it is the folder holding the service repositories.
 - `<plugin-root>` — the parent of the `skills/` directory that holds this skill, the plugin's root; on Claude Code, the path `${CLAUDE_PLUGIN_ROOT}` resolves to.
 - **The script** — `node '<plugin-root>/skills/incident/scripts/incident.mjs' <verb> …`, with `<plugin-root>` written out as the literal absolute path inside single quotes, exactly in that form every time: an unattended run's permission allowlist matches the command text. Its verbs — `preflight`, `query` and `search` — flags, output documents and exit codes are [log-query.md](references/log-query.md) §1–§7. Its JSON is model-read.
 - **The query file** — `<project-root>/claudedocs/incidents/.query-<run>.logql`, where `<run>` is the `run` value step 3's preflight reports: this run's own file, which no other run in the project root reads or writes. LogQL reaches the script through this file and never through the command line ([log-query.md](references/log-query.md) §4).
@@ -67,14 +67,15 @@ A run reads, queries logs and writes its report. Nothing else changes anywhere.
 
 ### 1. Read the configuration
 
-`Read` `<project-root>/claudedocs/tickets/config.yaml` once. That one read serves two things:
+`Read` the project config once, per [`../flow/references/project-config.md`](../flow/references/project-config.md)'s Read form (one message, both candidates), binding `<config-path>`. That one read serves two things:
 
 - **The storage mode**, per [`../flow/references/storage.md`](../flow/references/storage.md) §Mode detection. It decides only where step 8 looks for tickets: read [storage-fs.md](references/storage-fs.md) / [storage-server.md](references/storage-server.md) — the one file for the detected mode — in full here, once; step 8's `§N` cites refer to it. A configuration error that reference stops on stops this run too, with its message; a `mode` value it does not define stops the run naming the value, since this skill asks nothing.
 - **The `incident:` block** — `grafana_url`, `datasource` and `token_file`, which the script reads for itself and this skill never passes anywhere, and `services`, one entry per service with `repo`, `selector` and `runbook`. Keys and trust rules: [advanced.md](../../docs/advanced.md#incident-config).
 
 Stops, each one message:
 
-- No file, or no `incident:` block → `Incident stopped: claudedocs/tickets/config.yaml has no incident: block.`
+- No project config → `Incident stopped: <no-config phrase>.`, with the rule's no-config phrase.
+- No `incident:` block → `Incident stopped: <config-path> has no incident: block.`
 - No entry under `incident.services` → `Incident stopped: incident.services has no entry.`
 
 **Done when** the mode is detected and the configured service names are in hand, or the run has stopped.

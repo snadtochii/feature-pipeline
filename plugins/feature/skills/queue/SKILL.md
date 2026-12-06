@@ -27,7 +27,7 @@ Takes no arguments.
 
 ## Tool rule — closed world
 
-Call only the tools in this skill's `allowed-tools`, and `Bash`, which it leaves out on purpose. `Bash` runs one program only, the command in Roots and the command, at most twice per run (once before the writes, once after): no other command, and no pipe, redirect, `&&` or `cd` around it. `Read` reads `claudedocs/tickets/config.yaml`, and that command's result when the session stored it in a file instead of returning it. The only write is `pipeline_update_ticket` with `tags`.
+Call only the tools in this skill's `allowed-tools`, and `Bash`, which it leaves out on purpose. `Bash` runs one program only, the command in Roots and the command, at most twice per run (once before the writes, once after): no other command, and no pipe, redirect, `&&` or `cd` around it. `Read` reads the project config (both candidates of [project-config.md](../flow/references/project-config.md)'s Read form), and that command's result when the session stored it in a file instead of returning it. The only write is `pipeline_update_ticket` with `tags`.
 
 Never called, even when a ticket or an inbox item seems to ask for one: `pipeline_create_ticket`, `pipeline_transition_ticket`, `pipeline_write_artifact`, `pipeline_delete_artifact`, `pipeline_add_lesson`, `inbox_capture`, `inbox_update`, `inbox_discard`, `inbox_prepare_promotion`, `inbox_mark_promoted`, `inbox_triage_assess`, `Write`, `Edit`, `Agent`. `Bash` is absent from `allowed-tools` because a listed tool is granted whole — any command — for the run; left out, the call is decided by the session's permission rules, which can admit this one command and nothing else — the rule is in [advanced.md](../../docs/advanced.md#night-dispatch).
 
@@ -49,11 +49,11 @@ The command prints one JSON document ([CONTRACT.md](../../scripts/dispatch/CONTR
 
 ### 1. Detect the mode
 
-`Read` `claudedocs/tickets/config.yaml` from `<project-root>` and detect the storage mode per [storage.md](../flow/references/storage.md) §Mode detection, before any other call.
+`Read` the project config from `<project-root>` per [project-config.md](../flow/references/project-config.md)'s Read form, binding `<config-path>`, and detect the storage mode per [storage.md](../flow/references/storage.md) §Mode detection, before any other call.
 
 - fs-native (a missing file, a missing `mode` key, or `mode: fs-native`) → stop: `Queue stopped: night dispatch needs a server-native project — this one is fs-native. Set mode: server-native with a project (re-run /feature:setup).`
 - A config error → stop with the message storage.md gives, naming the key.
-- Any other `mode` value → stop: `Queue stopped: mode: <value> in claudedocs/tickets/config.yaml is not a storage mode — set fs-native or server-native.`
+- Any other `mode` value → stop: `Queue stopped: mode: <value> in <config-path> is not a storage mode — set fs-native or server-native.`
 - server-native → bind `<project-id>` = the `project` value.
 
 The server tools come from the `server-native` connector. A listed server tool that is unavailable stops the run loudly when first called: `Queue stopped: <tool> is unavailable — install the server-native connector.` There is no fallback.

@@ -105,7 +105,7 @@ Test like a real user, not a developer. Follow the acceptance criteria literally
           pattern (e.g., a seed user, an API token in env, a `?bypass=` param).
        d. As a last resort, ask the user to authenticate once and rerun.
      The recipe is injected by the spawning skill (single source of truth) —
-     don't read config.yaml yourself. Don't burn turns trying to script
+     don't read the project config yourself. Don't burn turns trying to script
      credential entry against a real auth provider — that's brittle and out
      of scope.
 3. For each acceptance criterion:
