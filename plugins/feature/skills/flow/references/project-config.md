@@ -33,7 +33,7 @@ Either form is a model-read: never `yq`/`jq`, and never a `Glob` probe.
 
 ## Naming it
 
-`<config-path>` is the active file's path relative to the project root, bound when the config is read. With no project config, a message uses this phrase: `no project config (.feature-pipeline.yaml or claudedocs/tickets/config.yaml)`. A message template in any other file names `<config-path>` or this phrase, never a literal path.
+`<config-path>` is the active file's path relative to the project root, bound when the config is read. With no project config, a message uses this phrase: `no project config (.feature-pipeline.yaml or claudedocs/tickets/config.yaml)`. A message template in any other file names `<config-path>` or this phrase, never a literal path. Setup's location messages are the exception: the move, its report lines about a specific location and `--check`'s `config.location` lines name `.feature-pipeline.yaml` and `claudedocs/tickets/config.yaml` literally, because each one is about that one file rather than about the active config.
 
 ## Children
 
