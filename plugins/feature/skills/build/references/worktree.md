@@ -216,6 +216,8 @@ The [`commit.md`](commit.md) and [`pr-creation.md`](pr-creation.md) rows, and §
 
 The caller supplies the **trigger** (§0); this section owns the **safety predicate** and the mechanics. Under the close stage, the finalizer performs them against the paths its prompt carries. The rule is that commits are repository-level: once the work is committed on `<branch>`, the worktree holds nothing the repository does not, so it is disposable. Uncommitted work is never silently orphaned.
 
+**Config copy first.** A `<wt-path>/claudedocs/tickets/config.yaml` the worktree does not track is a copy §2 step 6 (or step 4) placed there from the main checkout, which still holds its source, so it is an accounted-for leftover. Test it in a `Bash` call of its own — `git -C "<wt-path>" ls-files --error-unmatch -- claudedocs/tickets/config.yaml` — and on a non-zero exit remove it before the predicate runs, with a standalone `rm -f <wt-path>/claudedocs/tickets/config.yaml` call. Where the base does not ignore `claudedocs/`, the copy is otherwise an untracked line that fails the predicate and leaves the worktree in place.
+
 **Predicate — remove only when both hold:**
 
 ```bash
