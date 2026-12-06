@@ -126,7 +126,8 @@ and stating that an interactive run picks one. An answer is never assumed.
 
 **The selected entry.**
 
-- It already holds `driver:` with a value other than `browser-cli` → stop, naming the value.
+- It already holds `driver:` with a value other than `browser-cli` → stop, naming the value
+  and `<config-path>`.
   It is never overwritten.
 - Bind `<entry-label>` and `<entry-root>` (entry-binding.md §1). The map's path, the
   repository interview (§4) and the `start` launch directory (§6) all resolve against
@@ -385,7 +386,7 @@ Every stop before §4 writes nothing to the project and ends with the report's `
 - **`<config-path>` unparseable** → stop; the file is never overwritten.
 - **Entry question cancelled, unanswered, or no user reachable** → stop before any write,
   listing the candidates.
-- **A `driver` value other than `browser-cli`** → stop, naming it.
+- **A `driver` value other than `browser-cli`** → stop, naming it and `<config-path>`.
 - **An existing `feature_map` value failing §2's rule** → stop, naming the key; pass a valid
   `--map` to replace it.
 - **A path containing `'`** → stop, naming it.

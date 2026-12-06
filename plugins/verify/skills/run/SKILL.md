@@ -236,24 +236,24 @@ only; a server-native ticket has none) and the `test:` block:
 
 1. `test.repos` declared and the ticket has `repos` → the `repos` values that equal a
    selectable `test.repos` key (identical strings, case included), in `repos` order. Zero →
-   `ERROR: no testable repo — the ticket's repos (<values>) have no test.repos entry; configured: <keys>`.
+   `ERROR: no testable repo — the ticket's repos (<values>) have no test.repos entry in <config-path>; configured: <keys>`.
 2. No `repos`, and the flat block present → the flat block.
 3. No `repos`, the flat block absent, and `test.repos` declared →
-   `ERROR: no testable repo — the ticket declares no repos: and the test: block has no flat entry; configured test.repos: <keys>`.
+   `ERROR: no testable repo — the ticket declares no repos: and the test: block in <config-path> has no flat entry; configured test.repos: <keys>`.
 4. No `test.repos` → the flat block when present, else
    `ERROR: no test entry in <config-path> — run /feature:setup, then /verify:setup`.
 
 **Criteria form** — exactly one entry:
 
 1. `--repo <dir>` given → the selectable `test.repos.<dir>` entry; none →
-   `ERROR: no test.repos.<dir> entry; configured: <keys>`.
+   `ERROR: no test.repos.<dir> entry in <config-path>; configured: <keys>`.
 2. Else the flat block, when it holds `url` and `driver: browser-cli`.
 3. Else the one selectable `test.repos` entry holding `driver: browser-cli`. Two or more →
-   `ERROR: several test.repos entries declare the browser driver (<keys>) — pass --repo <dir>`.
-   None → `ERROR: no test entry declares the browser driver — run /verify:setup`.
+   `ERROR: several test.repos entries in <config-path> declare the browser driver (<keys>) — pass --repo <dir>`.
+   None → `ERROR: no test entry in <config-path> declares the browser driver — run /verify:setup`.
 
 **Every selected entry** must hold `url` and `driver: browser-cli`; one that does not stops
-the run with `ERROR: <entry-label> has no browser driver — run /verify:setup`. For each, bind:
+the run with `ERROR: <entry-label> in <config-path> has no browser driver — run /verify:setup`. For each, bind:
 
 - `<entry-label>` and `<entry-root>` (entry-binding.md §1).
 - `<map-path>` — the entry's `feature_map` value, when it is valid (entry-binding.md §3).
@@ -642,7 +642,8 @@ Every stop in §1–§7 writes nothing and ends with `ERROR: <reason>`.
 - **Server tool missing or a call failing** → the server-native stop in §3; no local fallback.
 - **No acceptance criteria** → stop.
 - **No testable entry, several browser entries without `--repo`, or a selected entry without
-  `driver: browser-cli`** → stop, pointing at `/verify:setup` or `--repo`.
+  `driver: browser-cli`** → stop, naming `<config-path>` and pointing at `/verify:setup` or
+  `--repo`.
 - **`doctor` not ok** → one fix line per failing field, then stop.
 - **`auth` outside the entry root, `launch` or `doctor --session` failing** → that pass's
   undecided criteria `fail` with `not run: <verb> — <reason>`; its `report.json` is written,
