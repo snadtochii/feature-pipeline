@@ -1,0 +1,5 @@
+{
+  "git_init": ["."],
+  "gitignore": { ".": [".env", "claudedocs/"] },
+  "create": [".env", ".feature-pipeline.yaml", "claudedocs/tickets/config.yaml"]
+}
