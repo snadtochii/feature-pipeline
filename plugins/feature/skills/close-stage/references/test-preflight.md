@@ -4,7 +4,7 @@ The close stage uses this reference at its test checkpoint in two places. [Entry
 
 `--no-ui-testing` bypasses this reference entirely, Entry selection included. The no-UI-signal skip bypasses §1–§6 — neither resolves a URL, curls, nor boots a `start` command. Pre-flight only runs when a spawn was actually going to happen (this is what keeps the cheap gate ahead of the expensive spawn).
 
-The close stage reads the `test:` block by **model-reading** it from `claudedocs/tickets/config.yaml`, in either of its two forms below; it does **not** shell out to `yq`/`jq`.
+The close stage reads the `test:` block by **model-reading** it from the project config ([`project-config.md`](../../flow/references/project-config.md)), in either of its two forms below; it does **not** shell out to `yq`/`jq`.
 
 ## The `test:` block (all keys optional)
 
@@ -206,7 +206,7 @@ The ui-tester subagent was not spawned. Browser-level acceptance-criteria verifi
 
 ## Manual steps to verify
 1. Start the app (e.g. `<test.start, or the project's dev command>`).
-2. Re-run `/feature:close-stage <ticket-id>` once it is reachable, or declare <"`test.url` / `test.start`" — the flat block | "`url` / `start` on the `test.repos.<repo>` entry" — a test.repos pass> in claudedocs/tickets/config.yaml so the pre-flight can reach (or boot) it next time.
+2. Re-run `/feature:close-stage <ticket-id>` once it is reachable, or declare <"`test.url` / `test.start`" — the flat block | "`url` / `start` on the `test.repos.<repo>` entry" — a test.repos pass> in <"`<config-path>` (the project config)" — a project config was read | "a project config, which `/feature:setup` creates" — no project config> so the pre-flight can reach (or boot) it next time.
 
 ## Acceptance Criteria
 - [ ] AC 1 — not-tested (app unreachable)
@@ -221,6 +221,6 @@ A run of two or more passes writes this variant only when every pass ended unrea
 - **Cheap gate, always first** — a `curl` (and at most a `start` poll bounded by `test.start_timeout`) is always paid before the `ui-tester` spawn; the agent is never spawned against an unreachable, un-bootable app.
 - **Boots only what is declared** — the pre-flight starts the declared `test.start` and nothing else. It never builds images, starts compose projects, creates schemas, seeds data or picks a second port. A project that needs an isolated stack declares that stack as its `test.start`, and that `test.start` tears its own stack down when signalled (e.g. `trap 'docker compose -f <file> down' EXIT TERM` before a backgrounded `up` and `wait`) — §4 kills only the launcher PID, and a stack left running keeps answering `test.url`.
 - **No auth detection** — reachability only; the gate never interprets `401`/`403`/a `200` SPA shell as "auth-gated." Auth-gated-with-no-recipe still spawns the agent (it's reachable), which fails fast and is recorded as a non-blocking skip by the agent's own report.
-- **No literal secrets** — `config.yaml` is committed; in every entry, flat or `test.repos`, `auth.storage_state` is a path to a gitignored session file and `auth.attach_tab` is a bool. Credentials are never read from or written into `config.yaml`.
+- **No literal secrets** — the project config is committed; in every entry, flat or `test.repos`, `auth.storage_state` is a path to a gitignored session file and `auth.attach_tab` is a bool. Credentials are never read from or written into the project config.
 - **Model-read** — the `test:` block, in either form, is consumed by the close stage (this reference + the injected spawn prompt), never by a script.
 - **bash-3.2 / macOS-default portable** — `curl`, `nohup`, `$!` PID capture, `kill`, POSIX `while`/`case`; no associative arrays, no `mapfile`, no `setsid` (absent on macOS).

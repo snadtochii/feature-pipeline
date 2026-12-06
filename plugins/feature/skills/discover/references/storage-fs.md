@@ -6,7 +6,7 @@ Canonical logic for discover's ticket-store steps in fs-native storage mode. Rea
 
 - **The folder tree is the ticket store.** A ticket is a folder under `claudedocs/tickets/<state>/` (a child: `<state>/<EPIC>/tasks/<CHILD>/`); the folder name is the ID, no slug. `01-spec.md` IS the ticket — YAML frontmatter carries the metadata (`id`, `title`, `status`, `priority`, `complexity`, `tags`, `created`, `project`; for children also `parent`, `epic`, `siblings`, `blocked_by`), the body carries the content. Templates from `templates/` are filled frontmatter included.
 - **`status` is written as `backlog`** by the template fill; discover performs no transitions.
-- **Prefix** comes from `claudedocs/tickets/config.yaml` (§2); IDs are allocated locally by scanning the tree (§3).
+- **Prefix** comes from the project config ([`../../flow/references/project-config.md`](../../flow/references/project-config.md); §2); IDs are allocated locally by scanning the tree (§3).
 - **The exploration-mode gate is unchanged.** An exploration session that ends without a ticket leaves the project tree untouched — no folder is created before the developer commits.
 
 ## §2 Phase 0 infrastructure
@@ -27,7 +27,7 @@ Canonical logic for discover's ticket-store steps in fs-native storage mode. Rea
      ```
      This file is the source of truth for tickets-system configuration. Future fields go here too — do not introduce new dotfiles for additional config.
    - Print one line: `Run /feature:setup for validation commands, test and worktree config.`
-3. If `claudedocs/tickets/` already exists, read the prefix from `claudedocs/tickets/config.yaml` (parse the YAML and extract the `prefix` field)
+3. If `claudedocs/tickets/` already exists, read the prefix from the project config (parse the YAML and extract the `prefix` field)
    - If `config.yaml` is missing, scan existing ticket filenames to infer the prefix, or ask the user. Once known, write `config.yaml` so the next run doesn't repeat the inference, then print the same one line: `Run /feature:setup for validation commands, test and worktree config.`
 
 The template read (Phase 0's last step) follows in the skill body. Phase 1's workspace-shape detection runs in this mode as the skill body states — `repos` is a frontmatter field here.

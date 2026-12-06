@@ -19,7 +19,7 @@ Where the evidence home is, and whether a caller has a hosted-link fallback, sta
 
 Attaching is **off by default**. Two switches turn it on, and neither turns it off:
 
-- **Config** — `git.attach_screenshots: true|false` in `claudedocs/tickets/config.yaml`, default `false`, model-read from the caller's existing copy of the file like the other `git:` keys. Any other value prints `git.attach_screenshots: <value> is not true|false — treating as false.`
+- **Config** — `git.attach_screenshots: true|false` in the project config, default `false`, model-read from the caller's existing copy of the file like the other `git:` keys. Any other value prints `git.attach_screenshots: <value> is not true|false — treating as false.`
 - **Flag** — `--attach-screenshots` enables it for one run.
 
 `attach` is bound on when the config is `true` or the flag is passed. A flag passed to a run with nothing to post to — no `--pr` on a close, `--no-ui-testing` on ship — prints one line, `--attach-screenshots has no effect — <no PR in this run | --no-ui-testing skips the end-of-run pass>.`, and the run continues.
