@@ -105,12 +105,15 @@ The project is found from the `cwd`, first match:
    directory convention, `<repo-dirname>-worktrees/<x>`.
 4. Otherwise the walk starts at the `cwd`. `project_via: "cwd"`.
 
-The walk goes from its start up to `/`; the first directory holding `claudedocs/tickets/` is
-the project. None found → unmapped: `project` and `project_via` are both `null`, the
-session keeps its digest, and the summary counts it under `sessions.unmapped`.
+The walk goes from its start up to `/`; the first directory holding `claudedocs/tickets/` or
+a `.feature-pipeline.yaml` file is the project (a directory of that name is no marker). None
+found → unmapped: `project` and `project_via` are both `null`, the session keeps its digest,
+and the summary counts it under `sessions.unmapped`.
 
-`git` missing, failing or taking over 10 seconds degrades step 2 to step 4. The mapping is
-redone on every run, memoized per distinct `cwd` within the run.
+`git` missing, failing or taking over 10 seconds degrades step 2 to step 4. A live linked
+worktree whose checkout holds a committed `.feature-pipeline.yaml` then maps to the worktree
+itself, since the walk finds the file there first. The mapping is redone on every run,
+memoized per distinct `cwd` within the run.
 
 ## §4 The digest schema
 
@@ -350,14 +353,18 @@ after its close is read as it now stands. Ticket reading never fails a run.
 
 **Projects.** The projects joined are the distinct non-null `project` paths (§3) of every
 digest in the cache, a digest kept without its transcript included; no other directory is
-searched. Each gets a join state from `<project>/claudedocs/tickets/config.yaml`:
+searched. Each gets a join state from its project config — `<project>/.feature-pipeline.yaml`
+when it exists as a file (symbolic links followed in deciding that), else
+`<project>/claudedocs/tickets/config.yaml`; the two are never merged, and a directory at either
+path counts as absent. Both are current locations, ranked by the rule
+[project-config.md](../../skills/flow/references/project-config.md) states:
 
 | Join | When |
 |---|---|
-| `fs` | The file is absent, it has no top-level `mode` key, or its `mode` is `fs-native`. |
+| `fs` | No config at either location, no top-level `mode` key, or `mode: fs-native`. |
 | `server-native` | `mode: server-native`. The tree is never opened and nothing calls the server. |
 | `unknown-mode` | Any other `mode` value. No storage mode is guessed and the tree is never opened. |
-| `missing` | The project directory is gone, `config.yaml` is a symlink, is not a regular file of at most 1 MiB or cannot be read, or an `fs` project's `claudedocs/tickets/` is not a directory. |
+| `missing` | The project directory is gone, the active config file is a symlink, is larger than 1 MiB or cannot be read, or an `fs` project's `claudedocs/tickets/` is not a directory. |
 
 **The tree.** For an `fs` project: the folders `<state>/<ID>/` of the four state folders
 `backlog`, `in-progress`, `review` and `done`, and the children `<state>/<EPIC>/tasks/<ID>/`
@@ -640,7 +647,8 @@ projects' `claudedocs/tickets/` — one fs-native, one server-native. It covers:
 - malformed and truncated lines counted without stopping the run;
 - start and end as the minimum and maximum timestamps;
 - project mapping: a project root, a subdirectory, a live worktree, a deleted worktree and an
-  unmapped session;
+  unmapped session; a folder marked only by `.feature-pipeline.yaml`, its subdirectory and its
+  linked worktree, and a directory of that name that marks nothing;
 - an end-to-end first run, with subagents, an orphan transcript, an orphan meta file, a
   meta file that is not an object, ignored prefix files, and a symlinked transcript and a
   symlinked `subagents` directory skipped unfollowed;
@@ -655,8 +663,10 @@ projects' `claudedocs/tickets/` — one fs-native, one server-native. It covers:
   its decision line; the five skip causes, the ship and close browser
   passes, an absent `05-tests.md`, a label on line 3; the summary verdict, the last `pr:`
   line, `pr: none`, malformed PR URLs and `branch:` presence;
-- the storage mode from `config.yaml`, a symlinked `config.yaml` and an unknown `mode` value
-  read as no tree included, and a tree read
+- the storage mode from the project config at either location, the root file winning and
+  never merged, an empty root file still winning, a directory at either path or a dangling
+  symlink at the root path counted as absent, a symlinked or oversized config and an
+  unknown `mode` value read as no tree included, and a tree read
   with a symlinked state folder, a
   symlinked artifact, an artifact over the cap and a duplicate ID;
 - the join in memory: each `source`, a verdict mismatch, an unmapped run, a server-native,

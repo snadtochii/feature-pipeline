@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { UsageError } from '../../lib/output.mjs';
-import { assert, equal, throwsKind } from '../../lib/selftest-kit.mjs';
+import { ROOT_CONFIG, hasRootConfig } from '../../lib/project-config.mjs';
+import { assert, commitAll, equal, git, initRepo, throwsKind } from '../../lib/selftest-kit.mjs';
 import { parseArgv } from './args.mjs';
 import { SCHEMA_VERSION } from './cache.mjs';
 import { SENTINEL } from './fixtures.mjs';
@@ -220,17 +221,36 @@ export const EXTRACT_CASES = [
     for (const cwd of [path.join(world.ws, 'scratch'), 'relative/dir', '', null]) {
       equal(mapped(cwd), { project: null, project_via: null }, `unmapped ${JSON.stringify(cwd)}`);
     }
-    const noGit = { gitDirs: () => null, isDir: (dir) => fs.existsSync(dir) };
+    const noGit = { gitDirs: () => null, isDir: (dir) => fs.existsSync(dir), hasRootConfig };
     equal(mapProject(path.join(world.ws, 'repo-worktrees', 'wt'), noGit), { project: null, project_via: null }, 'git missing degrades to the cwd walk');
     let calls = 0;
     const countingIsDir = (dir) => {
       calls += 1;
       return fs.existsSync(dir);
     };
-    const counted = makeMapper({ gitDirs: () => null, isDir: countingIsDir });
+    const counted = makeMapper({ gitDirs: () => null, isDir: countingIsDir, hasRootConfig });
     counted(world.repo);
     const first = calls;
     counted(world.repo);
     equal(calls, first, 'memoized per cwd');
+  }],
+  ['project: a folder marked only by .feature-pipeline.yaml, and its linked worktree', (world) => {
+    const marked = path.join(world.dir, 'root-config');
+    fs.mkdirSync(path.join(marked, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(marked, ROOT_CONFIG), 'mode: server-native\n');
+    equal(mapProject(marked), { project: marked, project_via: 'cwd' }, 'the folder itself');
+    equal(mapProject(path.join(marked, 'src')), { project: marked, project_via: 'cwd' }, 'its subdirectory');
+
+    const repo = initRepo(path.join(world.dir, 'root-config-repo'));
+    fs.writeFileSync(path.join(repo, ROOT_CONFIG), 'mode: server-native\n');
+    commitAll(repo);
+    const worktree = path.join(world.dir, 'root-config-repo-worktrees', 'wt');
+    git(repo, 'worktree', 'add', '-q', worktree);
+    assert(fs.existsSync(path.join(worktree, ROOT_CONFIG)) && !fs.existsSync(path.join(repo, 'claudedocs')), 'the worktree carries the committed root file, and nothing else marks the project');
+    equal(mapProject(worktree), { project: repo, project_via: 'worktree' }, 'a linked worktree maps to its main checkout');
+
+    const dirMarker = path.join(world.dir, 'dir-marker');
+    fs.mkdirSync(path.join(dirMarker, ROOT_CONFIG), { recursive: true });
+    equal(mapProject(dirMarker), { project: null, project_via: null }, 'a directory named .feature-pipeline.yaml is no marker');
   }],
 ];

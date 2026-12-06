@@ -3,7 +3,7 @@
 // block's rules, credential resolution, the report gate, the query file, the
 // request filter, the request and the output documents. The `search` verb
 // and its argument rules are search.mjs; the layout and rules both share are
-// project.mjs. The output contract, the `config.yaml` reader and the
+// project.mjs. The output contract, the project-config reader and the
 // credential-file rules are the plugin's shared script modules.
 //
 // Private to the implementation: only incident.mjs is a command.
@@ -14,16 +14,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { UNSAFE_VALUE, cleanHttpUrl, readCredentialFile } from '../../../scripts/lib/credential-file.mjs';
-import { parseMiniYaml } from '../../../scripts/lib/mini-yaml.mjs';
 import { ComputeError, UsageError, errorDoc as errorLine, largestFit, oneLine, render } from '../../../scripts/lib/output.mjs';
+import { NO_PROJECT_CONFIG } from '../../../scripts/lib/project-config.mjs';
 import {
   MAX_DOCUMENT_BYTES,
   REPO_RULE,
   RUN_ID,
-  configFile,
   inputFile,
   isRepoName,
   isSet,
+  readProjectConfig,
   sweepInputFiles,
   takeInputFile,
   tokenFilePath,
@@ -189,60 +189,56 @@ function isLoopback(hostname) {
   return hostname === 'localhost' || hostname === '[::1]' || LOOPBACK_IPV4.test(hostname);
 }
 
-function grafanaUrl(value) {
+function grafanaUrl(value, configName) {
   if (!isSet(value)) {
-    throw new ComputeError('config.yaml: incident.grafana_url is not set');
+    throw new ComputeError(`${configName}: incident.grafana_url is not set`);
   }
   const url = cleanHttpUrl(value);
   if (url === undefined) {
-    throw new ComputeError('config.yaml: incident.grafana_url must be an absolute http(s) URL without credentials, query or fragment');
+    throw new ComputeError(`${configName}: incident.grafana_url must be an absolute http(s) URL without credentials, query or fragment`);
   }
   if (url.protocol !== 'https:' && !isLoopback(url.hostname)) {
-    throw new ComputeError('config.yaml: incident.grafana_url must use https unless the host is loopback');
+    throw new ComputeError(`${configName}: incident.grafana_url must use https unless the host is loopback`);
   }
   return url;
 }
 
 /**
- * The settings this script consumes from a parsed `config.yaml`:
- * `{ base, origin, datasource, tokenFile }`. `home` is `$HOME` or undefined.
- * Throws a ComputeError naming the key at fault. Pure.
+ * The settings this script consumes from a project config parsed from
+ * `configName`: `{ base, origin, datasource, tokenFile, configPath }`. `home`
+ * is `$HOME` or undefined. Throws a ComputeError naming the file and the key
+ * at fault. Pure.
  */
-export function validateConfig(doc, home) {
+export function validateConfig(doc, home, configName) {
   if (!Object.hasOwn(doc, 'incident')) {
-    throw new ComputeError('config.yaml has no incident: block');
+    throw new ComputeError(`${configName} has no incident: block`);
   }
   const block = doc.incident;
   if (block === null || typeof block !== 'object') {
-    throw new ComputeError('config.yaml: incident must be a mapping');
+    throw new ComputeError(`${configName}: incident must be a mapping`);
   }
-  const url = grafanaUrl(block.grafana_url);
+  const url = grafanaUrl(block.grafana_url, configName);
   if (!isSet(block.datasource)) {
-    throw new ComputeError('config.yaml: incident.datasource is not set');
+    throw new ComputeError(`${configName}: incident.datasource is not set`);
   }
   if (!DATASOURCE.test(block.datasource)) {
-    throw new ComputeError('config.yaml: incident.datasource must be a datasource UID ([A-Za-z0-9_-])');
+    throw new ComputeError(`${configName}: incident.datasource must be a datasource UID ([A-Za-z0-9_-])`);
   }
   return {
     base: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
     origin: url.origin,
     datasource: block.datasource,
-    tokenFile: tokenFilePath(block.token_file, home),
+    tokenFile: tokenFilePath(block.token_file, home, configName),
+    configPath: configName,
   };
 }
 
 function loadConfig(projectRoot, home) {
-  const file = configFile(projectRoot);
-  let text;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
-      throw new ComputeError(`${file} does not exist — the incident: block is read from it`);
-    }
-    throw new ComputeError(`cannot read ${file} (${err.code ?? 'error'})`);
+  const config = readProjectConfig(projectRoot);
+  if (config === null) {
+    throw new ComputeError(`${NO_PROJECT_CONFIG} under ${projectRoot} — the incident: block is read from it`);
   }
-  return validateConfig(parseMiniYaml(text), home);
+  return validateConfig(config.doc, home, config.name);
 }
 
 function credentialPair(env, config) {
@@ -256,7 +252,7 @@ function credentialPair(env, config) {
     throw new ComputeError(`${present} is exported but ${missing} is not — export both, or neither to use incident.token_file`);
   }
   if (config.tokenFile === undefined) {
-    throw new ComputeError(`no Grafana token source: set incident.token_file in config.yaml, or export ${URL_NAME} and ${TOKEN_NAME}`);
+    throw new ComputeError(`no Grafana token source: set incident.token_file in ${config.configPath}, or export ${URL_NAME} and ${TOKEN_NAME}`);
   }
   const values = readCredentialFile(config.tokenFile, READ_NAMES);
   if (values === null) {

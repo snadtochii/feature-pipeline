@@ -140,6 +140,19 @@ export const SEARCH_CASES = [
       const config = await searchIn(root, env, ['INCIDENT_GRAFANA'], '--scope', 'repo', '--repo', '.config');
       equal([config.status, config.doc.matches.map((match) => match.path)], [0, ['tool.txt']], 'a .config root still leaves gh/ out');
     })],
+  ['search: the credential file a root .feature-pipeline.yaml names is never read', () =>
+    withTemp('search-root-config', async (dir) => {
+      const { root, env } = world(dir, { configAt: 'root' });
+      assert(!fs.existsSync(path.join(root, 'claudedocs', 'tickets')), 'the fixture holds a claudedocs/tickets/ directory');
+      const api = path.join(root, 'api');
+      put(api, 'kept.txt', 'INCIDENT_GRAFANA marker');
+      const credential = writeCredentials(path.join(api, 'ops', 'grafana.cred'));
+      fs.linkSync(credential, path.join(api, 'ops', 'grafana-copy.txt'));
+      writeConfig(root, configText({ tokenFile: credential }), 'root');
+      const res = await searchIn(root, env, ['INCIDENT_GRAFANA'], '--scope', 'repo', '--repo', 'api');
+      equal([res.status, pathsOf(res.doc)], [0, ['kept.txt']], 'only the plain file');
+      assert(!/grafana\.cred|grafana-copy/.test(res.stdout), `the credential file was named: ${res.stdout}`);
+    })],
   ['search: the repo scope never reaches into claudedocs/', () =>
     withTemp('search-root', async (dir) => {
       const { root, env } = world(dir);

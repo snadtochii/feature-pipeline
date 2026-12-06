@@ -1,4 +1,4 @@
-// The reader the plugin's scripts share for `claudedocs/tickets/config.yaml`.
+// The reader the plugin's scripts share for the project config (project-config.mjs finds it).
 //
 // Deliberately small: top-level scalars and one level of nested mapping,
 // nothing else. Deeper nesting, sequences and flow collections are skipped

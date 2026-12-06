@@ -5,7 +5,8 @@
 // PR's owner/name and number, plus an `unrecognized` flag for a form that
 // matches no producer's. No artifact text leaves a classifier.
 //
-// The reader decides a project's storage mode from its `config.yaml` and
+// The reader decides a project's storage mode from its project config
+// (`.feature-pipeline.yaml`, else `claudedocs/tickets/config.yaml`) and
 // walks an fs-native ticket tree read-only: inside the tree no symlink is
 // followed and only regular files under the size cap are read.
 //
@@ -15,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { parseMiniYaml } from '../../lib/mini-yaml.mjs';
+import { activeConfig } from '../../lib/project-config.mjs';
 import { validTicket } from './recognize.mjs';
 
 const STATES = ['backlog', 'in-progress', 'review', 'done'];
@@ -275,17 +277,22 @@ function entryKind(entry) {
 const isRealDirectory = (dir) => entryKind(dir) === 'dir';
 
 /**
- * A project's join state from `<root>/claudedocs/tickets/config.yaml`: `fs`
- * for a missing file, a missing `mode` key or `mode: fs-native`;
- * `server-native`; `unknown-mode` for any other `mode` value, never guessed
- * as either; or `missing` when the root is gone or the file is not a readable
- * regular file under the artifact cap — the same read rule as every artifact.
+ * A project's join state from its project config (`.feature-pipeline.yaml`,
+ * else `claudedocs/tickets/config.yaml`): `fs` for no config at either
+ * location, a missing `mode` key or `mode: fs-native`; `server-native`;
+ * `unknown-mode` for any other `mode` value, never guessed as either; or
+ * `missing` when the root is gone or the active file is not a readable regular
+ * file under the artifact cap — the same read rule as every artifact.
  */
 export function storageModeOf(root) {
   if (typeof root !== 'string' || !path.isAbsolute(root) || !isDirectory(root)) {
     return 'missing';
   }
-  const config = readArtifact(ticketsDirOf(root), 'config.yaml');
+  const active = activeConfig(root);
+  if (active === null) {
+    return 'fs';
+  }
+  const config = readArtifact(path.dirname(active.path), path.basename(active.path));
   if (config.state === 'absent') {
     return 'fs';
   }

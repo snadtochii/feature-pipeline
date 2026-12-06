@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { parseCredentialFile } from '../../lib/credential-file.mjs';
 import { parseMiniYaml } from '../../lib/mini-yaml.mjs';
 import { ComputeError, UsageError, exitCodeFor, render } from '../../lib/output.mjs';
+import { ROOT_CONFIG, TICKETS_CONFIG, activeConfig } from '../../lib/project-config.mjs';
 import { assert, commitAll as commitFixture, equal, git, initRepo as initRepoAt, rejectsKind, throwsKind, withStub } from '../../lib/selftest-kit.mjs';
 import { parseArgv } from './args.mjs';
 import { DISPATCH_DEFAULTS, FS_NATIVE_REFUSAL, loadDispatchConfig, validateConfig } from './config.mjs';
@@ -47,10 +48,11 @@ function initRepo(parent, name = 'my-app', branch = 'main') {
   return initRepoAt(path.join(parent, name), branch);
 }
 
-function writeConfig(repo, text) {
-  const dir = path.join(repo, 'claudedocs', 'tickets');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'config.yaml'), text);
+/** Write the project config at `at`: `'tickets'` for TICKETS_CONFIG, `'root'` for ROOT_CONFIG. */
+function writeConfig(repo, text, at = 'tickets') {
+  const file = path.join(repo, ...(at === 'root' ? ROOT_CONFIG : TICKETS_CONFIG).split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
 }
 
 /**
@@ -265,10 +267,10 @@ function ticketHandler(rows, seen = []) {
 }
 
 /** A temp world for an end-to-end run: repo, bin, home, and the stand-ins' scripted output. */
-function world(label, { config, ghOut = '[]', branch = 'main' } = {}) {
+function world(label, { config, configAt = 'tickets', ghOut = '[]', branch = 'main' } = {}) {
   const dir = tempDir(label);
   const repo = initRepo(dir, 'my-app', branch);
-  writeConfig(repo, config ?? `mode: server-native\nproject: ${PROJECT_ID}\ndispatch:\n  max_tickets_per_run: 1\n`);
+  writeConfig(repo, config ?? `mode: server-native\nproject: ${PROJECT_ID}\ndispatch:\n  max_tickets_per_run: 1\n`, configAt);
   commitAll(repo, branch);
   const bin = fakeBin(dir);
   const home = path.join(dir, 'home');
@@ -380,30 +382,98 @@ const CASES = [
 
   ['config: validation, defaults and refusals', () => {
     const base = { mode: 'server-native', project: PROJECT_ID };
-    const all = validateConfig(base);
+    const all = validateConfig(base, TICKETS_CONFIG);
     equal(all.dispatch, { ...DISPATCH_DEFAULTS }, 'missing block → defaults');
-    equal(all.notes.length, 1, 'missing block → one note');
-    const partial = validateConfig({ ...base, dispatch: { tag: 'night', max_open_prs: '5', colour: 'red' } });
+    equal(all.notes, [`${TICKETS_CONFIG} has no dispatch: block — using every default`], 'missing block → one note');
+    const partial = validateConfig({ ...base, dispatch: { tag: 'night', max_open_prs: '5', colour: 'red' } }, TICKETS_CONFIG);
     equal(partial.dispatch, { tag: 'night', max_age_days: 14, max_tickets_per_run: 2, max_open_prs: 5, max_session_minutes: 180, max_rate_limit_retries: 10 }, 'partial block');
     equal(partial.notes, [
-      'config.yaml: unknown key dispatch.colour ignored',
-      'config.yaml: dispatch.max_age_days not set — using 14',
-      'config.yaml: dispatch.max_tickets_per_run not set — using 2',
-      'config.yaml: dispatch.max_session_minutes not set — using 180',
-      'config.yaml: dispatch.max_rate_limit_retries not set — using 10',
+      'claudedocs/tickets/config.yaml: unknown key dispatch.colour ignored',
+      'claudedocs/tickets/config.yaml: dispatch.max_age_days not set — using 14',
+      'claudedocs/tickets/config.yaml: dispatch.max_tickets_per_run not set — using 2',
+      'claudedocs/tickets/config.yaml: dispatch.max_session_minutes not set — using 180',
+      'claudedocs/tickets/config.yaml: dispatch.max_rate_limit_retries not set — using 10',
     ], 'partial block notes');
-    equal(validateConfig({ ...base, dispatch: { max_session_minutes: '30', max_rate_limit_retries: '4' } }).dispatch.max_session_minutes, 30, 'session cap read');
-    throwsKind(() => validateConfig({ ...base, dispatch: { max_rate_limit_retries: '0' } }), ComputeError, 'dispatch.max_rate_limit_retries must be a positive integer');
-    throwsKind(() => validateConfig({ mode: 'fs-native', project: PROJECT_ID }), ComputeError, FS_NATIVE_REFUSAL);
-    throwsKind(() => validateConfig({ project: PROJECT_ID }), ComputeError, FS_NATIVE_REFUSAL);
-    throwsKind(() => validateConfig({ ...base, project: 'my-project' }), ComputeError, 'project must be the server project UUID');
+    equal(validateConfig({ ...base, dispatch: { max_session_minutes: '30', max_rate_limit_retries: '4' } }, TICKETS_CONFIG).dispatch.max_session_minutes, 30, 'session cap read');
+    throwsKind(() => validateConfig({ ...base, dispatch: { max_rate_limit_retries: '0' } }, TICKETS_CONFIG), ComputeError, 'dispatch.max_rate_limit_retries must be a positive integer');
+    throwsKind(() => validateConfig({ mode: 'fs-native', project: PROJECT_ID }, TICKETS_CONFIG), ComputeError, FS_NATIVE_REFUSAL);
+    throwsKind(() => validateConfig({ project: PROJECT_ID }, TICKETS_CONFIG), ComputeError, FS_NATIVE_REFUSAL);
+    throwsKind(() => validateConfig({ ...base, project: 'my-project' }, ROOT_CONFIG), ComputeError, '.feature-pipeline.yaml: project must be the server project UUID');
     for (const bad of ['0', '-1', '1.5', 'two', '']) {
-      throwsKind(() => validateConfig({ ...base, dispatch: { max_age_days: bad } }), ComputeError, 'dispatch.max_age_days must be a positive integer');
+      throwsKind(() => validateConfig({ ...base, dispatch: { max_age_days: bad } }, TICKETS_CONFIG), ComputeError, 'dispatch.max_age_days must be a positive integer');
     }
-    throwsKind(() => validateConfig({ ...base, dispatch: { tag: '' } }), ComputeError, 'dispatch.tag must not be empty');
+    throwsKind(() => validateConfig({ ...base, dispatch: { tag: '' } }, TICKETS_CONFIG), ComputeError, 'dispatch.tag must not be empty');
+  }],
+
+  ['config: the active file of the project-config rule', () => {
+    const complete = (extra = '') => `mode: server-native\nproject: ${PROJECT_ID}\n${extra}`;
+    const fresh = (label) => fs.mkdirSync(path.join(dir, label));
     const dir = tempDir('config');
     try {
-      throwsKind(() => loadDispatchConfig(dir), ComputeError, FS_NATIVE_REFUSAL);
+      fresh('root-only');
+      const rootOnly = path.join(dir, 'root-only');
+      writeConfig(rootOnly, complete('dispatch:\n  tag: night\n  max_open_prs: 4\n'), 'root');
+      const loaded = loadDispatchConfig(rootOnly);
+      assert(!fs.existsSync(path.join(rootOnly, 'claudedocs')), 'root-only fixture grew a claudedocs/ directory');
+      equal([loaded.project, loaded.dispatch.tag, loaded.dispatch.max_open_prs], [PROJECT_ID, 'night', 4], 'root file only: mode, project and dispatch: loaded');
+      assert(loaded.notes.length > 0 && loaded.notes.every((n) => n.startsWith(`${ROOT_CONFIG}: `)), `root file only: notes name the root file: ${JSON.stringify(loaded.notes)}`);
+
+      fresh('tickets-only');
+      const ticketsOnly = path.join(dir, 'tickets-only');
+      writeConfig(ticketsOnly, complete());
+      equal(loadDispatchConfig(ticketsOnly).notes, [`${TICKETS_CONFIG} has no dispatch: block — using every default`], 'tickets file only: loaded, notes name it');
+
+      fresh('both');
+      const both = path.join(dir, 'both');
+      writeConfig(both, complete('dispatch:\n  max_open_prs: 5\n'), 'root');
+      writeConfig(both, 'mode: fs-native\n');
+      equal(loadDispatchConfig(both).dispatch.max_open_prs, 5, 'both: the root file is read');
+      writeConfig(both, 'mode: fs-native\n', 'root');
+      writeConfig(both, complete());
+      throwsKind(() => loadDispatchConfig(both), ComputeError, FS_NATIVE_REFUSAL);
+
+      fresh('neither');
+      throwsKind(() => loadDispatchConfig(path.join(dir, 'neither')), ComputeError, FS_NATIVE_REFUSAL);
+      equal(activeConfig(path.join(dir, 'neither')), null, 'neither: no active file');
+
+      fresh('empty-root');
+      const emptyRoot = path.join(dir, 'empty-root');
+      writeConfig(emptyRoot, '', 'root');
+      writeConfig(emptyRoot, complete());
+      throwsKind(() => loadDispatchConfig(emptyRoot), ComputeError, FS_NATIVE_REFUSAL);
+
+      fresh('dir-root');
+      const dirRoot = path.join(dir, 'dir-root');
+      fs.mkdirSync(path.join(dirRoot, ROOT_CONFIG));
+      writeConfig(dirRoot, complete());
+      equal(activeConfig(dirRoot)?.name, TICKETS_CONFIG, 'a directory at the root path is absent');
+      assert(loadDispatchConfig(dirRoot).notes[0].startsWith(TICKETS_CONFIG), 'a directory at the root path: the tickets file is read');
+
+      fresh('dir-both');
+      const dirBoth = path.join(dir, 'dir-both');
+      fs.mkdirSync(path.join(dirBoth, ROOT_CONFIG));
+      fs.mkdirSync(path.join(dirBoth, ...TICKETS_CONFIG.split('/')), { recursive: true });
+      equal(activeConfig(dirBoth), null, 'a directory at both paths: no active file');
+      throwsKind(() => loadDispatchConfig(dirBoth), ComputeError, FS_NATIVE_REFUSAL);
+
+      fresh('link-root');
+      const linkRoot = path.join(dir, 'link-root');
+      const target = path.join(dir, 'shared.yaml');
+      fs.writeFileSync(target, complete('dispatch:\n  max_open_prs: 6\n'));
+      fs.symlinkSync(target, path.join(linkRoot, ROOT_CONFIG));
+      equal(loadDispatchConfig(linkRoot).dispatch.max_open_prs, 6, 'a root symlink to a file is followed');
+
+      fresh('dangling-root');
+      const danglingRoot = path.join(dir, 'dangling-root');
+      fs.symlinkSync(path.join(dir, 'missing.yaml'), path.join(danglingRoot, ROOT_CONFIG));
+      writeConfig(danglingRoot, complete());
+      equal(activeConfig(danglingRoot)?.name, TICKETS_CONFIG, 'a dangling root symlink is absent');
+
+      fresh('bad-root');
+      const badRoot = path.join(dir, 'bad-root');
+      writeConfig(badRoot, 'mode: server-native\nproject: x\n', 'root');
+      writeConfig(badRoot, complete());
+      throwsKind(() => loadDispatchConfig(badRoot), ComputeError, '.feature-pipeline.yaml: project must be the server project UUID');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -922,6 +992,22 @@ const CASES = [
         writeConfig(w.repo, 'mode: fs-native\n');
         const fsNative = await runEntry(['plan', '--project-root', w.repo], { env });
         assert(fsNative.status === 1 && fsNative.doc?.error === FS_NATIVE_REFUSAL, `fs-native: exit ${fsNative.status} ${fsNative.stdout}`);
+      });
+    } finally {
+      fs.rmSync(w.dir, { recursive: true, force: true });
+    }
+  }],
+
+  ['end to end: plan on a project whose only config is .feature-pipeline.yaml', async () => {
+    const w = world('e2e-root-config', { configAt: 'root' });
+    try {
+      assert(!fs.existsSync(path.join(w.repo, 'claudedocs')), 'the fixture holds a claudedocs/ directory');
+      await withStub(ticketHandler(e2eRows()), async (url) => {
+        const planned = await runEntry(['plan', '--project-root', w.repo], { env: worldEnv(w, url) });
+        assert(planned.status === 0, `plan exit ${planned.status}: ${planned.stdout}`);
+        const p = planned.doc;
+        equal([p.project.id, p.admitted.map((i) => i.id)], [PROJECT_ID, ['ABC-1']], 'project and dispatch.max_tickets_per_run read from the root file');
+        assert(p.notes.length > 0 && p.notes.every((n) => n.startsWith(`${ROOT_CONFIG}: `)), `notes name the root file: ${JSON.stringify(p.notes)}`);
       });
     } finally {
       fs.rmSync(w.dir, { recursive: true, force: true });

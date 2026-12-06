@@ -88,9 +88,9 @@ flag the verb does not take, or a positional argument exits 2.
 **Every path flag is absolute.** `--project-root` must be an absolute path to an existing
 directory; anything else exits 2. There is no working-directory resolution to reason about.
 
-**What the dispatcher reads.** `claudedocs/tickets/config.yaml` under the project root
-(§5); the environment and the credential file (§6); the state directory (§12); the output
-of the processes it starts.
+**What the dispatcher reads.** The project config under the project root —
+`.feature-pipeline.yaml`, else `claudedocs/tickets/config.yaml` (§5); the environment and
+the credential file (§6); the state directory (§12); the output of the processes it starts.
 
 **What it requests.** The ticket list, one ticket and the inbox capture from the personal
 server (§6, §10). `plan` requests the ticket list only; `start` requests nothing.
@@ -123,11 +123,16 @@ Nothing else.
 
 ## §5 Configuration
 
-Read from `<project-root>/claudedocs/tickets/config.yaml`.
+Read from the project config under `<project-root>`: `.feature-pipeline.yaml` when it exists,
+else `claudedocs/tickets/config.yaml` — the rule
+[project-config.md](../../skills/flow/references/project-config.md) states. The first that
+exists as a regular file (symbolic links followed; a directory counts as absent) is the whole
+configuration; the two are never merged, and an empty root file still wins. Every note and
+error about the configuration names that file by its path under the project root.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `mode` | yes | Must be `server-native`. A missing file, a missing key, or any other value exits 1 with `fs-native projects are not dispatched`. |
+| `mode` | yes | Must be `server-native`. No config at either location, a missing key, or any other value exits 1 with `fs-native projects are not dispatched`. |
 | `project` | yes | The server project's UUID — the `project_id` the pipeline routes take. A missing or non-UUID value exits 1 naming the key. |
 | `dispatch.tag` | no | The tag that marks a ticket for dispatch. Default `agent-ready`. Compared case-sensitively. An empty value exits 1. |
 | `dispatch.max_age_days` | no | A ticket whose `updated_at` is older than this many days is skipped as `stale`. Default `14`. |
@@ -340,7 +345,7 @@ preconditions → print.
     { "created_at": "2026-10-05T09:00:00.000Z", "id": "ABC-31", "kind": "solo", "others": [], "stale": null, "tickets": ["ABC-31"] }
   ],
   "not_admitted": [{ "id": "ABC-20", "reason": "ticket cap" }],
-  "notes": ["config.yaml has no dispatch: block — using every default"],
+  "notes": ["claudedocs/tickets/config.yaml has no dispatch: block — using every default"],
   "ok": true,
   "preconditions": [
     { "detail": "/usr/local/bin/claude", "name": "claude", "ok": true },
@@ -914,8 +919,12 @@ node dispatch.mjs --self-test
 ```
 
 Exercises the whole deterministic surface without a model, a real server, a real `gh` or a
-real `claude`: argument rejection, the configuration reader and its validation, credential
-resolution and token binding, the one-ticket read (its `blocked_by`) and the questions
+real `claude`: argument rejection, the configuration reader and its validation, the active
+file at each location (the root file only, `claudedocs/tickets/config.yaml` only, both with
+the root file read and never merged, neither; an empty root file still read, a directory at
+the root path or at both paths counted as absent, a symbolic link at the root path followed
+and a dangling one counted as absent) and a `plan` run whose project holds only the root
+file, credential resolution and token binding, the one-ticket read (its `blocked_by`) and the questions
 artifact read and its route, the questions parser (open questions, CRLF, fenced headings, an
 unclosed fence, the deferral section, duplicate ids, every unreadable form) and the summary
 cell (one line, delimiter escape, the 200-character cap), selection over a fixture ticket list (blocked, stale, not
