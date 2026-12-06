@@ -1,6 +1,6 @@
 # Repository Detection
 
-Contract for `scripts/detect.sh`, the setup skill's detection script. The script inspects one repository, never writes to it, and prints one JSON document: the evidence a setup dialogue proposes `claudedocs/tickets/config.yaml` defaults from, plus the facts the dialogue asks about. The script implements every rule below; the fixtures under `fixtures/`, run by `scripts/check-setup-detect.sh` at the plugin repository's root, exercise them.
+Contract for `scripts/detect.sh`, the setup skill's detection script. The script inspects one repository, never writes to it, and prints one JSON document: the evidence a setup dialogue proposes project-config defaults ([project-config.md](../../flow/references/project-config.md)) from, plus the facts the dialogue asks about. The script implements every rule below; the fixtures under `fixtures/`, run by `scripts/check-setup-detect.sh` at the plugin repository's root, exercise them.
 
 **Null, never a guess.** Every fact starts as `null` and is set only by positive evidence the repository declares — a manifest script, a tool section, a make target, a lockfile, a published port, an ignore rule. A missing script, target or section maps to `null`; the script never fills a gap with a conventional default. A consumer treats `null` as "ask or leave unset", never as "use the usual value".
 
@@ -13,7 +13,7 @@ bash "<plugin-root>/skills/setup/scripts/detect.sh" [<root>]
 - `<root>` defaults to the current directory. It is canonicalized (`pwd -P`) before any rule runs, so symlinked temp paths resolve.
 - Requirements: `bash` 3.2 or newer and `jq`. `git` is optional — without it, the repository counts as not a git repository (§4).
 - Invoke it through `bash` by path, as above: the call works identically on every runtime whatever file mode the plugin cache preserved.
-- The script has no knowledge of ticket storage modes and reads no `config.yaml` contents.
+- The script has no knowledge of ticket storage modes and reads no project-config contents.
 
 ## §2 Exit codes
 
@@ -86,7 +86,7 @@ Each of `lint`, `typecheck` and `test` is resolved on its own, from the first so
 
 No source declares it → `null`.
 
-These are the same commands a `## Commands` snippet in `CLAUDE.md` / `AGENTS.md` carries — setup composes that snippet from them — so the per-step validation build collects from those files ([validation-chain.md](../../build/references/validation-chain.md)) and this document agree. None of the three has a `config.yaml` key.
+These are the same commands a `## Commands` snippet in `CLAUDE.md` / `AGENTS.md` carries — setup composes that snippet from them — so the per-step validation build collects from those files ([validation-chain.md](../../build/references/validation-chain.md)) and this document agree. None of the three has a project-config key.
 
 ## §8 `test` and `compose_file`
 
@@ -101,7 +101,7 @@ The detected Node manager's frozen-lockfile install: `pnpm install --frozen-lock
 ## §10 Ignore facts
 
 - **`claudedocs_ignored`** — `git -C <root> check-ignore -q claudedocs/` (the trailing slash lets a directory-only pattern match a directory that does not exist yet): exit `0` → `true`, `1` → `false`, anything else → `null`.
-- **`worktreeinclude_candidates`** — a fixed allowlist is the only thing scanned: `.env`, `.env.*`, `.envrc` at the root, and `claudedocs/tickets/config.yaml`. A name is listed when it is a regular file and `git -C <root> check-ignore -q -- <name>` succeeds. Tracked files are never reported ignored by `git check-ignore`, so they are never candidates. Names are sorted in byte order (`LC_ALL=C`). The script tests existence and asks git; it never opens, reads or prints the content of any allowlisted file.
+- **`worktreeinclude_candidates`** — a fixed allowlist is the only thing scanned: `.env`, `.env.*`, `.envrc` at the root, and `claudedocs/tickets/config.yaml` when no `.feature-pipeline.yaml` exists at the root (a directory there counts as absent) — with a root file, that file is the active config ([project-config.md](../../flow/references/project-config.md)) and arrives with a worktree's checkout. A name is listed when it is a regular file and `git -C <root> check-ignore -q -- <name>` succeeds. Tracked files are never reported ignored by `git check-ignore`, so they are never candidates. Names are sorted in byte order (`LC_ALL=C`). The script tests existence and asks git; it never opens, reads or prints the content of any allowlisted file.
 
 ## §11 `instruction_files`
 
@@ -112,6 +112,6 @@ For each of `CLAUDE.md` and `AGENTS.md` at the root: `exists` is whether the fil
 ## Boundaries
 
 - **Read-only** — no file is written, created or modified; no command from the repository is executed.
-- **No secret reads** — dotenv-family and `config.yaml` contents are never read. The files whose contents are read are `package.json`, `pyproject.toml`, `Makefile`, the compose file, the first lines of `yarn.lock`, and the two instruction files.
+- **No secret reads** — dotenv-family and project-config contents are never read. The files whose contents are read are `package.json`, `pyproject.toml`, `Makefile`, the compose file, the first lines of `yarn.lock`, and the two instruction files.
 - **No network, no `yq`** — manifests are parsed with `jq` and line-oriented `grep` / `awk`; forms outside the ones named here map to `null`.
 - **Deterministic** — the same tree yields the same document, keys in §3's order and candidates sorted.

@@ -53,6 +53,7 @@ The procedure itself lives in [`../../build/references/worktree.md`](../../build
 | `<BASE_BRANCH>` | the ticket's `<BASE_BRANCH>` — SETUP step 3's binding, which is the integration branch for an integration ticket |
 | `<branch>` | `skills/build/references/pr-creation.md` §2's convention |
 | `<ticket-folder>` | the absolute main-checkout ticket folder the worker's brief carries (§4) |
+| `<config-path>` | the active file of the project config read at SETUP's **Storage mode.** step ([`SKILL.md`](../SKILL.md)), unbound when there is none |
 | setup-failure policy | **§1 degradation** — clean up the residue, drain in-flight workers, walk the rest of the lane serially |
 | removal trigger | after the ticket's PR is merged and revalidated (§5), or — for a failed ticket — after its branch is confirmed **pushed** (§6) |
 
@@ -60,7 +61,7 @@ The procedure itself lives in [`../../build/references/worktree.md`](../../build
 
 **Removal discipline** is worktree.md §4: its safety predicate (work committed on `<branch>`, or the branch pushed) gates `git worktree remove` + `git worktree prune`, and `--force` covers setup-generated leftovers like dependency directories, never unpushed commits. This walk supplies only the trigger, above.
 
-**Config marker**: worktree.md §2 step 6 handles the walk-up check, the conditional copy, and the storage-mode requirements on the resolved file. A worktree whose copy fails those requirements aborts that ticket's dispatch with the `.worktreeinclude` remedy; a merely-absent `config.yaml` is copied rather than treated as the failure.
+**Config marker**: worktree.md §2 step 6 handles the walk-up check, the conditional copy, and the storage-mode requirements on the resolved file. A worktree whose resolved config fails those requirements aborts that ticket's dispatch with the remedy those requirements name for the active location; a project config the worktree does not reach is copied into it rather than treated as the failure.
 
 ## §4 Worker briefs — worktree + explicit base-branch injection
 
@@ -78,7 +79,7 @@ The Step 2 reviewer hop is read-only (`gh` + file reads) and spawns exactly as i
 
 In a multi-lane run the workdir and base-branch injections above are **per-lane**: `<wt-path>`, `<branch>`, and `<BASE_BRANCH>` all belong to the lane's repo. The ticket argument stays **workspace-level** (ship's storage file §3) — it belongs to no lane.
 
-Consumer note: listing `claudedocs/tickets/config.yaml` in `.worktreeinclude` is the cheapest way to carry the project's storage-mode marker — and its `test:`, `git:` and `worktree:` config — into each worktree of a single-repo workspace, where `<wt-path>` sits outside the repo that holds the file. Without the entry, §3's provisioning copies it anyway (worktree.md §2 step 6), and the storage-mode requirements on the resolved file still gate dispatch. In a multi-repo workspace neither is needed: `config.yaml` sits above the repo root, out of reach of a repo-relative `.worktreeinclude` pattern, but the worktrees sit **under the workspace root** (`<wt-path>` is a sibling of the lane's repo), so worktree.md §2 step 6's ancestor walk-up finds the workspace `config.yaml` on its own in every lane's worktrees.
+Consumer note: a `.feature-pipeline.yaml` committed on `<BASE_BRANCH>` arrives with every lane's worktree checkout and needs nothing more — the project's storage-mode marker and its `test:`, `git:` and `worktree:` config come with it. One not yet on `origin/<BASE_BRANCH>` is copied into each worktree by §3's provisioning (worktree.md §2 step 6). With `claudedocs/tickets/config.yaml` active, listing it in `.worktreeinclude` is the cheapest way to carry it into each worktree of a single-repo workspace, where `<wt-path>` sits outside the repo that holds the file; without the entry, §3's provisioning copies it anyway. Either way the storage-mode requirements on the resolved file still gate dispatch. In a multi-repo workspace neither is needed: the project config sits above the repo root, out of reach of a repo-relative `.worktreeinclude` pattern, but the worktrees sit **under the workspace root** (`<wt-path>` is a sibling of the lane's repo), so worktree.md §2 step 6's ancestor walk-up finds the workspace project config on its own in every lane's worktrees.
 
 ## §5 Serialization points (the orchestrator, one at a time)
 
