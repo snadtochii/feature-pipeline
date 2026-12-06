@@ -83,7 +83,7 @@ stale path references.
 Resolve the ticket ID in this order, stopping at the first hit:
 1. Explicit ID in `$ARGUMENTS` (e.g. "commit FP-8 ...").
 2. Parse the current branch name — `<type>/<TICKET-ID>-slug` yields the ID directly (`git rev-parse --abbrev-ref HEAD`). **Uppercase-normalize** the parsed prefix (a branch like `feat/bl-30-x` yields `BL-30`, not `bl-30`) — and note such a branch fails the naming check in *Committing changes* Step 1.
-3. If the repo has a tickets config (e.g. `claudedocs/tickets/config.yaml`), read its `prefix` to validate/shape the ID; never invent a number.
+3. If the project has a tickets config, read its `prefix` to validate/shape the ID; never invent a number. That config is `.feature-pipeline.yaml` in the working directory when it exists, else `claudedocs/tickets/config.yaml`. The first that exists is the whole config, never merged with the other, and neither existing means there is none — go to step 4.
 4. Otherwise ask the user for the ID, or proceed without it per the fallback rules above.
 
 ---

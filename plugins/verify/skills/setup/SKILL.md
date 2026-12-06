@@ -24,8 +24,9 @@ Three contracts govern it; consume them as written and never restate them here:
 
 - [../../references/feature-map.md](../../references/feature-map.md) — the map's grammar, how a
   map is generated from the repository, and how an existing map is merged.
-- [../../references/entry-binding.md](../../references/entry-binding.md) — an entry's label and
-  root, the `test.repos` key rule, the `<map-path>` rule and the `<storage-state>` derivation.
+- [../../references/entry-binding.md](../../references/entry-binding.md) — where the project
+  config is found, an entry's label and root, the `test.repos` key rule, the `<map-path>` rule
+  and the `<storage-state>` derivation.
 - [../../drivers/browser/CONTRACT.md](../../drivers/browser/CONTRACT.md) — the driver's verbs,
   flags, documents and exit codes.
 
@@ -49,9 +50,10 @@ named in the report.
 ## What this skill writes
 
 - The driver's install at `~/.feature-pipeline/verify/` (§3).
-- The feature map at `<entry-root>/<map-path>` (§4) — the one file it writes inside the
-  project's repositories.
-- Two keys, `driver` and `feature_map`, in one entry of `claudedocs/tickets/config.yaml` (§5).
+- The feature map at `<entry-root>/<map-path>` (§4) — with the two config keys below, the only
+  thing it writes inside the project's repositories.
+- Two keys, `driver` and `feature_map`, in one entry of the active project config,
+  `<config-path>` (entry-binding.md §5), written in §5. No config file is ever created.
 - The proving run's scratch — `entry.json`, `steps.json` and the evidence directory — under
   `~/.feature-pipeline/verify-setup/<run-key>/` (§6), overwritten by the next run.
 
@@ -64,9 +66,9 @@ every config change as a diff. Under `--refresh` the only write is the maps.
 
 ### 1. Bind roots
 
-- `<project-root>` — the current working directory, which holds
-  `claudedocs/tickets/config.yaml`: the repository itself, or, in a multi-repo workspace, the
-  folder holding the child repositories.
+- `<project-root>` — the current working directory, where the project config is looked up
+  (entry-binding.md §5): the repository itself, or, in a multi-repo workspace, the folder
+  holding the child repositories.
 - `<plugin-root>` — the parent of the `skills/` directory that holds this skill, the plugin's
   root; on Claude Code, the path `${CLAUDE_PLUGIN_ROOT}` resolves to. The driver and the
   references resolve against `<plugin-root>`, never against the project.
@@ -86,15 +88,16 @@ driver only as a value inside `entry.json` (§6), which the driver runs from a f
 
 ### 2. Read the config and choose the entry
 
-`Read` `<project-root>/claudedocs/tickets/config.yaml`. The file is model-read — never `yq` or
-`jq` — and its text is what §5's edits match against.
+Read the project config per entry-binding.md §5 and bind `<config-path>`. The file is
+model-read — never `yq` or `jq` — and its text is what §5's edits match against.
 
-- **No entry to configure** — the file is missing, has no `test:` block, or offers no
-  candidate below → stop with
-  `No test entry to configure — run /feature:setup first to declare test.url (and test.start).`
-  A `url` or `start` is never invented.
-- **Unparseable** — a file that does not read as a YAML mapping → stop and report it; it is
-  never overwritten.
+- **No entry to configure** — a `url` or `start` is never invented:
+  - no project config → stop with
+    `No test entry to configure — run /feature:setup first to declare test.url (and test.start).`
+  - `<config-path>` has no `test:` block, or offers no candidate below → stop with
+    `No test entry to configure in <config-path> — run /feature:setup first to declare test.url (and test.start).`
+- **Unparseable** — `<config-path>` does not read as a YAML mapping → stop and report it,
+  naming `<config-path>`; it is never overwritten.
 
 **Candidates.**
 
@@ -123,7 +126,8 @@ and stating that an interactive run picks one. An answer is never assumed.
 
 **The selected entry.**
 
-- It already holds `driver:` with a value other than `browser-cli` → stop, naming the value.
+- It already holds `driver:` with a value other than `browser-cli` → stop, naming the value
+  and `<config-path>`.
   It is never overwritten.
 - Bind `<entry-label>` and `<entry-root>` (entry-binding.md §1). The map's path, the
   repository interview (§4) and the `start` launch directory (§6) all resolve against
@@ -181,7 +185,8 @@ Bind the generation's report counts (feature-map.md §8, Report counts) for §8.
 ### 5. Config keys
 
 Write `driver: browser-cli` and `feature_map: <map-path>` into the selected entry, editing
-`config.yaml` in place.
+`<config-path>` in place — the file §2 read. The other location is never read for a key or
+written, and no file is created.
 
 - **Scope** — the two keys belong to the one entry selected and inherit nothing: the flat
   block and each `test.repos` entry carry their own, exactly as the entry's other keys do.
@@ -202,8 +207,9 @@ Write `driver: browser-cli` and `feature_map: <map-path>` into the selected entr
   lines, back to its `<dir>:` key line when needed, as make it unique in the file.
 - **Everything else stays** — comments, blank lines and keys this skill does not know stay
   byte-for-byte; no key is ever deleted; the file is never regenerated.
-- **Stale match** — an `Edit` whose match text has changed since §2's read → re-read the file
-  and rebuild the edit against the new text; the entry choice stands.
+- **Stale match** — an `Edit` whose match text has changed since §2's read → re-read
+  `<config-path>` and rebuild the edit against the new text; the lookup is not run again, and
+  the entry choice stands.
 
 Keep each changed line's before and after text for the report's diff.
 
@@ -290,12 +296,12 @@ note; those sessions are never touched.
 Regenerates the mechanical lines of every configured map. It asks nothing, makes no driver
 call, writes no config key and runs no proof.
 
-1. `Read` the config as in §2. A missing or unparseable file, or no `test:` block → stop as
-   §2 does.
+1. Read the config as in §2. No project config, `<config-path>` unparseable, or no `test:`
+   block → stop as §2 does.
 2. Collect every `feature_map` key: the flat block's, then each `test.repos.<dir>` entry's in
    file order. An entry whose key fails §2's key rule or names no directory, or a value that
    fails §2's `<map-path>` rule, is skipped and named in the report. None left → stop with
-   `No feature map configured — run /verify:setup first.`
+   `No feature map configured in <config-path> — run /verify:setup first.`
 3. For each map, with `<entry-root>` and `<storage-state>` bound as in §2, and every search
    excluding `<storage-state>` when it is bound (§4): an existing file is merged per
    [feature-map.md](../../references/feature-map.md) §8 and written back; a missing file is
@@ -314,7 +320,7 @@ Entry: <entry-label> — <url> (only candidate | chosen)
 Driver: <installed_version> at <installed_path> (replaced <replaced_version> | fresh install)
 Map: <map-path> — created | merged | unchanged
   <one line per count group in feature-map.md §8, Report counts>
-Config: claudedocs/tickets/config.yaml — <n> keys added, <m> changed | unchanged
+Config: <config-path> — <n> keys added, <m> changed | unchanged
   <diff of the changed lines, - before / + after>
 Proof: pass | failed at <verb> — <field or error>
   route: <route>
@@ -331,8 +337,12 @@ Warnings:
   <storage-state> is not git-ignored — the session file could be committed
   <previous map-path> is no longer configured — move its manual blocks into <map-path>, then delete it
   <entry-label> — not offered: <reason>
-Next: review and commit <map-path>, then fill its manual blocks
+Next: review and commit <map-path>[ and <config-path>], then fill its manual blocks
 ```
+
+- **`Next:`** — the bracketed ` and <config-path>` is printed only when `<config-path>` is
+  `.feature-pipeline.yaml` and this run added or changed a key, since that file travels with
+  the repository and the keys reach a fresh clone only once it is committed.
 
 - The `Map:` group's lines are the generation's counts bound in §4, every count
   [feature-map.md](../../references/feature-map.md) §8, Report counts lists and no other —
@@ -355,12 +365,13 @@ Next: review and commit <map-path>, then fill its manual blocks
   an answer a user did not give.
 - Read, print or copy a secret file or a storage-state file's content — a storage-state
   file's path is handed to the driver, which alone opens it.
-- Edit a `config.yaml` key other than `driver` and `feature_map` of the selected entry,
-  overwrite a `driver` value other than `browser-cli`, invent `url` or `start`, or regenerate
-  the file.
+- Edit a key of `<config-path>` other than `driver` and `feature_map` of the selected entry,
+  create a config file at either location, overwrite a `driver` value other than
+  `browser-cli`, invent `url` or `start`, or regenerate the file.
 - Delete a map section, or edit, reorder or remove a manual block.
 - Run anything through Bash other than the driver and `git check-ignore`.
-- Write inside the project's repositories anything but the map.
+- Write inside the project's repositories anything but the map and §5's two keys of
+  `<config-path>`.
 - Write a plugin-cache path into the config or the map.
 - Commit, stage or push anything.
 
@@ -370,12 +381,12 @@ Every stop before §4 writes nothing to the project and ends with the report's `
 
 - **Usage** — an unknown argument, `--refresh` with `--map`, or a `--map` value failing §2's
   rule → the usage line and stop.
-- **No entry to configure** — `config.yaml` missing, no `test:` block, or no candidate →
-  stop, pointing at `/feature:setup`.
-- **`config.yaml` unparseable** → stop; the file is never overwritten.
+- **No entry to configure** — no project config, no `test:` block in `<config-path>`, or no
+  candidate → stop, pointing at `/feature:setup`.
+- **`<config-path>` unparseable** → stop; the file is never overwritten.
 - **Entry question cancelled, unanswered, or no user reachable** → stop before any write,
   listing the candidates.
-- **A `driver` value other than `browser-cli`** → stop, naming it.
+- **A `driver` value other than `browser-cli`** → stop, naming it and `<config-path>`.
 - **An existing `feature_map` value failing §2's rule** → stop, naming the key; pass a valid
   `--map` to replace it.
 - **A path containing `'`** → stop, naming it.
@@ -383,7 +394,7 @@ Every stop before §4 writes nothing to the project and ends with the report's `
 - **`doctor` `ok: false`** → stop with one fix line per failing field (§3).
 - **A map merge that stops** → first run: stop, with the map untouched and no config key
   written; `--refresh`: that map skipped and reported, the others continue.
-- **An `Edit` whose match text changed** → re-read the config and rebuild the edit (§5).
+- **An `Edit` whose match text changed** → re-read `<config-path>` and rebuild the edit (§5).
 - **A proof failure** (§6) → map and config stay written; the run ends `proof failed`, naming
   the verb and its field or `error`; `cleanup` has run whenever a session existed.
 - **A write fails** → report the files already written and the ones not reached, and stop.
