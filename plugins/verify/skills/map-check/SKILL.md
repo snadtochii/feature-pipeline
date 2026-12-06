@@ -77,7 +77,7 @@ what this skill does.
 Read the project config per entry-binding.md §5 and bind `<config-path>`. The file is
 model-read — never `yq` or `jq`.
 
-- No project config → `ERROR: no feature map configured — run /verify:setup first`.
+- No project config → `ERROR: no feature map configured — run /feature:setup, then /verify:setup`.
 - Not a YAML mapping → `ERROR: <config-path> is unparseable`.
 - No `test:` block → `ERROR: no feature map configured in <config-path> — run /verify:setup first`.
 
@@ -192,9 +192,9 @@ DRIFT (3): test
 ## Error Handling
 
 - **An argument given** → the usage line and `ERROR: usage`.
-- **No project config, no `test:` block, or no `feature_map` key left** →
-  `ERROR: no feature map configured — run /verify:setup first`, with ` in <config-path>` after
-  `configured` when a file was read.
+- **No project config** → `ERROR: no feature map configured — run /feature:setup, then /verify:setup`.
+- **No `test:` block, or no `feature_map` key left** →
+  `ERROR: no feature map configured in <config-path> — run /verify:setup first`.
 - **`<config-path>` unparseable** → `ERROR: <config-path> is unparseable`.
 - **An entry failing its key or `<map-path>` rule** → skipped and named; the other maps run.
   The last line is `ERROR: <entry-label> skipped — <rule broken>` when no other map drifted.
