@@ -38,7 +38,7 @@ export const FS_NATIVE_REFUSAL = 'fs-native projects are not dispatched';
  */
 export function validateConfig(doc, configName) {
   if (doc.mode !== 'server-native') {
-    throw new ComputeError(FS_NATIVE_REFUSAL);
+    throw new ComputeError(`${configName}: ${FS_NATIVE_REFUSAL}`);
   }
   const project = doc.project;
   if (typeof project !== 'string' || !UUID.test(project)) {

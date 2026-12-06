@@ -132,7 +132,7 @@ error about the configuration names that file by its path under the project root
 
 | Key | Required | Meaning |
 |---|---|---|
-| `mode` | yes | Must be `server-native`. No config at either location, a missing key, or any other value exits 1 with `fs-native projects are not dispatched`. |
+| `mode` | yes | Must be `server-native`. A missing key or any other value exits 1 with `<file>: fs-native projects are not dispatched`, naming the file read; no config at either location exits 1 with `fs-native projects are not dispatched`. |
 | `project` | yes | The server project's UUID — the `project_id` the pipeline routes take. A missing or non-UUID value exits 1 naming the key. |
 | `dispatch.tag` | no | The tag that marks a ticket for dispatch. Default `agent-ready`. Compared case-sensitively. An empty value exits 1. |
 | `dispatch.max_age_days` | no | A ticket whose `updated_at` is older than this many days is skipped as `stale`. Default `14`. |

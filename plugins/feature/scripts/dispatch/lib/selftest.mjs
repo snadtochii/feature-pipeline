@@ -396,8 +396,8 @@ const CASES = [
     ], 'partial block notes');
     equal(validateConfig({ ...base, dispatch: { max_session_minutes: '30', max_rate_limit_retries: '4' } }, TICKETS_CONFIG).dispatch.max_session_minutes, 30, 'session cap read');
     throwsKind(() => validateConfig({ ...base, dispatch: { max_rate_limit_retries: '0' } }, TICKETS_CONFIG), ComputeError, 'dispatch.max_rate_limit_retries must be a positive integer');
-    throwsKind(() => validateConfig({ mode: 'fs-native', project: PROJECT_ID }, TICKETS_CONFIG), ComputeError, FS_NATIVE_REFUSAL);
-    throwsKind(() => validateConfig({ project: PROJECT_ID }, TICKETS_CONFIG), ComputeError, FS_NATIVE_REFUSAL);
+    throwsKind(() => validateConfig({ mode: 'fs-native', project: PROJECT_ID }, TICKETS_CONFIG), ComputeError, `${TICKETS_CONFIG}: ${FS_NATIVE_REFUSAL}`);
+    throwsKind(() => validateConfig({ project: PROJECT_ID }, ROOT_CONFIG), ComputeError, `${ROOT_CONFIG}: ${FS_NATIVE_REFUSAL}`);
     throwsKind(() => validateConfig({ ...base, project: 'my-project' }, ROOT_CONFIG), ComputeError, '.feature-pipeline.yaml: project must be the server project UUID');
     for (const bad of ['0', '-1', '1.5', 'two', '']) {
       throwsKind(() => validateConfig({ ...base, dispatch: { max_age_days: bad } }, TICKETS_CONFIG), ComputeError, 'dispatch.max_age_days must be a positive integer');
@@ -430,17 +430,17 @@ const CASES = [
       equal(loadDispatchConfig(both).dispatch.max_open_prs, 5, 'both: the root file is read');
       writeConfig(both, 'mode: fs-native\n', 'root');
       writeConfig(both, complete());
-      throwsKind(() => loadDispatchConfig(both), ComputeError, FS_NATIVE_REFUSAL);
+      throwsKind(() => loadDispatchConfig(both), ComputeError, `${ROOT_CONFIG}: ${FS_NATIVE_REFUSAL}`);
 
       fresh('neither');
-      throwsKind(() => loadDispatchConfig(path.join(dir, 'neither')), ComputeError, FS_NATIVE_REFUSAL);
+      equal(throwsKind(() => loadDispatchConfig(path.join(dir, 'neither')), ComputeError).message, FS_NATIVE_REFUSAL, 'neither: the refusal names no file');
       equal(activeConfig(path.join(dir, 'neither')), null, 'neither: no active file');
 
       fresh('empty-root');
       const emptyRoot = path.join(dir, 'empty-root');
       writeConfig(emptyRoot, '', 'root');
       writeConfig(emptyRoot, complete());
-      throwsKind(() => loadDispatchConfig(emptyRoot), ComputeError, FS_NATIVE_REFUSAL);
+      throwsKind(() => loadDispatchConfig(emptyRoot), ComputeError, `${ROOT_CONFIG}: ${FS_NATIVE_REFUSAL}`);
 
       fresh('dir-root');
       const dirRoot = path.join(dir, 'dir-root');
@@ -454,7 +454,7 @@ const CASES = [
       fs.mkdirSync(path.join(dirBoth, ROOT_CONFIG));
       fs.mkdirSync(path.join(dirBoth, ...TICKETS_CONFIG.split('/')), { recursive: true });
       equal(activeConfig(dirBoth), null, 'a directory at both paths: no active file');
-      throwsKind(() => loadDispatchConfig(dirBoth), ComputeError, FS_NATIVE_REFUSAL);
+      equal(throwsKind(() => loadDispatchConfig(dirBoth), ComputeError).message, FS_NATIVE_REFUSAL, 'a directory at both paths: the refusal names no file');
 
       fresh('link-root');
       const linkRoot = path.join(dir, 'link-root');
@@ -991,7 +991,7 @@ const CASES = [
 
         writeConfig(w.repo, 'mode: fs-native\n');
         const fsNative = await runEntry(['plan', '--project-root', w.repo], { env });
-        assert(fsNative.status === 1 && fsNative.doc?.error === FS_NATIVE_REFUSAL, `fs-native: exit ${fsNative.status} ${fsNative.stdout}`);
+        assert(fsNative.status === 1 && fsNative.doc?.error === `${TICKETS_CONFIG}: ${FS_NATIVE_REFUSAL}`, `fs-native: exit ${fsNative.status} ${fsNative.stdout}`);
       });
     } finally {
       fs.rmSync(w.dir, { recursive: true, force: true });
