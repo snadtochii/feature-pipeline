@@ -205,7 +205,7 @@ function grafanaUrl(value, configName) {
 
 /**
  * The settings this script consumes from a project config parsed from
- * `configName`: `{ base, origin, datasource, tokenFile, configPath }`. `home`
+ * `configName`: `{ base, origin, datasource, tokenFile, configName }`. `home`
  * is `$HOME` or undefined. Throws a ComputeError naming the file and the key
  * at fault. Pure.
  */
@@ -229,7 +229,7 @@ export function validateConfig(doc, home, configName) {
     origin: url.origin,
     datasource: block.datasource,
     tokenFile: tokenFilePath(block.token_file, home, configName),
-    configPath: configName,
+    configName,
   };
 }
 
@@ -252,7 +252,7 @@ function credentialPair(env, config) {
     throw new ComputeError(`${present} is exported but ${missing} is not — export both, or neither to use incident.token_file`);
   }
   if (config.tokenFile === undefined) {
-    throw new ComputeError(`no Grafana token source: set incident.token_file in ${config.configPath}, or export ${URL_NAME} and ${TOKEN_NAME}`);
+    throw new ComputeError(`no Grafana token source: set incident.token_file in ${config.configName}, or export ${URL_NAME} and ${TOKEN_NAME}`);
   }
   const values = readCredentialFile(config.tokenFile, READ_NAMES);
   if (values === null) {

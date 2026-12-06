@@ -81,7 +81,7 @@ const CASES = [
     assert(!Object.hasOwn(doc.incident, 'repo') && !Object.hasOwn(doc.incident, 'api'), 'a nested services key leaked into the block');
     equal(
       configOf(),
-      { base: ORIGIN, origin: ORIGIN, datasource: DATASOURCE, tokenFile: '/home/selftest/.config/feature-incident/grafana.credentials', configPath: TICKETS_CONFIG },
+      { base: ORIGIN, origin: ORIGIN, datasource: DATASOURCE, tokenFile: '/home/selftest/.config/feature-incident/grafana.credentials', configName: TICKETS_CONFIG },
       'validated config',
     );
     equal(configOf({ url: 'https://grafana.example.invalid/grafana/' }).base, 'https://grafana.example.invalid/grafana', 'base keeps a sub-path');
