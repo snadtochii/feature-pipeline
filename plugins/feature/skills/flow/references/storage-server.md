@@ -14,7 +14,7 @@ When the pipeline MCP tools are unavailable (not exposed in the session) or a ca
 Server-native storage operation failed: <operation> (pipeline_<tool>) against the personal server for project <uuid>. <error detail>. Stopping — fix the server/MCP connection and re-run. Setup: plugins/feature/docs/advanced.md, "Storage mode and the personal server".
 ```
 
-When the failure is a project-not-found or unknown-`project_id` error, the message names `project` in `<config-path>` ([project-config.md](project-config.md)) as the value to fix, and the run stops without looking the project up.
+When the failure is a project-not-found or unknown-`project_id` error, the message names `project` in `<config-path>` ([project-config.md](project-config.md)) as the value to fix — or `project` in the project config, with no path, when the stage took its mode from a brief and read no config — and the run stops without looking the project up.
 
 It never creates or edits files under `claudedocs/tickets/` as a fallback — a server-native project has exactly one source of truth, and silently forking it into local files is worse than stopping.
 

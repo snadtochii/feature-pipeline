@@ -206,7 +206,7 @@ The ui-tester subagent was not spawned. Browser-level acceptance-criteria verifi
 
 ## Manual steps to verify
 1. Start the app (e.g. `<test.start, or the project's dev command>`).
-2. Re-run `/feature:close-stage <ticket-id>` once it is reachable, or declare <"`test.url` / `test.start`" — the flat block | "`url` / `start` on the `test.repos.<repo>` entry" — a test.repos pass> in `<config-path>` (the project config) so the pre-flight can reach (or boot) it next time.
+2. Re-run `/feature:close-stage <ticket-id>` once it is reachable, or declare <"`test.url` / `test.start`" — the flat block | "`url` / `start` on the `test.repos.<repo>` entry" — a test.repos pass> in <"`<config-path>` (the project config)" — a project config was read | "a project config, which `/feature:setup` creates" — no project config> so the pre-flight can reach (or boot) it next time.
 
 ## Acceptance Criteria
 - [ ] AC 1 — not-tested (app unreachable)
