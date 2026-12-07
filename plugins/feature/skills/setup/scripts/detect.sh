@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # feature setup detector.
 # Inspects one repository and prints a JSON document of the evidence a setup
-# dialogue proposes claudedocs/tickets/config.yaml defaults from. Read-only:
+# dialogue proposes project-config defaults from. Read-only:
 # writes nothing, runs nothing from the repository, never reads a dotenv file.
 # Every fact is null unless the repository declares it — never a guess.
 #
@@ -111,6 +111,10 @@ detect_claudedocs_ignored() {
     esac
 }
 
+root_config_is_active() {
+    [ -e "$root/.feature-pipeline.yaml" ] && [ ! -d "$root/.feature-pipeline.yaml" ]
+}
+
 # Existence test and git check-ignore only — a candidate's content is never read.
 detect_worktreeinclude_candidates() {
     local f name found
@@ -124,6 +128,9 @@ detect_worktreeinclude_candidates() {
             continue
         fi
         name=${f#"$root"/}
+        if [ "$name" = claudedocs/tickets/config.yaml ] && root_config_is_active; then
+            continue
+        fi
         if git -C "$root" check-ignore -q -- "$name" >/dev/null 2>&1; then
             found="$found$name
 "

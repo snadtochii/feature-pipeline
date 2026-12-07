@@ -1,12 +1,15 @@
 // Session-to-project mapping (../CONTRACT.md §3): a session's recorded working
 // directory, resolved from a git worktree to its main checkout, then walked up
-// to the nearest ancestor holding `claudedocs/tickets/`.
+// to the nearest ancestor holding `claudedocs/tickets/` or a
+// `.feature-pipeline.yaml`.
 //
 // Private to the implementation: only insights.mjs is a command.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { hasRootConfig } from '../../lib/project-config.mjs';
 
 const GIT_TIMEOUT_MS = 10_000;
 const WORKTREES_SEGMENT = /^(.+)-worktrees$/;
@@ -39,7 +42,7 @@ export function isDir(dir) {
   }
 }
 
-export const defaultProbe = Object.freeze({ gitDirs: (dir) => gitDirs(dir), isDir });
+export const defaultProbe = Object.freeze({ gitDirs: (dir) => gitDirs(dir), isDir, hasRootConfig });
 
 function linkedWorktreeMain(cwd, probe) {
   const dirs = probe.gitDirs(cwd);
@@ -63,10 +66,10 @@ function worktreeSibling(cwd, probe) {
   return null;
 }
 
-function ticketsAncestor(start, probe) {
+function projectAncestor(start, probe) {
   let dir = start;
   for (;;) {
-    if (probe.isDir(path.join(dir, TICKETS_DIR))) {
+    if (probe.isDir(path.join(dir, TICKETS_DIR)) || probe.hasRootConfig(dir)) {
       return dir;
     }
     const parent = path.dirname(dir);
@@ -98,7 +101,7 @@ export function mapProject(cwd, probe = defaultProbe) {
       via = 'worktree-sibling';
     }
   }
-  const project = ticketsAncestor(start, probe);
+  const project = projectAncestor(start, probe);
   return project === null ? UNMAPPED : { project, project_via: via };
 }
 

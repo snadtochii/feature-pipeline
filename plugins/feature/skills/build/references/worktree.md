@@ -24,6 +24,7 @@ All git work runs inline via `Bash`. Every command below is **explicitly path-bo
 | `<BASE_BRANCH>` | The **short** branch name the worktree forks from (e.g. `main`, or `integration/<epic-id>`) — never the `origin/`-prefixed remote-tracking form, which breaks `git checkout` and `gh --base`. Resolved by the caller: build uses [`pr-creation.md`](pr-creation.md) §1's short-name helper with `<repo-root>` as its `<root>`; ship passes the ticket's bound base under `--parallel` (on ship's serial path there is no channel for a non-default base — which is why that path drops the flag rather than forking from the wrong trunk). |
 | `<branch>` | `<type>/<TICKET-ID>-<slug>` per [`pr-creation.md`](pr-creation.md) §2 — including its mandatory slug sanitization, since the value is interpolated into shell commands. |
 | `<ticket-folder>` | **Absolute** path to the ticket's artifact location — what it denotes: build's [`storage-fs.md`](storage-fs.md) / [`storage-server.md`](storage-server.md) §3, for the detected storage mode. Never a relative path and never a path inside the worktree — see §3. |
+| `<config-path>` | The active file of the project config ([`project-config.md`](../../flow/references/project-config.md)), relative to the project root, as the caller read it — the read that supplies §1's and step 5's `worktree:` block. Unbound when there is no project config. §2 step 6 keys on it. |
 | **setup-failure policy** | What a failed `worktree.setup` means to this caller — §2 step 5 reports the failure and defers the decision. build: notice and continue in the worktree. ship: parallel-walk §1 degradation. |
 | **removal trigger** | When §4 is allowed to run — §4 owns the safety predicate, the caller owns the trigger. close-stage: the verdict gate's endings, named in the instruction set its finalizer receives. ship: parallel-walk §5 (merged + revalidated) or §6 (branch pushed). |
 
@@ -31,7 +32,7 @@ All git work runs inline via `Bash`. Every command below is **explicitly path-bo
 
 **Binding order.** `<repo-root>` and `<BASE_BRANCH>` are resolved **as part of §1** — §1 is what picks the repo from `repos:`, and its blocker check needs the base. Everything else in the table binds once §1 passes. A caller that already knows the repo (ship's lane record) supplies `<repo-root>` up front and §1 simply confirms it.
 
-**Interpolation.** Every input above except `<ticket-folder>` reaches a shell command line. `<TICKET-ID>` and `<BASE_BRANCH>` are format-constrained by their sources; `<branch>` carries `pr-creation.md` §2's mandatory `[a-z0-9-]` slug sanitization; `<repo-root>` is ticket-derived (the `repos:` entry) and is gated by §1's format and must-resolve-to-a-`.git`-directory checks. Any value recovered from an **artifact body** is loaded by command substitution and character-class-checked before use — never pasted into a `"…"` literal, per [`pr-creation.md`](pr-creation.md) §4's injection discipline. §1's blocker branch is the one such value here.
+**Interpolation.** Every input above except `<ticket-folder>` reaches a shell command line. `<TICKET-ID>` and `<BASE_BRANCH>` are format-constrained by their sources; `<config-path>` is one of two fixed literals, `.feature-pipeline.yaml` or `claudedocs/tickets/config.yaml`, never project or ticket text; `<branch>` carries `pr-creation.md` §2's mandatory `[a-z0-9-]` slug sanitization; `<repo-root>` is ticket-derived (the `repos:` entry) and is gated by §1's format and must-resolve-to-a-`.git`-directory checks. Any value recovered from an **artifact body** is loaded by command substitution and character-class-checked before use — never pasted into a `"…"` literal, per [`pr-creation.md`](pr-creation.md) §4's injection discipline. §1's blocker branch is the one such value here.
 
 ---
 
@@ -63,7 +64,7 @@ Cheapest-first: the `repos:` rules below are pure metadata reads, and only the b
   - **In the fork point** → this blocker is satisfied; a worktree will carry its code.
   - **Not in the fork point but in the current checkout** → notice `--worktree: blocker <BLOCKER-ID> is not on origin/<BASE_BRANCH>; building in place, where its code is present.` and build in place.
   - **In neither** → the blocker's code is nowhere this run can reach, in a worktree *or* in place. This is the `flow --worktree` epic case: a sibling built in its own worktree, committed there, and had that worktree torn down. Notice `--worktree: blocker <BLOCKER-ID> is on branch <branch>, which is neither on origin/<BASE_BRANCH> nor in the current checkout — building in place, but merge or check out that branch first or this build will not see its code.` and build in place. Do not claim the code is present.
-- **No `worktree:` block in `claudedocs/tickets/config.yaml`** → **still eligible**. The worktree is created; only §2 step 4 is skipped, with a notice. This deliberately differs from `ship --parallel`'s degrade-to-serial (parallel-walk §1): `--parallel` *needs* the contract because it provisions many worktrees unattended, whereas an explicit `--worktree` is a direct isolation request and a worktree is creatable without the setup contract — the only cost is that dependency install is manual.
+- **No `worktree:` block in the project config** ([`project-config.md`](../../flow/references/project-config.md)) → **still eligible**. The worktree is created; only §2 step 4 is skipped, with a notice. This deliberately differs from `ship --parallel`'s degrade-to-serial (parallel-walk §1): `--parallel` *needs* the contract because it provisions many worktrees unattended, whereas an explicit `--worktree` is a direct isolation request and a worktree is creatable without the setup contract — the only cost is that dependency install is manual.
 
 ---
 
@@ -150,13 +151,14 @@ The `/tmp` path is fixed and ticket-keyed rather than `mktemp` for the same reas
 
 ### Step 6 — Config presence
 
-Storage-mode detection reads `claudedocs/tickets/config.yaml`. A worktree that no ancestor chain reaches would misdetect the storage mode.
+No stage reads the project config from inside `<wt-path>`. A stage under build's own `--worktree` reads it from its project root, the main checkout; a ship `--parallel` lane's stages, whose workdir is `<wt-path>`, read the absolute main-checkout file their brief's `Project config:` line names ([`project-config.md`](../../flow/references/project-config.md) §Children). So every stage reads the active file the caller read, whether or not the worktree's checkout carries it. This step only keeps a `claudedocs/tickets/config.yaml` project's worktree holding its config, and the server-native assertion below checks that copy.
 
-Walk up from `<wt-path>` looking for `claudedocs/tickets/config.yaml`:
+Walk up from `<wt-path>` looking for `<config-path>`:
 
-- **Found anywhere on the chain** → nothing to do. This is the normal case for a multi-repo workspace, where the worktrees sit under the workspace root alongside the repos and the walk-up reaches the workspace-level file; it is also the case for a repo that tracks `claudedocs/`, whose copy came along with the branch.
-- **Not found, and `<repo-root>/claudedocs/tickets/config.yaml` exists** → copy it to `<wt-path>/claudedocs/tickets/config.yaml`, with step 4's standalone `mkdir -p` and `cp` calls. Conditional on purpose: an unconditional copy would overwrite a tracked file and dirty the worktree's tree.
-- **Not found, and there is no source to copy** → continue; §1 already keeps such a project eligible.
+- **Found anywhere on the chain** → nothing to do. This is the normal case for a committed `.feature-pipeline.yaml`, which came with the worktree's checkout; for a multi-repo workspace, where the worktrees sit under the workspace root alongside the repos and the walk-up reaches the workspace-level file; and for a repo that tracks `claudedocs/`, whose copy came along with the branch.
+- **Not found, and `<config-path>` is `.feature-pipeline.yaml`** → nothing to copy: the file is not yet on `origin/<BASE_BRANCH>`, and the stages read it from the main checkout. Print one line: `--worktree: <config-path> is not on origin/<BASE_BRANCH>; the stages read it from the main checkout.`
+- **Not found, and `<config-path>` is `claudedocs/tickets/config.yaml`, present at `<repo-root>/<config-path>`** → copy it into the worktree at the same relative path, with step 4's standalone `mkdir -p` and `cp` calls (`cp <repo-root>/<config-path> <wt-path>/<config-path>`). [`commit.md`](commit.md) §1 keeps `claudedocs/` out of every commit, so the copy never reaches the ticket's commit.
+- **Not found, and there is no source to copy** — no `<config-path>` bound, because there is no project config → continue; §1 already keeps such a project eligible.
 
 Storage-mode requirements on the resolved file — whether the no-source case is a valid no-op or a hard stop, and what the file must declare: build's [`storage-fs.md`](storage-fs.md) / [`storage-server.md`](storage-server.md) §11, for the mode detected at the caller's start.
 
@@ -213,6 +215,18 @@ The [`commit.md`](commit.md) and [`pr-creation.md`](pr-creation.md) rows, and §
 ## §4 Teardown
 
 The caller supplies the **trigger** (§0); this section owns the **safety predicate** and the mechanics. Under the close stage, the finalizer performs them against the paths its prompt carries. The rule is that commits are repository-level: once the work is committed on `<branch>`, the worktree holds nothing the repository does not, so it is disposable. Uncommitted work is never silently orphaned.
+
+**Config copy first.** A `<wt-path>/claudedocs/tickets/config.yaml` the worktree does not track is a copy §2 step 6 (or step 4) placed there from the main checkout. It is an accounted-for leftover only while it still matches its source, since an edit made in the worktree lives nowhere else. Classify it in one `Bash` call of its own:
+
+```bash
+if git -C "<wt-path>" ls-files --error-unmatch -- claudedocs/tickets/config.yaml >/dev/null 2>&1; then echo tracked; elif cmp -s "<wt-path>/claudedocs/tickets/config.yaml" "<repo-root>/claudedocs/tickets/config.yaml"; then echo copy; else echo keep; fi
+```
+
+- **`copy`** (untracked, and byte-identical to `<repo-root>/claudedocs/tickets/config.yaml`) → remove it before the predicate runs, in a `Bash` call of its own: `rm -f "<wt-path>/claudedocs/tickets/config.yaml"`, the path quoted so a `<wt-path>` holding a space stays one argument.
+- **`tracked`** → nothing to do; it is the branch's own file.
+- **`keep`** — no file, a copy that differs from its source, or a source that is gone → leave it. A differing copy then fails the predicate, and the worktree stays in place with its path printed, so an edit to that copy is never deleted.
+
+Where the base does not ignore `claudedocs/`, an untracked copy left in place is a line that fails the predicate.
 
 **Predicate — remove only when both hold:**
 

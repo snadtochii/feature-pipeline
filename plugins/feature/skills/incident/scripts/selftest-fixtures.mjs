@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { ROOT_CONFIG, TICKETS_CONFIG } from '../../../scripts/lib/project-config.mjs';
 import { CaseFailure, runNode, withTemp as withTempDir } from '../../../scripts/lib/selftest-kit.mjs';
 
 const ENTRY = fileURLToPath(new URL('./incident.mjs', import.meta.url));
@@ -36,10 +37,11 @@ export function configText({ url = ORIGIN, datasource = DATASOURCE, tokenFile = 
   return lines.join('\n');
 }
 
-export function writeConfig(root, text) {
-  const dir = path.join(root, 'claudedocs', 'tickets');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'config.yaml'), text);
+/** Write the project config at `at`: `'tickets'` for TICKETS_CONFIG, `'root'` for ROOT_CONFIG. */
+export function writeConfig(root, text, at = 'tickets') {
+  const file = path.join(root, ...(at === 'root' ? ROOT_CONFIG : TICKETS_CONFIG).split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
 }
 
 export function writeCredentials(file, text = `INCIDENT_GRAFANA_URL=${ORIGIN}\nINCIDENT_GRAFANA_TOKEN=${TOKEN}\n`, mode = 0o600) {
@@ -64,12 +66,12 @@ export function childEnv(home, extra = {}) {
 }
 
 /** A workspace with a config, and a home holding the credential file. */
-export function world(dir, { url = ORIGIN, credentialUrl = url } = {}) {
+export function world(dir, { url = ORIGIN, credentialUrl = url, configAt = 'tickets' } = {}) {
   const root = path.join(dir, 'workspace');
   const home = path.join(dir, 'home');
   fs.mkdirSync(root);
   fs.mkdirSync(home);
-  writeConfig(root, configText({ url }));
+  writeConfig(root, configText({ url }), configAt);
   writeCredentials(path.join(home, CREDENTIALS.slice(2)), `INCIDENT_GRAFANA_URL=${credentialUrl}\nINCIDENT_GRAFANA_TOKEN=${TOKEN}\n`);
   return { root, home, env: childEnv(home) };
 }

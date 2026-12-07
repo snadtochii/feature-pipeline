@@ -18,6 +18,7 @@ import path from 'node:path';
 import { parseCredentialFile, readCredentialFile } from '../../../scripts/lib/credential-file.mjs';
 import { parseMiniYaml } from '../../../scripts/lib/mini-yaml.mjs';
 import { ComputeError, UsageError, exitCodeFor, largestFit } from '../../../scripts/lib/output.mjs';
+import { NO_PROJECT_CONFIG, ROOT_CONFIG, TICKETS_CONFIG } from '../../../scripts/lib/project-config.mjs';
 import { assert, commitAll, equal, initRepo, throwsKind, withStub } from '../../../scripts/lib/selftest-kit.mjs';
 import {
   READ_NAMES,
@@ -46,7 +47,7 @@ import {
 } from './selftest-fixtures.mjs';
 import { SEARCH_CASES } from './selftest-search.mjs';
 
-const configOf = (options, home = '/home/selftest') => validateConfig(parseMiniYaml(configText(options)), home);
+const configOf = (options, home = '/home/selftest') => validateConfig(parseMiniYaml(configText(options)), home, TICKETS_CONFIG);
 
 const CASES = [
   ['args: the verbs and the self-test flag parse', () => {
@@ -80,7 +81,7 @@ const CASES = [
     assert(!Object.hasOwn(doc.incident, 'repo') && !Object.hasOwn(doc.incident, 'api'), 'a nested services key leaked into the block');
     equal(
       configOf(),
-      { base: ORIGIN, origin: ORIGIN, datasource: DATASOURCE, tokenFile: '/home/selftest/.config/feature-incident/grafana.credentials' },
+      { base: ORIGIN, origin: ORIGIN, datasource: DATASOURCE, tokenFile: '/home/selftest/.config/feature-incident/grafana.credentials', configName: TICKETS_CONFIG },
       'validated config',
     );
     equal(configOf({ url: 'https://grafana.example.invalid/grafana/' }).base, 'https://grafana.example.invalid/grafana', 'base keeps a sub-path');
@@ -88,8 +89,8 @@ const CASES = [
     equal(configOf({ url: 'http://127.0.0.1:3000' }).origin, 'http://127.0.0.1:3000', 'loopback may use http');
   }],
   ['config: a missing or malformed key is named', () => {
-    throwsKind(() => validateConfig(parseMiniYaml('prefix: FP\n'), '/h'), ComputeError, 'no incident: block');
-    throwsKind(() => validateConfig(parseMiniYaml('incident: yes\n'), '/h'), ComputeError, 'incident must be a mapping');
+    throwsKind(() => validateConfig(parseMiniYaml('prefix: FP\n'), '/h', ROOT_CONFIG), ComputeError, '.feature-pipeline.yaml has no incident: block');
+    throwsKind(() => validateConfig(parseMiniYaml('incident: yes\n'), '/h', TICKETS_CONFIG), ComputeError, 'claudedocs/tickets/config.yaml: incident must be a mapping');
     throwsKind(() => configOf({ url: null }), ComputeError, 'incident.grafana_url is not set');
     throwsKind(() => configOf({ datasource: null }), ComputeError, 'incident.datasource is not set');
     throwsKind(() => configOf({ datasource: 'loki/uid' }), ComputeError, 'incident.datasource');
@@ -102,7 +103,7 @@ const CASES = [
   ['config: the token location is absolute or ~/ and never a dotenv file', () => {
     equal(configOf({ tokenFile: '/etc/incident/grafana.credentials' }).tokenFile, '/etc/incident/grafana.credentials', 'absolute path');
     throwsKind(() => configOf({ tokenFile: 'grafana.credentials' }), ComputeError, 'incident.token_file must be an absolute path');
-    throwsKind(() => validateConfig(parseMiniYaml(configText()), undefined), ComputeError, 'HOME is not set');
+    throwsKind(() => validateConfig(parseMiniYaml(configText()), undefined, ROOT_CONFIG), ComputeError, '.feature-pipeline.yaml: incident.token_file starts with ~/ but HOME is not set');
     for (const name of ['~/.env', '~/app/.env.local', '/srv/prod.env']) {
       throwsKind(() => configOf({ tokenFile: name }), ComputeError, 'dotenv-family');
     }
@@ -241,6 +242,33 @@ const CASES = [
       );
       equal(nearMisses.map((file) => fs.existsSync(file)), [true, true, true, true], 'a name that is not an input file is kept');
     })],
+  ['preflight: the incident: block is read from the active project config', () =>
+    withTemp('config-location', async (dir) => {
+      const subdir = (name) => {
+        const sub = path.join(dir, name);
+        fs.mkdirSync(sub);
+        return sub;
+      };
+      const rootOnly = world(subdir('root-only'), { configAt: 'root' });
+      assert(!fs.existsSync(path.join(rootOnly.root, 'claudedocs')), 'the root-only fixture holds a claudedocs/ directory');
+      const fromRoot = await runEntry(['preflight', '--project-root', rootOnly.root], rootOnly.env);
+      equal([fromRoot.status, fromRoot.doc.ok, fromRoot.doc.token, fromRoot.doc.grafana], [0, true, { source: 'file' }, { datasource: DATASOURCE, origin: ORIGIN }], 'root file only: grafana_url, datasource and token_file loaded');
+
+      const ticketsOnly = world(subdir('tickets-only'));
+      const fromTickets = await runEntry(['preflight', '--project-root', ticketsOnly.root], ticketsOnly.env);
+      equal([fromTickets.status, fromTickets.doc.token], [0, { source: 'file' }], 'tickets file only');
+
+      fs.writeFileSync(path.join(ticketsOnly.root, ROOT_CONFIG), 'prefix: FP\n');
+      const both = await runEntry(['preflight', '--project-root', ticketsOnly.root], ticketsOnly.env);
+      equal(both.status, 1, 'both: the root file is read and never merged');
+      assert(both.doc.error.includes(`${ROOT_CONFIG} has no incident: block`), `unexpected error: ${both.doc.error}`);
+
+      const neither = path.join(dir, 'neither');
+      fs.mkdirSync(neither);
+      const none = await runEntry(['preflight', '--project-root', neither], ticketsOnly.env);
+      equal(none.status, 1, 'neither');
+      assert(none.doc.error.includes(NO_PROJECT_CONFIG), `unexpected error: ${none.doc.error}`);
+    })],
   ['preflight: a failure exits 1 or 2 with one error document', () =>
     withTemp('failure', async (dir) => {
       const { root, home, env } = world(dir, { credentialUrl: 'https://other.example.invalid' });
@@ -248,8 +276,8 @@ const CASES = [
       equal([mismatch.status, mismatch.doc.ok], [1, false], 'origin mismatch');
       assert(mismatch.doc.error.includes('https://other.example.invalid'), `unexpected error: ${mismatch.doc.error}`);
       const noConfig = await runEntry(['preflight', '--project-root', path.join(dir, 'nowhere')], env);
-      equal(noConfig.status, 1, 'no config.yaml');
-      assert(noConfig.doc.error.includes('config.yaml'), `unexpected error: ${noConfig.doc.error}`);
+      equal(noConfig.status, 1, 'no project config');
+      assert(noConfig.doc.error.includes(NO_PROJECT_CONFIG), `unexpected error: ${noConfig.doc.error}`);
       fs.chmodSync(path.join(home, CREDENTIALS.slice(2)), 0o640);
       const loose = await runEntry(['preflight', '--project-root', root], env);
       equal(loose.status, 1, 'group-readable credential file');

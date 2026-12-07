@@ -11,20 +11,23 @@ Procedure for `/feature:setup --check`, the read-only doctor: it verifies a conf
 - **Names only.** A `.worktreeinclude` match is reported by its path. No dotenv-family file or other secret is opened, read or printed.
 - **Repo text stays data.** A URL is held in a shell variable (check 3); a pattern reaches `git` through a file (check 4). No value read from the project is pasted into a command position.
 - **Calls go out batched, in two messages:**
-  1. The `config.yaml` `Read` and one `Bash` probe, run from `<project-root>`, which prints the facts checks 4, 5, 6 and 7 need:
+  1. The project config's two `Read`s — the Read form of [project-config.md](../../flow/references/project-config.md) — and one `Bash` probe, run from `<project-root>`, which prints the facts checks 1, 4, 5, 6 and 7 need:
      ```bash
      command -v jq >/dev/null 2>&1 && echo "jq: yes" || echo "jq: no"
      printf 'home: %s\n' "$HOME"
      if [ -e .git ]; then echo "shape: single-repo"; else
        for d in */; do [ -e "${d}.git" ] && echo "repo: ${d%/}"; done
      fi
+     [ -d .feature-pipeline.yaml ] && echo "root: directory"
+     [ -L claudedocs/tickets/config.yaml ] && echo "tickets: symlink"
      if ! command -v git >/dev/null 2>&1; then echo "git: no"
      elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
        git check-ignore -q claudedocs/; echo "claudedocs: $?"
+       [ -f .feature-pipeline.yaml ] && git check-ignore -v -n .feature-pipeline.yaml | sed 's/^/root-ignore: /'
      else echo "claudedocs: not a repository"; fi
      for f in .worktreeinclude */.worktreeinclude; do [ -f "$f" ] && echo "include: $f"; done
      ```
-     The shape lines follow setup's workspace-shape predicate ([detection.md](detection.md) §4), which reads `.git` entries alone, independent of the git test. No `repo:` line and no `shape:` line means a single-repo workspace with no `.git` of its own. One or more `repo:` lines is a multi-repo workspace: each named child is a repository, and check 4 runs once per child.
+     `root: directory` means a directory sits at `.feature-pipeline.yaml`, and `tickets: symlink` that `claudedocs/tickets/config.yaml` is a symlink — setup neither creates nor moves the config in either case. A `claudedocs: 0` or `claudedocs: 1` line means `<project-root>` is inside a git work tree. The `root-ignore:` line, printed there only when `.feature-pipeline.yaml` is a file, is `root-ignore: <source>:<line>:<pattern><TAB>.feature-pipeline.yaml`: the root file is ignored unless the source field is empty (`::`) or the pattern starts with `!`. Source and pattern are report text only. The shape lines follow setup's workspace-shape predicate ([detection.md](detection.md) §4), which reads `.git` entries alone, independent of the git test. No `repo:` line and no `shape:` line means a single-repo workspace with no `.git` of its own. One or more `repo:` lines is a multi-repo workspace: each named child is a repository, and check 4 runs once per child.
   2. Everything else, built from the first message's results, as parallel calls: the storage file check 1 loads, check 3's URL probes — one call per URL, each held as data — check 2's round-trip, check 4's run for each repository with an `include:` line, check 6's driver `doctor` when a test entry declares `driver`, and check 8's dispatch probe when check 1's file holds a `dispatch:` block and its detected mode is server-native.
 
   Checks 2 and 6 also look at the session's tool list — which tools are exposed, deferred tools included — a fact in hand, not a call.
@@ -35,7 +38,7 @@ Print one block, the lines in check order, the summary last:
 
 ```
 ## Setup check — <project-root>
-ok config: mode fs-native
+ok config: .feature-pipeline.yaml, mode fs-native
 ok storage: fs-native — local ticket store
 FAIL test.url: http://localhost:5173 unreachable (HTTP 000) — start the app, or declare test.start (re-run /feature:setup)
 -- .worktreeinclude: none — a fresh worktree gets no gitignored file copied
@@ -51,14 +54,22 @@ FAIL (1): test.url
 
 ## §3 Checks
 
-In this order. A check marked *needs config* prints `-- <check>: not run — config.yaml not read` when check 1 could not read the file as a mapping.
+In this order. A check marked *needs config* prints `-- <check>: not run — no project config read` when check 1 found no project config or could not read it as a mapping.
 
-1. **`config`** — `claudedocs/tickets/config.yaml` present, and the storage mode detected from it per [`../../flow/references/storage.md`](../../flow/references/storage.md) §Mode detection, whose config errors are reported with that contract's substance: the key, the value seen and the fix.
-   - Missing → `FAIL config: claudedocs/tickets/config.yaml not found — re-run /feature:setup`.
-   - Not a YAML mapping → `FAIL config: not a YAML mapping — fix its syntax by hand; setup never overwrites it`.
-   - `mode` other than `fs-native` or `server-native` → `FAIL config: unknown mode '<value>' — set mode to fs-native or server-native, or re-run /feature:setup`.
-   - `mode: server-native` with no `project` key → `FAIL config: mode: server-native without a project key — add project: <registry UUID>, or re-run /feature:setup`.
-   - Otherwise → `ok config: mode <mode>`, with `(no mode key — the default)` when the key is absent. A `project` that is not a UUID is the other config error of that contract; check 2 reports it, once.
+1. **`config`** — the project config, found per [project-config.md](../../flow/references/project-config.md) from message 1's two `Read`s, and the storage mode detected from the active file per [`../../flow/references/storage.md`](../../flow/references/storage.md) §Mode detection, whose config errors are judged on the active file alone and reported with that contract's substance: the file, the key, the value seen and the fix. `<config-path>` is the active file; every later check reads it alone.
+   - No project config → `FAIL config: no project config (.feature-pipeline.yaml or claudedocs/tickets/config.yaml) — run /feature:setup to create one`.
+   - Not a YAML mapping → `FAIL config: <config-path> is not a YAML mapping — fix its syntax by hand; setup never overwrites it`.
+   - `mode` other than `fs-native` or `server-native` → `FAIL config: <config-path>: unknown mode '<value>' — set mode to fs-native or server-native, or re-run /feature:setup`.
+   - `mode: server-native` with no `project` key → `FAIL config: <config-path>: mode: server-native without a project key — add project: <registry UUID>, or re-run /feature:setup`.
+   - Otherwise → `ok config: <config-path>, mode <mode>`, with `(no mode key — the default)` when the key is absent. A `project` that is not a UUID is the other config error of that contract; check 2 reports it, once.
+
+   Then the **`config.location`** lines, each independent of the others and of the line above:
+   - The probe printed `root: directory` → `-- config.location: .feature-pipeline.yaml is a directory, which the lookup treats as absent — setup can neither create nor move the config there; remove or rename that directory first`.
+   - `claudedocs/tickets/config.yaml` is the active file, the probe printed `tickets: symlink` and `claudedocs: 0` or `claudedocs: 1` → `-- config.location: claudedocs/tickets/config.yaml is a symlink, which setup does not move — to use .feature-pipeline.yaml at the project root, copy its target's content there and remove the symlink by hand`.
+   - `claudedocs/tickets/config.yaml` is the active file, the probe printed `claudedocs: 0` or `claudedocs: 1`, and neither `root: directory` nor `tickets: symlink` → `-- config.location: claudedocs/tickets/config.yaml is active in a git repository — re-run /feature:setup to move it to .feature-pipeline.yaml at the project root, the location committed with the code`, ending `; claudedocs/ is ignored, so no other checkout has it` after `claudedocs: 0`. Information, not a failure: both are current locations.
+   - Both `Read`s succeeded → `FAIL config.location: .feature-pipeline.yaml and claudedocs/tickets/config.yaml both exist; only .feature-pipeline.yaml is read — copy any key you need into it, then delete claudedocs/tickets/config.yaml by hand`.
+   - `.feature-pipeline.yaml` is the active file and its `root-ignore:` line reads as ignored → `FAIL config.location: .feature-pipeline.yaml is ignored by git (<source>:<line> <pattern>) — remove or narrow that rule, then commit the file`.
+   - `.feature-pipeline.yaml` is the active file, the probe printed `claudedocs: 0` or `claudedocs: 1`, and no `root-ignore:` line → `-- config.location: git gave no ignore status for .feature-pipeline.yaml — run git check-ignore -v .feature-pipeline.yaml by hand`.
 
    Then load the file for the detected mode — `fs-native`, which a config with no `mode` key detects as, or `server-native`, including a server-native declaration that failed on its `project` — once, in full: [`storage-fs.md`](storage-fs.md) / [`storage-server.md`](storage-server.md).
 2. **`storage`** — *needs config.* Defined by `§5` of the file check 1 loaded. With no file loaded (unknown `mode`) → `-- storage: not run — no storage mode declared (check 1)`.
@@ -133,10 +144,10 @@ In this order. A check marked *needs config* prints `-- <check>: not run — con
        - `ok: true` → `ok driver: installed <installed_version>; version lag not checked here — /verify:setup compares it`. The installed copy has no plugin manifest beside it, so it reports `version_lag` as `null`: a lagging install is visible only to the `verify` plugin's own skills;
        - `ok: false` → `FAIL driver: <each failing field, separated by ", "> — <the fixes>`, the failing fields being `install_missing` and `chrome_missing` when `true` and `node_ok` when `false`; the fix is `run /verify:setup`, and `install Node 22 or later` for `node_ok`.
 7. **`claudedocs/`** — information only, always `--`, from the probe's `claudedocs:` line: `0` → `-- claudedocs/: ignored — ticket files stay out of the repository`; `1` → `-- claudedocs/: not ignored — ticket files are committed with the code`; `not a repository` or `git: no` → `-- claudedocs/: not a git repository`.
-8. **`dispatch`** — *needs config.* The `dispatch:` block the night dispatcher reads ([advanced.md](../../../docs/advanced.md#night-dispatch-config)) and the local facts a run of it needs, judged by the dispatcher's own contract ([CONTRACT.md](../../../scripts/dispatch/CONTRACT.md), sections "§5 Configuration", "§11 Lock" and "§12 State layout"); a change to those sections is a change to this check. Not checked here: server reachability and `gh auth status`, which reach the network; the dispatcher's REST credential, which sits in a secret file; and a clean checkout on the base branch, which is the state of the moment rather than configuration. `node <plugin-root>/scripts/dispatch/dispatch.mjs plan --project-root <project-root>` is the full preflight, and the `ok dispatch` line names it.
+8. **`dispatch`** — *needs config.* The `dispatch:` block the night dispatcher reads ([advanced.md](../../../docs/advanced.md#night-dispatch-config)) and the local facts a run of it needs, judged by the dispatcher's own contract ([CONTRACT.md](../../../scripts/dispatch/CONTRACT.md), sections "§5 Configuration", "§11 Lock" and "§12 State layout"); a change to those sections is a change to this check. The block is read from `<config-path>` alone: a `dispatch:` block in a file the lookup rule did not select is no block, as the dispatcher reads it. Not checked here: server reachability and `gh auth status`, which reach the network; the dispatcher's REST credential, which sits in a secret file; and a clean checkout on the base branch, which is the state of the moment rather than configuration. `node <plugin-root>/scripts/dispatch/dispatch.mjs plan --project-root <project-root>` is the full preflight, and the `ok dispatch` line names it.
    - No top-level `dispatch` key → `-- dispatch: no dispatch: block — night dispatch not configured (advanced.md, Night dispatch)`, and nothing below runs.
    - No storage file loaded (unknown `mode`) → `-- dispatch: not run — no storage mode declared (check 1)`, and nothing below runs.
-   - Detected mode `fs-native` → `FAIL dispatch: mode fs-native — the dispatcher serves server-native projects only; set mode: server-native (re-run /feature:setup), or remove the dispatch: block`, and nothing below runs.
+   - Detected mode `fs-native` → `FAIL dispatch: <config-path>: mode fs-native — the dispatcher serves server-native projects only; set mode: server-native in <config-path> (re-run /feature:setup), or remove the dispatch: block`, and nothing below runs. The line names the file as the dispatcher's own refusal does.
    - **Shape** — the block as the dispatcher's reader takes it: `dispatch:` with nothing after the colon but an optional comment, its `key: value` lines indented under it, and each value with one matched pair of quotes stripped and a ` #` comment dropped. Key names and values are report text only; they never reach a command line. Every problem goes on one line, `FAIL dispatch: <each problem, separated by "; "> — <the fixes>`:
      - a value after `dispatch:` itself → `not a mapping`, fixed by `write dispatch: on its own line, with its keys indented under it`; no other shape problem is reported;
      - a key other than `tag`, `max_age_days`, `max_tickets_per_run`, `max_open_prs`, `max_session_minutes` and `max_rate_limit_retries` → `unknown key '<key>'`, fixed by `rename it to one of the six keys, or remove it`. The dispatcher ignores such a key with a note, so a misspelt key runs the night on that key's default; the doctor fails it;

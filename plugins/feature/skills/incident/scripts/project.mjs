@@ -1,15 +1,18 @@
 // The incident log reader's project layout and the rules every verb shares
 // (../references/log-query.md §1, §2, §4): the run identifier and the
-// repository name, the `claudedocs/` directories, where `config.yaml` lives and
-// where `incident.token_file` points, how a run takes its query or search file
-// and how preflight sweeps one left behind, and the output document's bound.
+// repository name, the `claudedocs/` directories, how the project config is
+// found (the shared project-config rule) and where `incident.token_file`
+// points, how a run takes its query or search file and how preflight sweeps
+// one left behind, and the output document's bound.
 //
 // Private to the implementation: only incident.mjs is a command.
 
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { parseMiniYaml } from '../../../scripts/lib/mini-yaml.mjs';
 import { ComputeError } from '../../../scripts/lib/output.mjs';
+import { activeConfig } from '../../../scripts/lib/project-config.mjs';
 
 export const INCIDENTS_DIR = ['claudedocs', 'incidents'];
 export const TICKETS_DIR = ['claudedocs', 'tickets'];
@@ -37,29 +40,48 @@ export function inputFile(projectRoot, kind, run) {
   return path.join(projectRoot, ...INCIDENTS_DIR, `.${kind}-${run}.${INPUT_EXTENSIONS[kind]}`);
 }
 
-export function configFile(projectRoot) {
-  return path.join(projectRoot, ...TICKETS_DIR, 'config.yaml');
+/**
+ * The active project config under `projectRoot`, parsed: `{ name, doc }`, where
+ * `name` is the file's path under the project root. Null when there is no
+ * project config, or the active file vanished before it was read. Throws a
+ * ComputeError naming the file when it cannot be read otherwise.
+ */
+export function readProjectConfig(projectRoot) {
+  const active = activeConfig(projectRoot);
+  if (active === null) {
+    return null;
+  }
+  let text;
+  try {
+    text = fs.readFileSync(active.path, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
+      return null;
+    }
+    throw new ComputeError(`cannot read ${active.name} (${err.code ?? 'error'})`);
+  }
+  return { name: active.name, doc: parseMiniYaml(text) };
 }
 
-/** The file `incident.token_file` names, or undefined when it names none. Throws a ComputeError for a value its rule refuses. */
-export function tokenFilePath(value, home) {
+/** The file `incident.token_file` names, or undefined when it names none. Throws a ComputeError naming `configName` for a value its rule refuses. */
+export function tokenFilePath(value, home, configName) {
   if (!isSet(value)) {
     return undefined;
   }
   let file;
   if (value.startsWith('~/')) {
     if (!isSet(home)) {
-      throw new ComputeError('config.yaml: incident.token_file starts with ~/ but HOME is not set');
+      throw new ComputeError(`${configName}: incident.token_file starts with ~/ but HOME is not set`);
     }
     file = path.join(home, value.slice(2));
   } else if (path.isAbsolute(value)) {
     file = path.normalize(value);
   } else {
-    throw new ComputeError('config.yaml: incident.token_file must be an absolute path or start with ~/');
+    throw new ComputeError(`${configName}: incident.token_file must be an absolute path or start with ~/`);
   }
   const name = path.basename(file);
   if (name === '.env' || name.startsWith('.env.') || name.endsWith('.env')) {
-    throw new ComputeError('config.yaml: incident.token_file must not be a dotenv-family file (.env, .env.*, *.env)');
+    throw new ComputeError(`${configName}: incident.token_file must not be a dotenv-family file (.env, .env.*, *.env)`);
   }
   return file;
 }

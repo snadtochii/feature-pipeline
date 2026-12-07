@@ -7,7 +7,7 @@ Canonical logic for discover's ticket-store steps in server-native storage mode.
 All inherited from [`../../flow/references/storage-server.md`](../../flow/references/storage-server.md) and restated here only as bindings:
 
 - **MCP-only, by `pipeline_*` name.** Every server operation goes through the pipeline MCP tools, named here by their bare `pipeline_*` names. The per-platform callable forms and the `allowed-tools` listing rule are defined once in [`../../flow/references/storage-server.md`](../../flow/references/storage-server.md) §Operation vocabulary; discover follows it unchanged. Discover never assembles a namespace at runtime and never speaks raw HTTP.
-- **Project scope.** Every call takes `project_id` = the `project:` UUID from `claudedocs/tickets/config.yaml`, verbatim (read once in Phase 0) — never resolved from a name.
+- **Project scope.** Every call takes `project_id` = the `project:` UUID from the project config ([`../../flow/references/project-config.md`](../../flow/references/project-config.md)), verbatim (read once in Phase 0) — never resolved from a name.
 - **Loud failure, no local fallback.** A failed or unavailable pipeline tool stops the skill with the [`../../flow/references/storage-server.md`](../../flow/references/storage-server.md) §Loud failure message naming the operation and project, and pointing at [`../../../docs/advanced.md`](../../../docs/advanced.md#storage-mode-and-the-personal-server) for setup. Discover never writes files under `claudedocs/tickets/` to compensate — see §6 for what to report first.
 - **The exploration-mode gate is unchanged.** An exploration session that ends without a ticket leaves the server untouched — no create call happens before the developer commits.
 
@@ -22,7 +22,7 @@ Spec and PRD artifact bodies contain **only the template body sections** (`templ
 - `siblings` — derivable: the other rows sharing this child's `parent_id`.
 - `epic` slug — may appear in prose (e.g. the PRD's heading), never as structured metadata skills parse.
 - `created` — the row's `created_at` timestamp.
-- `project` — the config.yaml `project` scope every call already carries.
+- `project` — the project config's `project` scope every call already carries.
 - `repos` — no server column; the workspace is treated as single-repo (§2).
 
 ### `status` is never passed
@@ -35,7 +35,7 @@ Omit `status` on every create — the server defaults new tickets to `backlog`. 
 
 ## §2 Phase 0 infrastructure
 
-The marker (`mode: server-native` + `project`) must already exist in `config.yaml` — discover never flips a project's mode and never creates a ticket tree. Phase 0 runs only its template read: no directories, no prefix prompt (server IDs come from the registry-configured prefix). If `--id` was passed, reject it **now** with a one-line explanation — server-allocated IDs leave nothing for the flag to set — and continue the run without the flag (don't let the discovery dialogue complete before surfacing this). Phase 1's workspace-shape detection is skipped: treat the workspace as single-repo (`repos` has no server representation — §1). When the `config.yaml` read at mode detection holds none of the `test:` and `worktree:` blocks, print one line after the template read: `Run /feature:setup for validation commands, test and worktree config.`
+The marker (`mode: server-native` + `project`) must already exist in the project config — discover never flips a project's mode and never creates a ticket tree. Phase 0 runs only its template read: no directories, no prefix prompt (server IDs come from the registry-configured prefix). If `--id` was passed, reject it **now** with a one-line explanation — server-allocated IDs leave nothing for the flag to set — and continue the run without the flag (don't let the discovery dialogue complete before surfacing this). Phase 1's workspace-shape detection is skipped: treat the workspace as single-repo (`repos` has no server representation — §1). When the project-config read at mode detection holds none of the `test:` and `worktree:` blocks, print one line after the template read: `Run /feature:setup for validation commands, test and worktree config.`
 
 ## §3 ID allocation
 

@@ -42,7 +42,7 @@ export function resolveScope({ flags, cwd, probe = defaultProbe }) {
   const dir = flags.cwd ?? cwd;
   const { project } = mapProject(dir, probe);
   if (project === null) {
-    throw new UsageError(`the directory ${dir} belongs to no project (no claudedocs/tickets/ above it); pass --project <name> or --project all`);
+    throw new UsageError(`the directory ${dir} belongs to no project (no .feature-pipeline.yaml or claudedocs/tickets/ above it); pass --project <name> or --project all`);
   }
   return { kind: 'path', project };
 }

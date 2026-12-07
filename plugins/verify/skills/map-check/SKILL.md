@@ -20,8 +20,9 @@ Two contracts govern it; consume them as written and never restate them here:
 - [../../references/feature-map.md](../../references/feature-map.md) — the map's grammar (§2),
   the read rules (§3), and how features, routes and test ids are extracted from the repository
   (§4–§6).
-- [../../references/entry-binding.md](../../references/entry-binding.md) — an entry's label and
-  root, the `test.repos` key rule, the `<map-path>` rule and the `<storage-state>` derivation.
+- [../../references/entry-binding.md](../../references/entry-binding.md) — where the project
+  config is found, an entry's label and root, the `test.repos` key rule, the `<map-path>` rule
+  and the `<storage-state>` derivation.
 
 **This skill runs in the main conversation, standalone.** It spawns no subagents, calls no MCP
 tool and runs no shell command. Every run is unattended in effect: it asks nothing and ends
@@ -65,19 +66,20 @@ what this skill does.
 
 ### 1. Bind roots
 
-- `<project-root>` — the current working directory, which holds
-  `claudedocs/tickets/config.yaml`: the repository itself, or, in a multi-repo workspace, the
-  folder holding the child repositories.
+- `<project-root>` — the current working directory, where the project config is looked up
+  (entry-binding.md §5): the repository itself, or, in a multi-repo workspace, the folder
+  holding the child repositories.
 - `<plugin-root>` — the parent of the `skills/` directory that holds this skill. The contract
   above resolves against it, never against the project.
 
 ### 2. Collect the maps
 
-`Read` `<project-root>/claudedocs/tickets/config.yaml`. The file is model-read — never `yq` or
-`jq`.
+Read the project config per entry-binding.md §5 and bind `<config-path>`. The file is
+model-read — never `yq` or `jq`.
 
-- Missing, or no `test:` block → `ERROR: no feature map configured — run /verify:setup first`.
-- Not a YAML mapping → `ERROR: claudedocs/tickets/config.yaml is unparseable`.
+- No project config → `ERROR: no feature map configured — run /feature:setup, then /verify:setup`.
+- Not a YAML mapping → `ERROR: <config-path> is unparseable`.
+- No `test:` block → `ERROR: no feature map configured in <config-path> — run /verify:setup first`.
 
 Collect every `feature_map` key: the flat `test:` block's first, then each `test.repos.<dir>`
 entry's in file order. For each one, bind:
@@ -90,7 +92,7 @@ entry's in file order. For each one, bind:
 
 An entry failing its key rule or its `<map-path>` rule is skipped and named in the report with
 the rule it broke; it counts as a map that could not be checked. None left →
-`ERROR: no feature map configured — run /verify:setup first`.
+`ERROR: no feature map configured in <config-path> — run /verify:setup first`.
 
 ### 3. Read each map
 
@@ -190,9 +192,10 @@ DRIFT (3): test
 ## Error Handling
 
 - **An argument given** → the usage line and `ERROR: usage`.
-- **`config.yaml` missing, no `test:` block, or no `feature_map` key left** →
-  `ERROR: no feature map configured — run /verify:setup first`.
-- **`config.yaml` unparseable** → `ERROR: claudedocs/tickets/config.yaml is unparseable`.
+- **No project config** → `ERROR: no feature map configured — run /feature:setup, then /verify:setup`.
+- **No `test:` block, or no `feature_map` key left** →
+  `ERROR: no feature map configured in <config-path> — run /verify:setup first`.
+- **`<config-path>` unparseable** → `ERROR: <config-path> is unparseable`.
 - **An entry failing its key or `<map-path>` rule** → skipped and named; the other maps run.
   The last line is `ERROR: <entry-label> skipped — <rule broken>` when no other map drifted.
 - **A map file missing** → a `map` drift row; the other maps run.

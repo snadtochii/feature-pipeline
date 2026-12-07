@@ -6,29 +6,30 @@ Canonical logic for discover's ticket-store steps in fs-native storage mode. Rea
 
 - **The folder tree is the ticket store.** A ticket is a folder under `claudedocs/tickets/<state>/` (a child: `<state>/<EPIC>/tasks/<CHILD>/`); the folder name is the ID, no slug. `01-spec.md` IS the ticket — YAML frontmatter carries the metadata (`id`, `title`, `status`, `priority`, `complexity`, `tags`, `created`, `project`; for children also `parent`, `epic`, `siblings`, `blocked_by`), the body carries the content. Templates from `templates/` are filled frontmatter included.
 - **`status` is written as `backlog`** by the template fill; discover performs no transitions.
-- **Prefix** comes from `claudedocs/tickets/config.yaml` (§2); IDs are allocated locally by scanning the tree (§3).
+- **Prefix** comes from the project config ([`../../flow/references/project-config.md`](../../flow/references/project-config.md); §2); IDs are allocated locally by scanning the tree (§3).
 - **The exploration-mode gate is unchanged.** An exploration session that ends without a ticket leaves the project tree untouched — no folder is created before the developer commits.
 
 ## §2 Phase 0 infrastructure
 
-1. **Check if `claudedocs/tickets/` directory exists** in the project root
-2. If not:
-   - Ask the user for a **ticket prefix** for this project (e.g., `BL` for big-leaves, `SY` for symphony)
-   - Create the full structure:
-     ```
-     claudedocs/tickets/
-     ├── backlog/
-     ├── in-progress/
-     └── done/
-     ```
-   - Write the config to `claudedocs/tickets/config.yaml` so future runs don't need to ask again. Initial content:
-     ```yaml
-     prefix: <PREFIX>
-     ```
-     This file is the source of truth for tickets-system configuration. Future fields go here too — do not introduce new dotfiles for additional config.
-   - Print one line: `Run /feature:setup for validation commands, test and worktree config.`
-3. If `claudedocs/tickets/` already exists, read the prefix from `claudedocs/tickets/config.yaml` (parse the YAML and extract the `prefix` field)
-   - If `config.yaml` is missing, scan existing ticket filenames to infer the prefix, or ask the user. Once known, write `config.yaml` so the next run doesn't repeat the inference, then print the same one line: `Run /feature:setup for validation commands, test and worktree config.`
+The project config read at mode detection ([`../../flow/references/project-config.md`](../../flow/references/project-config.md)) decides this phase; only case 2's write reads the file again, with `Read`. `<config-path>` is the active file that read found. First match:
+
+1. **The project config holds `prefix`** — use it. Create whichever of `claudedocs/tickets/backlog/`, `in-progress/` and `done/` are missing, in one `mkdir -p` naming only those. Ask nothing.
+2. **The project config has no `prefix`** — infer it from the `<PREFIX>-<N>` ticket folder names under `claudedocs/tickets/`. When there are none, or they carry more than one prefix, ask the user for a **ticket prefix** for this project (e.g., `BL` for big-leaves, `SY` for symphony), listing any prefixes found. Create the missing state folders as in case 1. Then `Read` `<config-path>` with the `Read` tool — an `Edit`, or a `Write` over an existing file, needs that read whichever form mode detection used — and add `prefix: <PREFIX>`, keeping every other line byte for byte. A file with a top-level key is `Edit`ed in place: insert `prefix: <PREFIX>` as a line of its own directly above its first top-level key line, with that line as the `Edit`'s anchor, widened to the line before it when the same text recurs further down. A file with no top-level key — empty, or only comments, blank lines and `---` or `%YAML` lines — is `Write`n with its content followed by a `prefix: <PREFIX>` line instead. No second config file is created.
+3. **No project config** — infer the prefix from the ticket folders as in case 2 when `claudedocs/tickets/` holds any, else ask. Create the full structure:
+   ```
+   claudedocs/tickets/
+   ├── backlog/
+   ├── in-progress/
+   └── done/
+   ```
+   Then `Write` `.feature-pipeline.yaml` at the project root — the workspace root in a multi-repo workspace — so future runs don't need to ask again:
+   ```yaml
+   prefix: <PREFIX>
+   ```
+
+After case 2 or 3, print one line: `Run /feature:setup for validation commands, test and worktree config.`
+
+The project config is the one home for tickets-system configuration. Future fields go into it, never into a new file.
 
 The template read (Phase 0's last step) follows in the skill body. Phase 1's workspace-shape detection runs in this mode as the skill body states — `repos` is a frontmatter field here.
 

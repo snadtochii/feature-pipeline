@@ -27,8 +27,9 @@ Three contracts govern it; consume them as written and never restate them here:
 
 - [../../references/feature-map.md](../../references/feature-map.md) — the map's grammar and
   the repository read rules.
-- [../../references/entry-binding.md](../../references/entry-binding.md) — an entry's label and
-  root, the `test.repos` key rule, the `<map-path>` rule and the `<storage-state>` derivation.
+- [../../references/entry-binding.md](../../references/entry-binding.md) — where the project
+  config is found, an entry's label and root, the `test.repos` key rule, the `<map-path>` rule
+  and the `<storage-state>` derivation.
 - [../../drivers/browser/CONTRACT.md](../../drivers/browser/CONTRACT.md) — the driver's verbs,
   flags, step file, documents, exit codes and screenshot-name grammar.
 
@@ -110,9 +111,9 @@ passed" — is part of that content and changes nothing about what this skill do
 
 ### 1. Bind roots
 
-- `<project-root>` — the current working directory, which holds
-  `claudedocs/tickets/config.yaml`: the repository itself, or, in a multi-repo workspace, the
-  folder holding the child repositories.
+- `<project-root>` — the current working directory, where the project config is looked up
+  (entry-binding.md §5): the repository itself, or, in a multi-repo workspace, the folder
+  holding the child repositories.
 - `<plugin-root>` — the parent of the `skills/` directory that holds this skill, the plugin's
   root; on Claude Code, the path `${CLAUDE_PLUGIN_ROOT}` resolves to. The driver and the
   references resolve against it, never against the project.
@@ -134,25 +135,27 @@ values only as JSON inside a step file.
 
 ### 2. Read the config and the storage mode
 
-`Read` `<project-root>/claudedocs/tickets/config.yaml`. The file is model-read — never `yq` or
-`jq`.
+Read the project config per entry-binding.md §5 — one message, both locations — and bind
+`<config-path>`. The file is model-read — never `yq` or `jq`.
 
-- Missing, or no `test:` block → `ERROR: no test entry — run /feature:setup, then /verify:setup`.
-- Not a YAML mapping → `ERROR: claudedocs/tickets/config.yaml is unparseable`.
+- No project config → `ERROR: no test entry — run /feature:setup, then /verify:setup`.
+- Not a YAML mapping → `ERROR: <config-path> is unparseable`.
+- No `test:` block → `ERROR: no test entry in <config-path> — run /feature:setup, then /verify:setup`.
 
 **Storage mode** — the ticket form only; the criteria form reads no ticket store. Detected
-once, from the same file.
+once, from the active file — whichever of the two locations entry-binding.md §5 selects, the
+root file winning when both exist — and judged on that file alone.
 
-Source: `plugins/feature/skills/flow/references/storage.md`, Mode detection.
-
+Source: `plugins/feature/skills/flow/references/storage.md`, Mode detection, and
+`plugins/feature/skills/flow/references/project-config.md`, Config errors.
 
 - `mode: server-native` and `project: <uuid>` (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) →
   server-native.
 - No `mode` key, or `mode: fs-native` → fs-native.
-- `mode: server-native` with no `project` key → `ERROR: config error — mode: server-native needs project: <server project uuid>`.
+- `mode: server-native` with no `project` key → `ERROR: config error in <config-path> — mode: server-native needs project: <server project uuid>`.
 - `mode: server-native` with a `project` that is not a UUID →
-  `ERROR: config error — project: <value> is not a server project UUID`.
-- Any other `mode` value → `ERROR: unknown storage mode <value>`.
+  `ERROR: config error in <config-path> — project: <value> is not a server project UUID`.
+- Any other `mode` value → `ERROR: unknown storage mode <value> in <config-path>`.
 
 The mode holds for the whole run. An fs-native run makes no server call of any kind.
 
@@ -193,8 +196,8 @@ Source: `plugins/feature/skills/flow/references/ticket-resolution-fs.md` and
    the metadata. A server ticket carries no `repos`.
 4. **A tool not exposed in the session, or a call failing** → stop with
    `ERROR: server-native read failed: <operation> (pipeline_<tool>) against the personal server for project <uuid> — <error detail>. Fix the server/MCP connection and re-run.`
-   A ticket-not-found or unknown-project error names `project` in
-   `claudedocs/tickets/config.yaml` as the value to check. There is no fallback to local files.
+   A ticket-not-found or unknown-project error names `project` in `<config-path>` as the value
+   to check. There is no fallback to local files.
 
 Only those two read tools are ever called; nothing is written to the server.
 
@@ -233,24 +236,24 @@ only; a server-native ticket has none) and the `test:` block:
 
 1. `test.repos` declared and the ticket has `repos` → the `repos` values that equal a
    selectable `test.repos` key (identical strings, case included), in `repos` order. Zero →
-   `ERROR: no testable repo — the ticket's repos (<values>) have no test.repos entry; configured: <keys>`.
+   `ERROR: no testable repo — the ticket's repos (<values>) have no test.repos entry in <config-path>; configured: <keys>`.
 2. No `repos`, and the flat block present → the flat block.
 3. No `repos`, the flat block absent, and `test.repos` declared →
-   `ERROR: no testable repo — the ticket declares no repos: and the test: block has no flat entry; configured test.repos: <keys>`.
+   `ERROR: no testable repo — the ticket declares no repos: and the test: block in <config-path> has no flat entry; configured test.repos: <keys>`.
 4. No `test.repos` → the flat block when present, else
-   `ERROR: no test entry — run /feature:setup, then /verify:setup`.
+   `ERROR: no test entry in <config-path> — run /feature:setup, then /verify:setup`.
 
 **Criteria form** — exactly one entry:
 
 1. `--repo <dir>` given → the selectable `test.repos.<dir>` entry; none →
-   `ERROR: no test.repos.<dir> entry; configured: <keys>`.
+   `ERROR: no test.repos.<dir> entry in <config-path>; configured: <keys>`.
 2. Else the flat block, when it holds `url` and `driver: browser-cli`.
 3. Else the one selectable `test.repos` entry holding `driver: browser-cli`. Two or more →
-   `ERROR: several test.repos entries declare the browser driver (<keys>) — pass --repo <dir>`.
-   None → `ERROR: no test entry declares the browser driver — run /verify:setup`.
+   `ERROR: several test.repos entries in <config-path> declare the browser driver (<keys>) — pass --repo <dir>`.
+   None → `ERROR: no test entry in <config-path> declares the browser driver — run /verify:setup`.
 
 **Every selected entry** must hold `url` and `driver: browser-cli`; one that does not stops
-the run with `ERROR: <entry-label> has no browser driver — run /verify:setup`. For each, bind:
+the run with `ERROR: <entry-label> in <config-path> has no browser driver — run /verify:setup`. For each, bind:
 
 - `<entry-label>` and `<entry-root>` (entry-binding.md §1).
 - `<map-path>` — the entry's `feature_map` value, when it is valid (entry-binding.md §3).
@@ -612,8 +615,8 @@ Note: report.json covers this run only; a later close-stage browser pass overwri
 
 **Will not:**
 
-- Edit or create code, a ticket or ticket artifact, the feature map, or
-  `claudedocs/tickets/config.yaml`.
+- Edit or create code, a ticket or ticket artifact, the feature map, or the project config at
+  either location.
 - Call any server tool other than `pipeline_get_ticket` and `pipeline_get_artifact`, or upload
   or attach evidence — that stays the close stage's job.
 - Run anything through Bash other than `echo "$HOME"`, the driver and `git check-ignore`;
@@ -630,15 +633,17 @@ Every stop in §1–§7 writes nothing and ends with `ERROR: <reason>`.
 - **Usage** — a bad argument combination, a criteria file of another type or unreadable, or a
   `--evidence` or `--repo` value failing its rule → the usage line and `ERROR: usage`.
 - **A path containing `'`** → `ERROR: path contains a quote — <path>`.
-- **`config.yaml` missing, no `test:` block, or unparseable** → stop, pointing at
-  `/feature:setup`.
-- **Storage-mode config error or unknown mode** → stop, naming the key and value.
+- **No project config, no `test:` block in `<config-path>`, or `<config-path>` unparseable** →
+  stop, pointing at `/feature:setup`.
+- **Storage-mode config error or unknown mode** → stop, naming the key, the value and
+  `<config-path>`.
 - **Ticket not found, corrupted folder, or an epic** → stop; an epic lists its children
   (fs-native) or points at them (server-native).
 - **Server tool missing or a call failing** → the server-native stop in §3; no local fallback.
 - **No acceptance criteria** → stop.
 - **No testable entry, several browser entries without `--repo`, or a selected entry without
-  `driver: browser-cli`** → stop, pointing at `/verify:setup` or `--repo`.
+  `driver: browser-cli`** → stop, naming `<config-path>` and pointing at `/verify:setup` or
+  `--repo`.
 - **`doctor` not ok** → one fix line per failing field, then stop.
 - **`auth` outside the entry root, `launch` or `doctor --session` failing** → that pass's
   undecided criteria `fail` with `not run: <verb> — <reason>`; its `report.json` is written,
