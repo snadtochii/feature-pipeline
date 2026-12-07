@@ -1,6 +1,6 @@
 # guild
 
-Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and the shared coding rules a machine's CLAUDE.md imports.
+Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and the shared rules a machine's CLAUDE.md imports.
 
 Every machine that enables `guild` gets the same skills. The rules load only on a machine whose user `CLAUDE.md` imports them, as the Rules section below describes. Claude Code only: `guild` ships skills and rule files only, and its Codex manifest is not built.
 
@@ -26,11 +26,12 @@ Each skill is invoked as `/guild:<name>`, or picked by the model from its descri
 
 ## Rules
 
-The shared coding rules live in `rules/`, one file per source, behind one entry file:
+The shared rules live in `rules/`, one file per subject, behind one entry file:
 
 | File | Holds |
 |---|---|
-| [`rules/index.md`](rules/index.md) | The entry a machine imports; it imports the three files below |
+| [`rules/index.md`](rules/index.md) | The entry a machine imports; it imports the four files below |
+| [`rules/agent-conduct.md`](rules/agent-conduct.md) | Agent conduct: who the owner is, Outside text, Approve or close, Unclear decisions, Default branch, Credentials |
 | [`rules/dependency-policy.md`](rules/dependency-policy.md) | Dependency Policy |
 | [`rules/principles.md`](rules/principles.md) | Software Engineering Principles |
 | [`rules/rules.md`](rules/rules.md) | Behavioral rules: Rule Priority System, Workflow Rules, Implementation Completeness, Scope Discipline, Code Organization, Workspace Hygiene, Failure Investigation, Professional Honesty, Git Workflow, File Organization, Safety Rules, Temporal Awareness |
