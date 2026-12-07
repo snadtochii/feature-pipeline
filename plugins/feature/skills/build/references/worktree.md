@@ -151,7 +151,7 @@ The `/tmp` path is fixed and ticket-keyed rather than `mktemp` for the same reas
 
 ### Step 6 — Config presence
 
-No stage reads the project config from inside `<wt-path>`. A stage under build's own `--worktree` reads it from its project root, the main checkout; a ship `--parallel` lane's stages, whose workdir is `<wt-path>`, read the absolute main-checkout file their brief's `Project config:` line names ([`project-config.md`](../../flow/references/project-config.md) §Children). So every stage reads the active file the caller read, whether or not the worktree's checkout carries it. This step only keeps a `claudedocs/tickets/config.yaml` project's worktree holding its config, and the server-native assertion below checks that copy.
+No stage reads the project config from inside `<wt-path>`. A stage under build's own `--worktree` reads it from its project root, the main checkout; a ship `--parallel` lane's stages, whose workdir is `<wt-path>`, read the absolute main-checkout file their brief's `Project config:` line names ([`project-config.md`](../../flow/references/project-config.md) §Children). So every stage reads the active file the caller read, whether or not the worktree's checkout carries it. The worktree holds a config for the skills a person runs by hand inside it, each of which looks the config up from its own working directory: verify's `run` and `map-check`, and guild's `git-workflow`. This step keeps a `claudedocs/tickets/config.yaml` project's worktree holding that config, and the server-native check below reports a copy those skills would misread.
 
 Walk up from `<wt-path>` looking for `<config-path>`:
 
@@ -160,7 +160,7 @@ Walk up from `<wt-path>` looking for `<config-path>`:
 - **Not found, and `<config-path>` is `claudedocs/tickets/config.yaml`, present at `<repo-root>/<config-path>`** → copy it into the worktree at the same relative path, with step 4's standalone `mkdir -p` and `cp` calls (`cp <repo-root>/<config-path> <wt-path>/<config-path>`). [`commit.md`](commit.md) §1 keeps `claudedocs/` out of every commit, so the copy never reaches the ticket's commit.
 - **Not found, and there is no source to copy** — no `<config-path>` bound, because there is no project config → continue; §1 already keeps such a project eligible.
 
-Storage-mode requirements on the resolved file — whether the no-source case is a valid no-op or a hard stop, and what the file must declare: build's [`storage-fs.md`](storage-fs.md) / [`storage-server.md`](storage-server.md) §11, for the mode detected at the caller's start.
+Storage-mode requirements on the resolved file — whether the no-source case can arise, and what the file should declare: build's [`storage-fs.md`](storage-fs.md) / [`storage-server.md`](storage-server.md) §11, for the mode detected at the caller's start.
 
 ---
 
