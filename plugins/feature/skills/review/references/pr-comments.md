@@ -53,7 +53,7 @@ Ship's reviewer writes the marker with one more key, on every path:
 <!-- fp-review agent=<codex|claude> head=<SHA> source=ship -->
 ```
 
-Its brief follows the ticket's spec rather than `review`'s rubric, so it is a separate check. This form never marks a head as reviewed for `review` and never uses one of that model's rounds, and only ship's recovery scan (§3) reads it.
+Its brief follows the ticket's spec rather than `review`'s rubric, so it is a separate check. This form never marks a head as reviewed for `review` and never uses one of that model's rounds, and only ship's recovery scans read it: §3's, and the merge-resume scan in [`../../ship/SKILL.md`](../../ship/SKILL.md) Recovery, which reads it at any head.
 
 The limit note ([`review-memory.md`](review-memory.md) §3) carries `<!-- fp-limit agent=<codex|claude> -->` instead of a review marker, so no idempotency scan or round count reads it.
 
@@ -207,7 +207,7 @@ Its work set is **not limited to automated findings**: a **human comment** — a
   ```
   <!-- fp-address agent=<codex|claude> head=<SHA> [re=<review|comment>:<id>[#F<k>]] [hold=1] [failed=1] [answers=comment:<id>] -->
   ```
-  - `head=<SHA>` is **informational** — the full PR head SHA at the moment the reply was posted: the post-push head when that pass pushed fixes, the unchanged head otherwise. It records which code the reply describes and gates nothing.
+  - `head=<SHA>` is **informational** — the full PR head SHA at the moment the reply was posted: the post-push head when that pass pushed fixes, the unchanged head otherwise. It records which code the reply describes and gates no thread state. Ship's merge-resume scan ([`../../ship/SKILL.md`](../../ship/SKILL.md) Recovery) reads it as resume evidence: a viewer reply at the PR's current head shows the address pass finished there.
   - `re=<review|comment>:<id>[#F<k>]` is the **source key** — **load-bearing on every top-level reply**, where GitHub gives no threading to pair a reply with what it answers. It names the source by shape and REST id: an automated summary finding → `re=review:<id>#F<k>` (Reviews-API summary) or `re=comment:<id>#F<k>` (fallback issue-comment summary), with the finding's `[F<k>]` ordinal; a human review summary → `re=review:<id>`; a human issue comment → `re=comment:<id>`. **Omitted on threaded inline replies** — the inline thread (`in_reply_to_id`) is the pairing there. The ids are controlled integers from the fetch (§7).
   - `agent=<codex|claude>` is **informational** — the runtime that posted: `agent=codex` when `$PLUGIN_ROOT` is set and `$CLAUDE_PLUGIN_ROOT` is not; otherwise `agent=claude`. It never gates a thread's state.
   - `hold=1` marks a **hold reply**: `address-review --hold-decisions` left this finding for the owner, and the reply states why, the options and how to answer. It is neither a fix claim nor a dismissal. With `--hold-decisions`, a held thread stays out of the work set whatever the head; a fix or answer reply, a newer human comment on an inline thread, or a top-level answer ends the hold. Without the flag the thread is triaged like any other.
