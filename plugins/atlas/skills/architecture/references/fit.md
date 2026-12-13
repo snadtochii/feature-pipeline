@@ -42,8 +42,10 @@ values [SKILL.md](../SKILL.md) §1 and §3 bound.
    - `sites`: an existing file, root-relative, `/`-separated, the line counted from 1, and what
      the edit there does.
    - `new_files`: a file the feature adds, and what it holds.
-   - `new_dependencies`: an import the feature adds between two modules that have none today,
-     by the graph's module ids as §3's print of [SKILL.md](../SKILL.md) §4 step 1 names them.
+   - `new_dependencies`: an import the feature adds between two modules that have none today.
+     Each end is a graph module id, as §3's print of [SKILL.md](../SKILL.md) §4 step 1 names
+     them; a new module candidate, the folder of a `new_files` entry that no module holds; or,
+     on a run with a scope, a module outside it.
    - Each list may be empty: `[]`.
 3. **No site found.** The feature cannot be placed in the code: the answer says so and names
    what was searched for, and its first question (§5) asks where the feature would land, with
@@ -88,9 +90,11 @@ newFiles.forEach((f, i) => {
   if (fs.statSync(join(graph.root, f.path), { throwIfNoEntry: false })) { problems.push(`exists already ${f.path}: list it under sites`); return; }
   placed.push({ at: `${f.path} (new)`, path: f.path, what: f.what, added: true });
 });
+const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
+const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end);
 deps.forEach((d, i) => {
   if (!d || typeof d.from !== "string" || typeof d.to !== "string") { problems.push(`new dependency ${i + 1}: needs from and to`); return; }
-  for (const end of [d.from, d.to]) { if (!moduleIds.has(end)) { problems.push(`no such module ${JSON.stringify(end)} in new dependency ${d.from} -> ${d.to}`); } }
+  for (const end of [d.from, d.to]) { if (outsideEnd(end) && !(usable(end) && outside(end))) { problems.push(`no such module ${JSON.stringify(end)} in new dependency ${d.from} -> ${d.to}: not a graph module, a new module candidate or a module outside the scope`); } }
   if (d.from === d.to) { problems.push(`new dependency ${d.from} -> ${d.to}: both ends are one module`); }
 });
 if (problems.length) { console.log(problems.join("\n")); process.exit(1); }
@@ -107,10 +111,15 @@ for (const p of placed) {
 console.log(`modules touched: ${touched.size} (${[...touched.keys()].join(", ") || "none"})`);
 if (outsidePaths.length) { console.log(`outside the scope: ${outsidePaths.join(", ")}`); }
 if (candidates.size) { console.log(`new module candidates: ${[...candidates].join(", ")}`); }
+const unchecked = (d) => [d.from, d.to].find(outsideEnd);
 const next = new Map(), today = new Set(g.edges.map((e) => `${e.from}\n${e.to}`));
-for (const e of [...g.edges, ...deps]) { if (!next.has(e.from)) { next.set(e.from, []); } if (!next.get(e.from).includes(e.to)) { next.get(e.from).push(e.to); } }
+for (const e of [...g.edges, ...deps.filter((d) => unchecked(d) === undefined)]) { if (!next.has(e.from)) { next.set(e.from, []); } if (!next.get(e.from).includes(e.to)) { next.get(e.from).push(e.to); } }
 for (const d of deps) {
+  const out = unchecked(d);
+  if (out !== undefined) { console.log(`new dependency ${d.from} -> ${d.to}: not checked (${out} is outside the scope, and the graph holds none of its imports)`); continue; }
   if (today.has(`${d.from}\n${d.to}`)) { console.log(`new dependency ${d.from} -> ${d.to}: exists already`); continue; }
+  const cycle = list(g.cycles).find((c) => c.includes(d.from) && c.includes(d.to));
+  if (cycle) { console.log(`new dependency ${d.from} -> ${d.to}: inside the existing cycle ${cycle.join(", ")}`); continue; }
   const back = new Map([[d.to, null]]), queue = [d.to];
   while (queue.length && !back.has(d.from)) { const v = queue.shift(); for (const w of next.get(v) || []) { if (!back.has(w)) { back.set(w, v); queue.push(w); } } }
   if (!back.has(d.from)) { console.log(`new dependency ${d.from} -> ${d.to}: no cycle`); continue; }
@@ -127,7 +136,8 @@ for (const [id, inGraph] of touched) {
 ```
 
 - **Exit 1** → each line names a problem in `sites.json`: a site with no file, a line past the
-  end, a closed file, a new file that already exists, a dependency end that is no graph module.
+  end, a closed file, a new file that already exists, a dependency end that is not a graph
+  module, a new module candidate or a module outside the scope.
   Fix `sites.json` with `Edit` and run the script again, until it exits 0. A line starting
   `rule mismatch:` is not one: the script's test-file and module rules, restated from
   [CONTRACT.md](../../../CONTRACT.md) §16 (Modules, Test files) as [SKILL.md](../SKILL.md) §5's
@@ -142,10 +152,16 @@ for (const [id, inGraph] of touched) {
     touched; or `new module candidate <id>`, a new file in a folder no module holds, which is a
     reason to step up (§4).
   - `modules touched: <n> (<ids>)`.
-  - `new dependency <from> -> <to>:` `no cycle`, `exists already`, or `closes the cycle`
-    followed by the modules it would join into a loop. Each is searched over today's edges and
-    every new dependency together, so two new imports that close a loop only jointly each
-    report it.
+  - `new dependency <from> -> <to>:` one of
+    - `no cycle`, or `closes the cycle` followed by the modules it would join into a loop. Each
+      is searched over today's edges and every checked new dependency together, so two new
+      imports that close a loop only jointly each report it;
+    - `exists already`;
+    - `inside the existing cycle` followed by its modules: both ends already sit in one cycle
+      of today's graph, which Show reports, so the import makes no new loop;
+    - `not checked (<id> is outside the scope, …)`: the graph holds none of that module's
+      imports, so no cycle through it can be searched. It goes on the "could not establish"
+      list.
   - `tests into <id>: <n> test files`, per touched graph module: the test files with an import
     of one of its files. On a run with a scope it ends `in the scope`: the graph lists only the
     scope's files, so a test file outside it is not counted (§5, No tests).
@@ -165,6 +181,10 @@ The verdict is one of four, read from §3's lines and from what the sites show:
 | Fits with a local change | One module touched, its interface unchanged, and something new inside it — name what. | 1 |
 | Needs an interface change | One module's interface changes, or two or three modules are touched; no dependency rule crossed and no cycle. | 1 |
 | Needs a new module or a changed dependency rule | A dependency rule crossed, a new dependency that closes a cycle, a new module candidate, more than three modules touched, or one rule that would be written in several places. | 2 |
+
+Only `closes the cycle` is a cycle the feature makes. `inside the existing cycle` is no step up:
+the loop is there today, and the answer names it as the cycle the import sits in. `not checked`
+raises no rung by itself.
 
 A **dependency rule** is one the intent list states ([SKILL.md](../SKILL.md) §2), with its source
 path and line. Where none is stated, today's direction between two modules stands in: a new
