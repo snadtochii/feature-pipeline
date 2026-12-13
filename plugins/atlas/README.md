@@ -135,8 +135,11 @@ assumptions.
 
 The terminal gets a text summary — the modules, the main arrows, the cycles — with no drawing
 in characters. The viewer opens on the module map, and the skill prints
-`/atlas:annotate --diagram <file>` for a round of notes on it. The working files are under
-`claudedocs/atlas/<timestamp>/`: the graph file, the fold file, the diagram documents and an
+`/atlas:annotate --diagram <file>` for a round of notes on it. The write-up ends with the shown
+views compiled to Mermaid by `cli.mjs diagram --mermaid` — a flowchart of each diagram and a
+sequence per scenario — which renders in a pull request or any Markdown reader; the agent never
+writes Mermaid itself. The working files are under `claudedocs/atlas/<timestamp>/`: the graph
+file, the fold file, the diagram documents, each view's compiled `<view>.mermaid.md` and an
 `architecture.md` write-up. At the end the skill offers to keep copies — each diagram as
 `docs/diagrams/<name>-<view>-<date>-<revision>.diagram.json`, the write-up as
 `docs/design/<name>-<date>-<revision>.md` — writes none unless asked, and never commits them.
@@ -163,7 +166,9 @@ Cancel or a signal, printing one JSON document with the notes file path.
 `node plugins/atlas/server/cli.mjs wait <url> --after <n>` blocks until a round after `<n>`
 is sent or the run ends. `node plugins/atlas/server/cli.mjs diagram --check <file> [--root <dir>]`
 checks a diagram file, reads the files its arrows cite as evidence under the root to check each
-cited line is there, and says whether the file is in canonical form, and
+cited line is there, and says whether the file is in canonical form,
+`node plugins/atlas/server/cli.mjs diagram --mermaid <file> --out <file> [--root <dir>]` runs
+the same checks and writes the diagram compiled to Mermaid as a Markdown fragment, and
 `node plugins/atlas/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
 for editing, saving each edit back to the file, so a committed diagram's changes show in
 `git diff` line by line.

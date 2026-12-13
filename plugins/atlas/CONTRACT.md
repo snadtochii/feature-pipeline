@@ -5,7 +5,8 @@ reviews code in the viewer. The contract fixes the verbs, their flags, the stdou
 output, the exit codes, resume, the notes-file schema, the anchor rule, the HTTP routes and
 their guards, the file-listing and reading rules, the seam between the skill and the
 server, the self-test, the overview document, the overview data verbs that produce it, the
-diagram document with the `diagram` verb that checks it and shows it, and the graph file with
+diagram document with the `diagram` verb that checks it, shows it and compiles it to its Mermaid
+projection, and the graph file with
 the `graph` verb that writes it. The implementation under `server/` and `ui/` is private and may change without
 changing this file. Header comments in `server/` and `ui/` explain mechanics only; where one
 restates a fact this file fixes and disagrees with it, this file governs.
@@ -27,6 +28,7 @@ node <plugin-root>/server/cli.mjs measure --root <dir> [--scope <path>]... --out
 node <plugin-root>/server/cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 node <plugin-root>/server/cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
 node <plugin-root>/server/cli.mjs diagram --check <file> [--root <dir>]
+node <plugin-root>/server/cli.mjs diagram --mermaid <file> --out <file> [--root <dir>]
 node <plugin-root>/server/cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <token>] [--no-open]
 node <plugin-root>/server/cli.mjs --self-test
 ```
@@ -34,7 +36,7 @@ node <plugin-root>/server/cli.mjs --self-test
 | Part | Meaning |
 |---|---|
 | `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
-| `annotate`, `wait`, `measure`, `graph`, `assemble`, `diagram` | The six verbs. `wait`, `measure`, `graph`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file and the evidence its arrows cite, and `diagram <file>` without `--check` starts a diagram session. |
+| `annotate`, `wait`, `measure`, `graph`, `assemble`, `diagram` | The six verbs. `wait`, `measure`, `graph`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has three forms: `diagram --check <file>` checks the file and the evidence its arrows cite, `diagram --mermaid <file> --out <file>` checks it the same way and writes its Mermaid projection (§17), and `diagram <file>` with neither flag starts a diagram session. |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |
 
@@ -94,6 +96,11 @@ resolves the root by the diagram session's rule below, reads each file an arrow 
 evidence under the reading rules (§10) and checks that the cited line is in it (§15), prints
 the diagram document (§2) and exits 0. It binds no port and writes nothing.
 
+`diagram --mermaid` validates its arguments (§3), runs `diagram --check`'s read, shape check,
+root and evidence check, compiles the document to its Mermaid projection (§17), writes it to
+`--out`, prints the Mermaid document (§2) and exits 0. It binds no port, writes nothing but
+`--out`, and never writes the diagram file.
+
 A diagram session (`diagram <file>`) is a run that shows the diagram in the viewer and saves
 the human's edits to the diagram file as they are made (§8, §15). It validates its arguments (§3), reads and checks the diagram file (§15), resolves the root —
 `--root` when given, else the top level of the git repository holding the diagram file's
@@ -107,7 +114,7 @@ fixed when the session starts, and the server writes nowhere else.
 ## §2 Output rules
 
 **stdout** carries exactly one JSON document on every handled exit, with two-space
-indentation and one trailing newline, and nothing else. It has one of nine shapes.
+indentation and one trailing newline, and nothing else. It has one of ten shapes.
 
 The result document, on exit 0 from `annotate`, printed once, when the run ends, with its keys
 in this order:
@@ -184,6 +191,15 @@ The diagram document, on exit 0 from `diagram --check`, with its keys in this or
 | `canonical` | `true` when the file's text is exactly the canonical form of its document (§15), `false` otherwise. |
 | `groups`, `boxes`, `arrows`, `walkthroughs` | The number of entries in each. |
 
+The Mermaid document, on exit 0 from `diagram --mermaid`, with its keys in this order:
+
+| Key | Value |
+|---|---|
+| `status` | `ok`. |
+| `file` | The absolute path of the diagram file compiled. |
+| `out` | The absolute path of the Mermaid file written (§17). |
+| `groups`, `boxes`, `arrows`, `walkthroughs` | The number of entries in each. |
+
 The diagram session document, on exit 0 from a diagram session (§1), printed once, when the
 session ends, with its keys in this order:
 
@@ -227,15 +243,16 @@ rest of the block is for the human; a caller may show it but does not parse it. 
 are written, they print one line per warning, `atlas: <verb>: <warning>` — a skipped or
 unparseable `tsconfig.json` for `measure` and `graph`, a dropped explorer block or a roles field set to
 `null` for `assemble` (§14). The lines are for the human; a caller may show them but does not
-parse them. A refused run prints none. `diagram --check` prints nothing on stderr.
+parse them. A refused run prints none. `diagram --check` and `diagram --mermaid` print nothing
+on stderr.
 
 ## §3 Exit codes
 
 | Code | Meaning | Document |
 |---|---|---|
-| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure`, `graph` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). A diagram session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, graph, assemble, diagram, diagram session, or self-test |
-| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure` and `graph`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15), or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` also when an evidence entry is refused (§15, "Evidence on disk"); a diagram session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
-| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `graph`: another positional argument, a missing or empty `--root` or `--out` (`graph needs --<flag>`, `bad --<flag>: empty`), a `--depth` that is not a whole number of 1 or more written in decimal digits without a leading zero, or that is above 2^53 − 1 (`bad --depth: <value>`), or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` given a value or given together with `--port`, `--token` or `--no-open` (`--check takes no flag but --root`), an empty `<file>` (`bad <file>: empty`), an empty `--root` (`bad --root: empty`), or, in a diagram session, a `--port` or `--token` refused as for `annotate`. | Error |
+| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure`, `graph` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). `diagram --mermaid`: the file passed the check and `--out` was written. A diagram session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, graph, assemble, diagram, Mermaid, diagram session, or self-test |
+| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure` and `graph`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15), or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` and `diagram --mermaid` also when an evidence entry is refused (§15, "Evidence on disk"); `diagram --mermaid` also when `--out` cannot be written (`could not write <file>: <code>`); a diagram session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
+| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `graph`: another positional argument, a missing or empty `--root` or `--out` (`graph needs --<flag>`, `bad --<flag>: empty`), a `--depth` that is not a whole number of 1 or more written in decimal digits without a leading zero, or that is above 2^53 − 1 (`bad --depth: <value>`), or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` and `--mermaid` given together (`--check and --mermaid are exclusive`), `--check` given a value or given together with `--port`, `--token` or `--no-open` (`--check takes no flag but --root`), `--mermaid` given a value or given together with one of those three (`--mermaid takes no flag but --root and --out`), `--out` given without `--mermaid` (`--out belongs to --mermaid`), an empty `<file>` (`bad <file>: empty`), with `--mermaid` a missing or empty `--out` (`diagram needs --out`, `bad --out: empty`), an empty `--root` (`bad --root: empty`), with `--mermaid` an `--out` that names the same file as `<file>` — the same resolved path, or an existing path reaching the same file through a link or another spelling (`bad --out: same file as <file>`), or, in a diagram session, a `--port` or `--token` refused as for `annotate`. | Error |
 
 `annotate`'s checks run in this order, and the first failure is the one reported: arguments
 and verb, then `--port`, then `--token`, then an empty `--overview`, then an empty
@@ -271,12 +288,16 @@ file exactly as it was. A roles file or explorer output that is missing or unrea
 is not a refusal (§14).
 
 `diagram`'s checks run in this order: its arguments parse, its positional arguments are
-exactly `diagram` and one `<file>`, `--check` is not given with `--port`, `--token` or
-`--no-open`, `<file>` is non-empty, then — in a diagram session — `--port` and `--token`, then
-an empty `--root`, then the read — not found, not a regular file, the size limit, the read
-itself, the JSON — and the shape check (§15), then the root, then — with `--check` — the
-evidence on disk (§15), or — in a diagram session — the port binding. A refused form writes
-nothing, so a refused file is left exactly as it was, and a refused session binds no port.
+exactly `diagram` and one `<file>`, `--check` and `--mermaid` are not given together, neither
+is given with `--port`, `--token` or `--no-open`, `--out` is not given without `--mermaid`,
+`<file>` is non-empty, then — in a diagram session — `--port` and `--token`, or — with
+`--mermaid` — `--out` given and non-empty, then an empty `--root`, then — with `--mermaid` —
+`--out` not naming the same file as `<file>`, then the read — not found, not a regular file, the size
+limit, the read itself, the JSON — and the shape check (§15), then the root, then — with
+`--check` or `--mermaid` — the evidence on disk (§15), or — in a diagram session — the port
+binding. A refused form writes nothing, so a refused file is left exactly as it was, and a
+refused session binds no port. `diagram --mermaid` writes `--out` once, after every check, so
+a refused run leaves an existing `--out` file exactly as it was.
 
 ## §4 Flags
 
@@ -290,9 +311,9 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--out <file>` | `<root>/claudedocs/atlas/<stamp>.json` | The notes file. `<stamp>` is the start time in UTC as `YYYY-MM-DDTHH-MM-SS`. A relative value resolves against the working directory. When the file exists, the run is a resume (§5). Missing parent directories are created on the first save. |
 | `--overview <file>` | none | An overview document (§13), served at `GET /api/overview` (§8). A relative value resolves against the working directory. The file is read and checked once, when the run starts and before the port is bound; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The file is never listed (§10). It applies on a fresh run and on a resume alike, and the notes file does not record it. |
 | `--diagram <file>` | none | A diagram file (§15), shown on the viewer's Diagram tab and served at `GET /api/diagram` (§8); the human's edits are saved to it as they are made, except while a round is out (`PUT /api/diagram`, §8), each round records its structural changes (§6), and its boxes and arrows take notes (§7). A relative value resolves against the working directory, and its diagram paths are relative to the run's root (§15). The file is read and checked once, when the run starts and before the listing; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The files its boxes link join the listing, and the file itself is never listed (§10). The notes file records its path (§6), and a resume reapplies it unless `--diagram` is given (§5). |
-| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§17). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
+| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§18). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
 | `--token <token>` | minted | 16 to 128 characters from `[A-Za-z0-9_-]`. When absent, the server mints 32 lowercase hexadecimal characters (16 random bytes). Setting it lets a caller know the viewer URL's fragment before the server prints it. |
-| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§17). |
+| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§18). |
 
 **`wait`** takes one positional argument and one flag:
 
@@ -329,23 +350,26 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--explorer-unavailable <reason>` | none | One line of text: why there is no explorer output, such as an explorer that is not installed or that failed. There are no candidates, and the notice gives this reason (§14). Exclusive with `--explorer`. |
 | `--out <file>` | required | Where the overview document (§13) is written. It may name the `--measurements` file, which is read in full first. |
 
-For these three verbs a relative path resolves against the working directory, missing parent
-directories are created, and each output is written to a temporary file in its directory and
+For these three verbs, and for `diagram --mermaid`'s `--out`, a relative path resolves against
+the working directory, missing parent directories are created, and each output is written to a temporary file in its directory and
 renamed over the target, as the notes file is (§6), so a reader never sees a partial file. A
 `measure` run never lists its own two outputs (§14), but a later run lists them when they lie
 under its root and scope, so they belong outside the root. A `graph` run never lists its own
 `--out`, and a later `graph` run takes a graph file for a node only when a scanned file imports
 it (§16), so a graph file may lie under the root.
 
-**`diagram`** takes one positional argument and up to five flags, in any order after the verb.
-`--check` selects the check form; without it the invocation is a diagram session (§1).
-`--root` belongs to both forms, and the other three flags to the session form only:
+**`diagram`** takes one positional argument and up to seven flags, in any order after the verb.
+`--check` selects the check form and `--mermaid` the Mermaid form; with neither the invocation
+is a diagram session (§1). `--root` belongs to every form, `--out` to the Mermaid form only,
+and the other three flags to the session form only:
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `<file>` | required | The diagram file (§15). A relative path resolves against the working directory. |
-| `--check` | off | Check the file and the evidence its arrows cite, and print the diagram document (§2). It takes no value and no other flag but `--root`. |
-| `--root <dir>` | see meaning | The directory the diagram's paths are relative to (§15), the one a diagram session reads its linked files from (§10) and the one `--check` reads evidence files from. When absent, the top level of the git repository holding the diagram file's directory, else that directory. A relative value resolves against the working directory; a value that is not an existing directory exits 1, an empty one exits 2. |
+| `--check` | off | Check the file and the evidence its arrows cite, and print the diagram document (§2). It takes no value and no other flag but `--root`. Exclusive with `--mermaid`. |
+| `--mermaid` | off | Check the file as `--check` does, write its Mermaid projection (§17) to `--out`, and print the Mermaid document (§2). It takes no value and no other flag but `--root` and `--out`. Exclusive with `--check`. |
+| `--out <file>` | required with `--mermaid` | Mermaid form only. Where the Mermaid projection is written, as for `graph`'s `--out`; it may not name the same file as `<file>`, by path, link or another spelling. |
+| `--root <dir>` | see meaning | The directory the diagram's paths are relative to (§15), the one a diagram session reads its linked files from (§10) and the one `--check` and `--mermaid` read evidence files from. When absent, the top level of the git repository holding the diagram file's directory, else that directory. A relative value resolves against the working directory; a value that is not an existing directory exits 1, an empty one exits 2. |
 | `--port <n>` | `0` | Session form only. As for `annotate`. |
 | `--token <token>` | minted | Session form only. As for `annotate`. |
 | `--no-open` | off | Session form only. As for `annotate`. |
@@ -474,7 +498,7 @@ Each note has exactly these fields; any other field on a note or on its anchor i
 
 | Field | Value |
 |---|---|
-| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§17). |
+| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§18). |
 | `anchor` | Where the note sits, by kind (below). |
 | `intent` | `change` or `question`. Any other value becomes `change`. |
 | `body` | The human's text. Required: a note without a string `body` is rejected. The server accepts an empty string; the viewer does not create empty notes. |
@@ -530,7 +554,7 @@ now to detect drift.
 **Saves carry the whole list.** A write that includes `annotations` replaces the list of
 unsent notes: a stored unsent note whose `id` is absent from the write is deleted, and a note
 whose `id` matches no stored note is a new note and goes through the checks above. A new note
-that fails them is left out of the list, and the write still answers `{"ok": true}` (§17) —
+that fails them is left out of the list, and the write still answers `{"ok": true}` (§18) —
 except a new `candidate`, `box` or `arrow` note whose anchor fails the anchor rule: a
 `candidate` whose `name` is not the `name` of a candidate in the run's overview, a `box` whose
 `id` is not the `id` of a box in the run's diagram, or an `arrow` whose `id` is not the `id` of
@@ -671,7 +695,7 @@ keeps the previous listing, and one that finds no files is served as an empty li
 - Either way, only regular files present on disk are listed. A symbolic link is never listed,
   and so never read, and the walk never descends into one. A scope path whose leading part is
   a linked directory is not resolved: git lists nothing beneath it, while the walk lists the
-  files beneath it even when they lie outside the root (§17). Reading still refuses them.
+  files beneath it even when they lie outside the root (§18). Reading still refuses them.
 - The run's own notes file (§6), the overview file `--overview` names (§13) and the run's
   diagram file (§4) are never listed, whatever their paths, so the notes file's first save
   under the root leaves the listing unchanged. The exclusion compares root-relative path text,
@@ -703,7 +727,8 @@ A refusal answers 200 with `binary: true`; its `reason` is display text. A liste
 longer exists — removed, or a parent folder replaced by a file — answers 404
 `{"error": "<p> no longer exists"}`; other read errors answer 500.
 
-`diagram --check` reads each file an arrow cites as evidence (§15) under these same rules,
+`diagram --check` and `diagram --mermaid` read each file an arrow cites as evidence (§15) under
+these same rules,
 though no listing holds those files. `measure` reads each listed file, and `graph` each node of
 its graph (§16), under these same rules.
 
@@ -760,7 +785,7 @@ its graph (§16), under these same rules.
    first; a 400
    `diagram <file>: <reason>` is fixed and sent once more. A 400 or 500
    applied nothing and may be sent again; a request whose outcome is unknown is not sent
-   again, since a repeat appends twice (§17, retried replies). A 409 means the run has ended
+   again, since a repeat appends twice (§18, retried replies). A 409 means the run has ended
    → step 9. Otherwise step 5, with `<n>` that round.
 8. **Finish.** When the human ends the review in the session rather than in the viewer, the
    skill calls `POST /api/finish` (§8) with the run's token, and starts no further wait.
@@ -837,7 +862,14 @@ over boxes and frames with a fit that centres and clamps, a diagram session's li
 evidence on disk of §15 — lines at a file's end accepted with and without a trailing newline
 and with CRLF, an inferred arrow and an arrow with no basis reading nothing, and each refusal
 (a missing file, a directory, a symbolic link out of the root, a binary file, a file over
-2 MiB, an empty file, a line past the end) with the first failing entry reported; the viewer's
+2 MiB, an empty file, a line past the end) with the first failing entry reported; the Mermaid
+projection of §17, each rule against a hand-written expected text — every kind's node shape, a
+subgraph per group with members and none for a group without, labelled, unlabelled and dashed
+`inferred` edges with a self-loop and parallel arrows, each walkthrough's sequence with its
+participants by first appearance, messages, notes over each step's span, a step with no arrow
+and a walkthrough with no arrow, every entry of the escape table in each text position with the
+`end` rule in sequence text only, ids minted by document order, and the same text from one
+document compiled twice and from non-canonical text, the document left unchanged; the viewer's
 diagram edits — each edit giving a document §15 accepts as it is and leaving its input
 unchanged, a relabel, a rename, a kind change and a move keeping an arrow's `basis`,
 `evidence` and `count`, a new arrow with exactly the five required keys, an edit that does not apply returning its input, a removed box taking its arrows,
@@ -1020,7 +1052,15 @@ repository and `--root` when given, serves the diagram and its listing, saves an
 canonical text of the edited document, and ends with exactly one diagram session document on
 Finish and on `SIGTERM`, writing only the saved diagram file, and a session with no save leaves
 the file byte for byte as it was; and its refusals of §3 — a refused file, a `--root` that is not a
-directory, and each invocation refusal — exit before a port is bound.
+directory, and each invocation refusal — exit before a port is bound; and `diagram --mermaid`
+exits 0 with the Mermaid document, its keys in order and nothing on stderr, writing the
+compiled projection byte for byte into a directory it creates, the same bytes again over an
+existing `--out` and from a non-canonical file under `--root`, no temporary file left and the
+diagram file unchanged, and its refusals of §3 — each invocation refusal, an `--out` naming
+`<file>` in an absolute and a relative spelling and through a symbolic link either way, a refused or missing file, an evidence entry
+not found under `--root`, an `--out` under a regular file and an `--out` naming a directory —
+exit with the error document and nothing on stderr, leaving `--out` absent or byte for byte as
+it was.
 
 It opens no browser, sends requests to `127.0.0.1` only, and binds no fixed port. It prints
 `{"cases": <n>, "ok": true}` and exits 0 when every case passes; otherwise it prints
@@ -1325,7 +1365,8 @@ session, its root (§1) — with `/` separators:
 a non-empty string with no `\`, not starting with `/` or with a drive letter and `:`, and with
 no empty, `.` or `..` segment, so none ends in `/`. The form is checked as text, for a box's
 `files` and for an evidence entry's `file`. Whether a box's file exists is not checked; whether
-an evidence file exists is checked by `diagram --check` alone (Evidence on disk, below).
+an evidence file exists is checked by `diagram --check` and `diagram --mermaid` alone (Evidence
+on disk, below).
 
 **Unknown keys** are refused at every level — the document, every entry and every step —
 unlike the overview document's (§13). Numbers are never read from strings.
@@ -1420,10 +1461,10 @@ between the last three in this order: `evidence` or `count` with no `basis`
 (`missing key <location>.evidence`), `<location>.evidence is not allowed on an inferred arrow`,
 and `<location>.count is not allowed unless basis is derived`.
 
-**Evidence on disk.** Only `diagram --check` reads the files that evidence cites: a session's
-start, a save and a reply's re-read check the shape alone, so a document a save accepts can
-fail `--check` once the code moves. After the whole document passes, `--check` resolves the
-root (§1) and, arrow by arrow and entry by entry, reads each cited file under the reading rules
+**Evidence on disk.** Only `diagram --check` and `diagram --mermaid` read the files that
+evidence cites: a session's start, a save and a reply's re-read check the shape alone, so a
+document a save accepts can fail `--check` once the code moves. After the whole document
+passes, either form resolves the root (§1) and, arrow by arrow and entry by entry, reads each cited file under the reading rules
 of §10, each distinct path once, and stops at the first entry that fails, with exit 1 and,
 after `diagram <file>: `, one of `<location>.file <path> is not found under <root>`,
 `<location>.file <path> is refused (<reason>)` with the reading rule's reason,
@@ -1526,7 +1567,131 @@ compact on its key's line. Every entry keeps the key order of the tables above:
 }
 ```
 
-## §17 Open questions
+## §17 Mermaid projection
+
+The Mermaid projection of a diagram document is Mermaid text compiled from it, for a pull
+request, a ticket or any Markdown reader that renders Mermaid. It is a projection: the diagram
+document (§15) stays the source, nothing reads the projection back, and the text is never
+edited by hand — a changed diagram is compiled again. `diagram --mermaid` (§1) compiles a
+document that passed `diagram --check`'s checks and writes the projection to `--out`. It uses
+two Mermaid diagram types, `flowchart` and `sequenceDiagram`, and adds no Mermaid library: the
+reader's tool renders the text. The same document always compiles to the same text, whatever
+the layout of the file it was read from.
+
+**The file** is a Markdown fragment, UTF-8, with `\n` line ends and one trailing newline. It
+holds, joined by one blank line: a fenced block opened by a line of three backticks and
+`mermaid` and closed by a line of three backticks, holding the flowchart; then, for each
+walkthrough in document order, the line `Scenario: <name>` and a fenced `mermaid` block holding
+its sequence.
+
+**Ids.** Mermaid ids are minted by document order and never taken from the document, since a
+document id may be a Mermaid keyword or hold characters Mermaid reads as syntax: the n-th box
+is `b<n>` and the n-th group `g<n>`, counting from 1. Every group counts, with members or
+without, so an empty group shifts no id.
+
+**The flowchart.** The first line is `flowchart TB`. Statements are indented two spaces, four
+inside a subgraph. The boxes with no group come first, in document order; then each group
+holding at least one box, in document order, as `subgraph g<n>["<label>"]`, its member boxes in
+document order, and `end`. A group with no member emits nothing. Each box is one node, its
+shape set by its kind, `<label>` its escaped label:
+
+| Kind | Node |
+|---|---|
+| `module` | `b<n>["<label>"]` |
+| `process` | `b<n>("<label>")` |
+| `agent` | `b<n>{{"<label>"}}` |
+| `actor` | `b<n>(("<label>"))` |
+| `store` | `b<n>[("<label>")]` |
+| `concept` | `b<n>(["<label>"])` |
+| `queue` | `b<n>[["<label>"]]` |
+| `external` | `b<n>>"<label>"]` |
+
+The arrows follow every node, in document order, one edge each: `b<i> --> b<j>`, or
+`b<i> -->|"<label>"| b<j>` when the arrow's label is not empty. An `inferred` arrow is drawn
+dashed, `b<i> -.-> b<j>` or `b<i> -.->|"<label>"| b<j>`; an arrow with another basis or none is
+solid. A self-loop and parallel arrows are edges like any other.
+
+**The sequence.** The first line is `sequenceDiagram`, and statements are indented two spaces.
+The participants are the boxes a walkthrough's arrows touch, in order of first appearance —
+step by step, arrow by arrow, an arrow's `from` before its `to` — each declared
+`participant b<n> as <label>`, or `actor b<n> as <label>` for an `actor` box. Then each step in
+order: one message per arrow in the step's order, `b<i>->>b<j>: <label>`, or
+`b<i>-->>b<j>: <label>` for an `inferred` arrow; then the step's text as a note,
+`Note over b<i>,b<j>: <text>`, with `b<i>` and `b<j>` the first and the last declared
+participant the step's arrows touch, or `Note over b<i>: <text>` when they touch one box. A step
+with no arrow puts its note over the walkthrough's first and last participant, or over its one
+participant. A walkthrough none of whose steps names an arrow touches no box: its one
+participant is `participant w as <name>`, the walkthrough's name escaped as a sequence text, and
+each step's note is `Note over w: <text>`.
+
+**Escaping.** Every label, message and note goes through one table, character by character,
+so a character an entity produces is never escaped again:
+
+| Character | Written as |
+|---|---|
+| `#` | `#35;` |
+| `"` | `#quot;` |
+| `;` | `#59;` |
+| `%` | `#37;` |
+| `&` | `#amp;` |
+| `<` | `#lt;` |
+| `>` | `#gt;` |
+| `` ` `` | `#96;` |
+| `\|` | `#124;` |
+| `[` `]` | `#91;` `#93;` |
+| `{` `}` | `#123;` `#125;` |
+| `(` `)` | `#40;` `#41;` |
+| `:` | `#58;` |
+| a line break — `\r\n`, `\n` or `\r` | `<br/>` |
+| any other character from U+0000 to U+001F, and U+007F | one space |
+
+Every other character, astral ones included, is written as it is. In a sequence, after the
+table, each whole word `end` in any letter case has its first letter written as its entity —
+`#101;nd`, `#69;nd`, `#69;ND` — so the word renders unchanged and is never read as the keyword;
+a word that only contains it, such as `ending`, is left as it is. A sequence text that is empty
+or only spaces after escaping, such as an arrow with an empty label, is written `#160;`. A
+flowchart edge with an empty label carries no label. Because no backtick survives the table, a
+compiled text cannot close its own fence, and because `<` and `>` become entities, a label
+cannot inject markup into a rendered label.
+
+**The `Scenario:` line** is Markdown, not Mermaid. In the walkthrough's name a line break or
+any other character from U+0000 to U+001F, and U+007F, becomes one space; `&`, `<` and `>`
+become `&amp;`, `&lt;` and `&gt;`; and each of `` \ ` * _ [ ] # | ~ `` gets a backslash before
+it.
+
+**Not compiled.** A box's `files`, `x` and `y`, and an arrow's `why`, `evidence` and `count`,
+are not part of the projection; an arrow's `basis` shows only as a dashed `inferred` edge or
+message.
+
+A schematic file for a document with one group of two boxes, one ungrouped box, two arrows and
+one walkthrough:
+
+````markdown
+```mermaid
+flowchart TB
+  b3("<label>")
+  subgraph g1["<label>"]
+    b1["<label>"]
+    b2[("<label>")]
+  end
+  b3 -->|"<label>"| b1
+  b1 -.-> b2
+```
+
+Scenario: <name>
+
+```mermaid
+sequenceDiagram
+  participant b3 as <label>
+  participant b1 as <label>
+  participant b2 as <label>
+  b3->>b1: <label>
+  b1-->>b2: #160;
+  Note over b3,b2: <text>
+```
+````
+
+## §18 Open questions
 
 What this contract leaves undecided, each as a question.
 
@@ -1569,3 +1734,12 @@ What this contract leaves undecided, each as a question.
 - **Re-listing between reply posts.** The listing is recomputed only after a reply post (§10),
   so a file the human creates between rounds is listed only once the agent next replies, and a
   run whose agent never replies keeps its start-time listing. Should a Send recompute it too?
+- **No renderer checks the projection.** The self-test proves §17's rules against hand-written
+  text, not that a Mermaid renderer accepts it. Three constructs Mermaid's syntax pages do not
+  show are accepted by its normative grammars on the `develop` branch of `mermaid-js/mermaid`: a
+  subgraph id with a quoted label (`subgraph g1["…"]`), by the `Subgraph` rule's
+  `[ SQS text SQE ]` with `text` a `STR`, in `packages/diagram-flowchart/grammar/flowchart.ebnf`;
+  and an entity standing for one letter of a word (`#101;nd`) and `#160;` as a blank message, by
+  `TXT` and `restOfLine` taking `#\w+;` as opaque text, in
+  `packages/diagram-sequence/grammar/sequence.ebnf`. Should a render pass check the compiled text
+  against a renderer, and should the compiler change if one fails?

@@ -24,7 +24,11 @@
 // box taking its arrows, the order, inputs untouched), the bounds and the fit transform, a
 // diagram session's listing of linked regular files only, and `diagram --check`'s evidence on
 // disk (each refusal, the first failing entry reported, an arrow without evidence reading
-// nothing). It checks the viewer's diagram edits:
+// nothing). It checks the Mermaid projection: the flowchart's node shape per kind, a subgraph per
+// group with members, labelled, unlabelled and dashed inferred edges, each walkthrough's sequence
+// with its participants by first appearance, messages and notes, a walkthrough with no arrow, the
+// escaping of every text position with the `end` rule in sequence text, minted ids, and the same
+// document compiling to the same text. It checks the viewer's diagram edits:
 // each edit checked and its input untouched, an arrow's basis, evidence and count kept, removals cleaning walkthrough steps, ids, the group
 // a dropped box lands in, the layouts, the positions an edit writes, and the save ordering with its failures. It checks
 // the diagram canvas's gestures over a fake canvas: what a click and a double-click report, a
@@ -72,8 +76,10 @@
 // the command's own refusals (children that must exit before serving, `wait`'s invocation
 // refusals, each `--overview` refusal leaving `--out` as it was, the `measure`, `graph` and
 // `assemble` refusals writing nothing, `diagram --check` exiting 0, 1 and 2 with the file
-// left as it was and checking evidence under its default and given root, and a diagram
-// session's refusals exiting before binding) and end-to-end runs:
+// left as it was and checking evidence under its default and given root, the `diagram
+// --mermaid` refusals writing nothing and leaving an existing --out as it was, and a diagram
+// session's refusals exiting before binding) and end-to-end runs: `diagram --mermaid` writing
+// the compiled fragment byte for byte, from canonical and non-canonical text alike,
 // a diagram session's stderr block, root default and override, a save writing the canonical
 // text, and its document on Finish and on SIGTERM with nothing else written, a submit, a `wait` child, finish,
 // and exactly one result document, a run ended by SIGTERM, a run serving its overview and
@@ -102,6 +108,7 @@ import { assembleOverview, readMeasurement, readOptional, serialiseOverview } fr
 import { buildGraph, collapseGraph, cyclesOf, isTestPath, moduleOf, serialiseGraph } from './graph.mjs';
 import { FILE_KINDS, createResolver, parseJsonc, scanImports } from './imports.mjs';
 import { countLines, detectWidth, indentation, measureScope } from './measure.mjs';
+import { compileMermaid } from './mermaid.mjs';
 import { MAX_OVERVIEW_BYTES, checkOverview, readOverview } from './overview.mjs';
 import { startServer } from './server.mjs';
 import { RunError, createSession, finishRun, postReplies, readStored, restoreSession, roundOut, saveSession, scopePath, sendRound, writeAtomic } from './session.mjs';
@@ -665,6 +672,29 @@ const DIAGRAM_FIXTURE_TEXT = [
   '    }',
   '  ]',
   '}',
+  '',
+].join('\n');
+
+const DIAGRAM_FIXTURE_MERMAID = [
+  '```mermaid',
+  'flowchart TB',
+  '  b2{{"annotate skill"}}',
+  '  subgraph g1["Server"]',
+  '    b1("cli.mjs")',
+  '  end',
+  '  b2 -->|"starts"| b1',
+  '```',
+  '',
+  'Scenario: Starting a review',
+  '',
+  '```mermaid',
+  'sequenceDiagram',
+  '  participant b2 as annotate skill',
+  '  participant b1 as cli.mjs',
+  '  b2->>b1: starts',
+  '  Note over b2,b1: The skill starts the server.',
+  '  Note over b2,b1: It waits.',
+  '```',
   '',
 ].join('\n');
 
@@ -2373,6 +2403,201 @@ const CASES = [
       `diagram ${file}: arrows[1].evidence[0].file missing.js is not found under ${root}`,
     );
   })],
+  ['mermaid: the flowchart draws each kind, a subgraph per group with members, and inferred edges dashed', async () => {
+    const { checkDiagram } = await loadDiagramModel();
+    const doc = checkDiagram(diagramOf({
+      groups: [{ id: 'core', label: 'Core' }, { id: 'none', label: 'None' }, { id: 'edge', label: 'Edge' }],
+      boxes: [
+        diagramBox('m', { group: 'core' }),
+        diagramBox('p', { kind: 'process' }),
+        diagramBox('a', { kind: 'agent', group: 'edge' }),
+        diagramBox('u', { kind: 'actor' }),
+        diagramBox('s', { kind: 'store', group: 'core' }),
+        diagramBox('c', { kind: 'concept' }),
+        diagramBox('q', { kind: 'queue' }),
+        diagramBox('e', { kind: 'external' }),
+      ],
+      arrows: [
+        diagramArrow('calls', 'm', 'p', { label: 'calls' }),
+        diagramArrow('plain', 'p', 'a'),
+        diagramArrow('guess', 'a', 'u', { label: 'maybe', basis: 'inferred' }),
+        diagramArrow('hunch', 'u', 's', { basis: 'inferred' }),
+        diagramArrow('seen', 's', 'c', { label: 'reads', basis: 'derived', evidence: [{ file: 'src/s.js', line: 2 }], count: 2 }),
+        diagramArrow('retry', 'q', 'q', { label: 'retries' }),
+        diagramArrow('one', 'c', 'e', { label: 'first' }),
+        diagramArrow('two', 'c', 'e', { label: 'second' }),
+      ],
+    }));
+    assertEqual(compileMermaid(doc), [
+      '```mermaid',
+      'flowchart TB',
+      '  b2("P")',
+      '  b4(("U"))',
+      '  b6(["C"])',
+      '  b7[["Q"]]',
+      '  b8>"E"]',
+      '  subgraph g1["Core"]',
+      '    b1["M"]',
+      '    b5[("S")]',
+      '  end',
+      '  subgraph g3["Edge"]',
+      '    b3{{"A"}}',
+      '  end',
+      '  b1 -->|"calls"| b2',
+      '  b2 --> b3',
+      '  b3 -.->|"maybe"| b4',
+      '  b4 -.-> b5',
+      '  b5 -->|"reads"| b6',
+      '  b7 -->|"retries"| b7',
+      '  b6 -->|"first"| b8',
+      '  b6 -->|"second"| b8',
+      '```',
+      '',
+    ].join('\n'), 'every kind, groups, labels, bases, a self-loop and parallel arrows');
+    const unarrowed = checkDiagram(diagramOf({ groups: [{ id: 'lone', label: 'Lone' }], boxes: [diagramBox('a'), diagramBox('b', { kind: 'store' })] }));
+    assertEqual(compileMermaid(unarrowed), '```mermaid\nflowchart TB\n  b1["A"]\n  b2[("B")]\n```\n', 'only empty groups and no arrows');
+    assertEqual(compileMermaid(diagramOf({})), '```mermaid\nflowchart TB\n```\n', 'an empty document');
+  }],
+  ['mermaid: each walkthrough compiles to a sequence of its participants, messages and notes', async () => {
+    const { checkDiagram } = await loadDiagramModel();
+    const doc = checkDiagram(diagramOf({
+      boxes: [
+        diagramBox('web', { label: 'Web' }),
+        diagramBox('db', { label: 'DB', kind: 'store' }),
+        diagramBox('user', { label: 'User', kind: 'actor' }),
+        diagramBox('log', { label: 'Log' }),
+      ],
+      arrows: [
+        diagramArrow('ask', 'user', 'web', { label: 'asks' }),
+        diagramArrow('read', 'web', 'db', { label: 'reads', basis: 'derived', evidence: [{ file: 'src/web.js', line: 3 }] }),
+        diagramArrow('answer', 'db', 'web', { label: 'answers', basis: 'inferred' }),
+        diagramArrow('tick', 'web', 'web'),
+      ],
+      walkthroughs: [
+        {
+          name: 'Asking',
+          steps: [
+            { arrows: ['ask', 'read'], text: 'The user asks and the web reads.' },
+            { arrows: [], text: 'Nothing moves.' },
+            { arrows: ['answer', 'tick'], text: 'It answers and ticks.' },
+            { arrows: ['read', 'ask'], text: 'The web reads, then the user asks.' },
+          ],
+        },
+        { name: 'Ticking', steps: [{ arrows: ['tick'], text: 'One tick.' }, { arrows: [], text: 'Then rest.' }] },
+        { name: 'Idle: the end', steps: [{ arrows: [], text: 'Nothing.' }, { arrows: [], text: 'Still nothing.' }] },
+      ],
+    }));
+    assertEqual(compileMermaid(doc), [
+      '```mermaid',
+      'flowchart TB',
+      '  b1["Web"]',
+      '  b2[("DB")]',
+      '  b3(("User"))',
+      '  b4["Log"]',
+      '  b3 -->|"asks"| b1',
+      '  b1 -->|"reads"| b2',
+      '  b2 -.->|"answers"| b1',
+      '  b1 --> b1',
+      '```',
+      '',
+      'Scenario: Asking',
+      '',
+      '```mermaid',
+      'sequenceDiagram',
+      '  actor b3 as User',
+      '  participant b1 as Web',
+      '  participant b2 as DB',
+      '  b3->>b1: asks',
+      '  b1->>b2: reads',
+      '  Note over b3,b2: The user asks and the web reads.',
+      '  Note over b3,b2: Nothing moves.',
+      '  b2-->>b1: answers',
+      '  b1->>b1: #160;',
+      '  Note over b1,b2: It answers and ticks.',
+      '  b1->>b2: reads',
+      '  b3->>b1: asks',
+      '  Note over b3,b2: The web reads, then the user asks.',
+      '```',
+      '',
+      'Scenario: Ticking',
+      '',
+      '```mermaid',
+      'sequenceDiagram',
+      '  participant b1 as Web',
+      '  b1->>b1: #160;',
+      '  Note over b1: One tick.',
+      '  Note over b1: Then rest.',
+      '```',
+      '',
+      'Scenario: Idle: the end',
+      '',
+      '```mermaid',
+      'sequenceDiagram',
+      '  participant w as Idle#58; the #101;nd',
+      '  Note over w: Nothing.',
+      '  Note over w: Still nothing.',
+      '```',
+      '',
+    ].join('\n'), 'participants by first appearance, messages, notes over each step\'s declared span and a walkthrough with no arrow');
+  }],
+  ['mermaid: every label, message, note and scenario name is escaped, and document ids never reach the text', async () => {
+    const { checkDiagram } = await loadDiagramModel();
+    const doc = checkDiagram(diagramOf({
+      groups: [{ id: 'g', label: '#;%%<b>&:' }],
+      boxes: [
+        diagramBox('end', { label: 'Say "hi" [now] {x} (y)' }),
+        diagramBox('x.y-z', { label: 'a|b`c😀' }),
+        diagramBox('o1', { label: 'one\ntwo\r\nthree\rfour\tfive', group: 'g' }),
+      ],
+      arrows: [
+        diagramArrow('e1', 'end', 'x.y-z', { label: 'the end, End, ending' }),
+        diagramArrow('e2', 'x.y-z', 'o1', { label: 'END: <i>' }),
+        diagramArrow('e3', 'o1', 'o1', { label: '  ' }),
+      ],
+      walkthroughs: [{
+        name: 'Say "hi" `now` *bold* _x_ [a] #1 | ~ \\ & <b>\nnext',
+        steps: [{ arrows: ['e1', 'e2'], text: 'end\u0001of "it";\tdone 😀' }, { arrows: ['e3'], text: 'Then end.' }],
+      }],
+    }));
+    assertEqual(compileMermaid(doc), [
+      '```mermaid',
+      'flowchart TB',
+      '  b1["Say #quot;hi#quot; #91;now#93; #123;x#125; #40;y#41;"]',
+      '  b2["a#124;b#96;c😀"]',
+      '  subgraph g1["#35;#59;#37;#37;#lt;b#gt;#amp;#58;"]',
+      '    b3["one<br/>two<br/>three<br/>four five"]',
+      '  end',
+      '  b1 -->|"the end, End, ending"| b2',
+      '  b2 -->|"END#58; #lt;i#gt;"| b3',
+      '  b3 -->|"  "| b3',
+      '```',
+      '',
+      'Scenario: Say "hi" \\`now\\` \\*bold\\* \\_x\\_ \\[a\\] \\#1 \\| \\~ \\\\ &amp; &lt;b&gt; next',
+      '',
+      '```mermaid',
+      'sequenceDiagram',
+      '  participant b1 as Say #quot;hi#quot; #91;now#93; #123;x#125; #40;y#41;',
+      '  participant b2 as a#124;b#96;c😀',
+      '  participant b3 as one<br/>two<br/>three<br/>four five',
+      '  b1->>b2: the #101;nd, #69;nd, ending',
+      '  b2->>b3: #69;ND#58; #lt;i#gt;',
+      '  Note over b1,b3: #101;nd of #quot;it#quot;#59; done 😀',
+      '  b3->>b3: #160;',
+      '  Note over b3: Then #101;nd.',
+      '```',
+      '',
+    ].join('\n'), 'the escape table, the end rule in sequence text only, and minted ids');
+  }],
+  ['mermaid: the same document always compiles to the same text', async () => {
+    const { checkDiagram } = await loadDiagramModel();
+    const canonical = checkDiagram(JSON.parse(DIAGRAM_FIXTURE_TEXT));
+    const before = structuredClone(canonical);
+    assertEqual(compileMermaid(canonical), DIAGRAM_FIXTURE_MERMAID, 'the fixture compiled');
+    assertEqual(compileMermaid(canonical), compileMermaid(canonical), 'two compiles of one document');
+    assertEqual(canonical, before, 'the compiled document is left as it was');
+    const scrambled = checkDiagram(JSON.parse(`\n${JSON.stringify(diagramFixture(), null, 3)}\n\n`));
+    assertEqual(compileMermaid(scrambled), DIAGRAM_FIXTURE_MERMAID, 'a document read from non-canonical text');
+  }],
   ['diagram session: the server serves the diagram with no notes session, and Finish ends it', async () => {
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramOf({ boxes: [diagramBox('a', { files: ['a.txt', 'gone.txt'] })] }));
@@ -4585,6 +4810,82 @@ const CASES = [
     assertEqual(fs.readdirSync(plain).sort(), ['src', 'x.diagram.json'], 'files in the plain directory after diagram --check');
     assert(fs.readFileSync(inRepo, 'utf8') === citing('src/a.js', 3), 'diagram --check changed the file');
   })],
+  ['cli: diagram --mermaid writes --out and prints its document', () => withTemp((dir) => {
+    const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);
+    const out = path.join(dir, 'new', 'good.mermaid.md');
+    const expected = { status: 'ok', file: good, out, groups: 2, boxes: 2, arrows: 1, walkthroughs: 1 };
+    for (const args of [['diagram', '--mermaid', good, '--out', out], ['diagram', good, '--out', out, '--mermaid']]) {
+      const res = runCli(args);
+      assert(res.status === 0, `${args.join(' ')} exited ${res.status}: ${res.stdout}`);
+      assertEqual(res.doc, expected, `the diagram --mermaid document for ${args.join(' ')}`);
+      assertEqual(Object.keys(res.doc), ['status', 'file', 'out', 'groups', 'boxes', 'arrows', 'walkthroughs'], 'diagram --mermaid document key order');
+      assert(res.stdout.endsWith('}\n') && !res.stdout.endsWith('\n\n'), 'the diagram --mermaid document has not one trailing newline');
+      assertEqual(res.stderr, '', 'diagram --mermaid stderr');
+      assert(fs.readFileSync(out, 'utf8') === DIAGRAM_FIXTURE_MERMAID, `the compiled --out of ${args.join(' ')}: ${fs.readFileSync(out, 'utf8')}`);
+    }
+    const pretty = write(dir, 'pretty.diagram.json', `${JSON.stringify(JSON.parse(DIAGRAM_FIXTURE_TEXT), null, 2)}\n`);
+    const prettyOut = path.join(dir, 'pretty.mermaid.md');
+    const res = runCli(['diagram', '--mermaid', '--root', dir, pretty, '--out', prettyOut]);
+    assert(res.status === 0, `diagram --mermaid on a non-canonical file exited ${res.status}: ${res.stdout}`);
+    assertEqual(res.doc, { ...expected, file: pretty, out: prettyOut }, 'the document for a non-canonical file under --root');
+    assert(fs.readFileSync(prettyOut, 'utf8') === DIAGRAM_FIXTURE_MERMAID, 'a non-canonical file compiled to other text');
+    assert(fs.readFileSync(good, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'diagram --mermaid changed the diagram file');
+    assertEqual(fs.readdirSync(dir).sort(), ['good.diagram.json', 'new', 'pretty.diagram.json', 'pretty.mermaid.md'], 'files after diagram --mermaid');
+    assertEqual(fs.readdirSync(path.join(dir, 'new')), ['good.mermaid.md'], 'files beside the written --out');
+  })],
+  ['cli: diagram --mermaid refusals write nothing', () => withTemp((dir) => {
+    const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);
+    const unknown = diagramFixture();
+    unknown.arrows[0].weight = 2;
+    const refused = write(dir, 'refused.diagram.json', JSON.stringify(unknown));
+    const citing = diagramFixture();
+    Object.assign(citing.arrows[0], { basis: 'asserted', evidence: [{ file: 'src/a.js', line: 1 }] });
+    const cited = write(dir, 'cited.diagram.json', JSON.stringify(citing));
+    const missing = path.join(dir, 'missing.diagram.json');
+    const linked = path.join(dir, 'linked.diagram.json');
+    fs.symlinkSync(good, linked);
+    const out = path.join(dir, 'out.mermaid.md');
+    const noFlag = '--mermaid takes no flag but --root and --out';
+    for (const [args, code, fragment] of [
+      [['diagram', '--check', '--mermaid', good, '--out', out], 2, '--check and --mermaid are exclusive'],
+      [['diagram', '--mermaid', good, '--out', out, '--port', '0'], 2, noFlag],
+      [['diagram', '--mermaid', good, '--out', out, '--token', TOKEN], 2, noFlag],
+      [['diagram', '--mermaid', good, '--out', out, '--no-open'], 2, noFlag],
+      [['diagram', '--check', good, '--out', out], 2, '--out belongs to --mermaid'],
+      [['diagram', '--mermaid', good], 2, 'diagram needs --out'],
+      [['diagram', '--mermaid', good, '--out='], 2, 'bad --out: empty'],
+      [['diagram', '--mermaid', good, '--out', good], 2, 'bad --out: same file as <file>'],
+      [['diagram', '--mermaid', good, '--out', path.relative(process.cwd(), good)], 2, 'bad --out: same file as <file>'],
+      [['diagram', '--mermaid', linked, '--out', good], 2, 'bad --out: same file as <file>'],
+      [['diagram', '--mermaid', good, '--out', linked], 2, 'bad --out: same file as <file>'],
+      [['diagram', '--mermaid', good, '--out', out, '--root='], 2, 'bad --root: empty'],
+      [['diagram', '--mermaid', '', '--out', out], 2, 'bad <file>: empty'],
+      [['diagram', '--mermaid', '--out', out], 2, 'usage: cli.mjs diagram --check <file>'],
+      [['diagram', '--mermaid', good, '--out', out, '--wide'], 2, "'--wide'"],
+      [['diagram', '--mermaid', refused, '--out', out], 1, `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', '--mermaid', missing, '--out', out], 1, `diagram ${missing}: not found`],
+      [['diagram', '--mermaid', '--root', dir, cited, '--out', out], 1, `diagram ${cited}: arrows[0].evidence[0].file src/a.js is not found under ${dir}`],
+    ]) {
+      const res = runCli(args);
+      assertErrorDoc(res, code, fragment, JSON.stringify(args));
+      assertEqual(res.stderr, '', `stderr of ${JSON.stringify(args)}`);
+      assert(!fs.existsSync(out), `${JSON.stringify(args)} wrote --out`);
+    }
+    const blocked = path.join(good, 'out.mermaid.md');
+    assertErrorDoc(runCli(['diagram', '--mermaid', good, '--out', blocked]), 1, `could not write ${blocked}`, 'an --out whose parent is a regular file');
+    const folder = path.join(dir, 'folder');
+    fs.mkdirSync(folder);
+    assertErrorDoc(runCli(['diagram', '--mermaid', good, '--out', folder]), 1, `could not write ${folder}`, 'an --out naming a directory');
+    assertEqual(fs.readdirSync(folder), [], 'files in the directory --out named');
+    const kept = 'kept\n';
+    fs.writeFileSync(out, kept);
+    assertErrorDoc(runCli(['diagram', '--mermaid', refused, '--out', out]), 1, 'arrows[0] has unknown key weight', 'a refused file over an existing --out');
+    assertErrorDoc(runCli(['diagram', '--mermaid', good, '--out', out, '--no-open']), 2, noFlag, 'a refused invocation over an existing --out');
+    assert(fs.readFileSync(out, 'utf8') === kept, 'a refused diagram --mermaid rewrote --out');
+    assert(fs.readFileSync(good, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'a refused diagram --mermaid changed the diagram file');
+    assert(fs.lstatSync(linked).isSymbolicLink(), 'a refused diagram --mermaid replaced the link to the diagram file');
+    assertEqual(fs.readdirSync(dir).sort(), ['cited.diagram.json', 'folder', 'good.diagram.json', 'linked.diagram.json', 'out.mermaid.md', 'refused.diagram.json'], 'files after the diagram --mermaid refusals');
+  })],
   ['cli: a diagram session serves the file under its root and prints one document when it ends', () => withTemp(async (dir) => {
     const repo = path.join(dir, 'repo');
     write(repo, 'a.txt', 'a\n');
@@ -4662,7 +4963,9 @@ const CASES = [
       [['diagram', good, '--port', '70000', '--no-open'], 'bad --port 70000'],
       [['diagram', good, '--token', 'short', '--no-open'], 'bad --token'],
       [['diagram', good, '--scope', 'x', '--no-open'], "'--scope'"],
-      [['diagram', good, '--out', 'x', '--no-open'], "'--out'"],
+      [['diagram', good, '--out', 'x', '--no-open'], '--out belongs to --mermaid'],
+      [['diagram', '--check', '--mermaid', good], '--check and --mermaid are exclusive'],
+      [['diagram', '--mermaid', good, '--out', 'x', '--no-open'], '--mermaid takes no flag but --root and --out'],
     ]) {
       assertErrorDoc(runCli(args), 2, fragment, JSON.stringify(args));
     }
