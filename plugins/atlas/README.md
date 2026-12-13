@@ -17,7 +17,9 @@ A second skill, `architecture`, maps a codebase's modules, their dependencies an
 checked diagrams, every arrow tied to the code, and opens the map in the same viewer
 ([Architecture](#architecture)). Given a feature, it says instead whether that structure fits
 it, and proposes the smallest change that makes it fit, shown against the current map
-([Fit](#fit)).
+([Fit](#fit)). Given a description of an application that is not built yet, it proposes a
+module structure for it, drawn as the same views with every arrow marked as a belief
+([New](#new)).
 
 Claude Code only (each skill runs the server as a background Bash command). The server uses
 Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (see
@@ -44,6 +46,7 @@ Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (se
 /atlas:architecture src                        # module map of one folder
 /atlas:architecture src --feature "export the report as a spreadsheet"   # does the structure fit this feature?
 /atlas:architecture --feature docs/specs/export.md                       # the same, from a spec or ticket file
+/atlas:architecture app --new "a small web shop for one bakery"          # propose a structure for an app not built yet
 ```
 
 The viewer opens at the URL the server prints, `http://127.0.0.1:<port>/#<token>` — a free
@@ -207,6 +210,52 @@ Fit's own steps are [skills/architecture/references/fit.md](skills/architecture/
 the proposal rules any rung-2 answer follows are [references/proposal.md](references/proposal.md),
 and the critic is [agents/design-critic.md](agents/design-critic.md).
 
+#### New
+
+`/atlas:architecture [path ...] --new <text | file>` proposes a module structure for an
+application that is not built yet, from a description given as prose or as a file. A path,
+when given, names a folder the application will occupy and need not exist. `--new` and
+`--feature` are not combined. In a repository that already has source, the skill says so before
+anything else and asks whether you meant Fit.
+
+It reads what the repository already fixes — the intent documents and the root manifests, never
+source files — then asks its intake once: what the application does, for whom and what is out
+of scope; what is fixed; which data it owns; what is most likely to change; and which decisions
+would be hard to undo. A question the description already answers is skipped. Each question
+carries a recommended answer and what the answer changes; with no answer the skill goes on with
+marked assumptions and says which recommendations depend on them.
+
+Module boundaries follow the domain nouns and what is likely to change, not the processing
+steps. The default is one deployable with domain-oriented top-level modules, layered inside
+only where a module needs it; a departure names the criterion that justifies it. The skill
+offers two or three shapes, the simplest that meets the stated goals among them, each with what
+it gives up, and marks each decision reversible or one-way, spending the write-up's length on
+the one-way ones. What is deliberately deferred goes in the deferred table with its trigger.
+Splitting into services, adding a queue or adding a store is named as a system-design question
+and left open. Left out by design: extension points and abstraction layers for needs nobody
+stated, ports and adapters around every module, provisions for growth nobody has evidence of,
+and class lists, method signatures and full schemas.
+
+The chosen shape is drawn as Show's views — context, module map, scenarios walked through the
+modules, crosscutting concepts and decisions — with no facts table, since there is no code to
+measure. Every box lists no files and every arrow is `inferred`, drawn dashed: no code exists,
+so each arrow is the skill's belief, and a later Show of the built code can be read against it
+arrow by arrow. Every diagram passes `cli.mjs diagram --check` before it is shown. That check,
+the compile to Mermaid and the append to the write-up are what scripts do; the shapes, the
+boundaries and the dependency rules are the model's judgement. The dependency rules between
+modules are stated in words, each offered as a check in the project's own tooling where the
+chosen stack has one built in; the skill writes no configuration for them.
+
+The write-up, `new.md`, follows the proposal skeleton, and `atlas:design-critic` reads it and
+answers its five questions; the answer is shown beside the proposal, not applied. Versions,
+limits and prices are looked up, never stated from memory, and a library or service choice is
+handed to `/stack-first:stack-first` where that plugin is installed. At the end the viewer opens
+on the module map, and the skill asks once whether to keep copies and, for a decision that is
+one-way, surprising and a real trade-off, whether to write a decision record. It writes neither
+unless asked, and never commits. New writes no application code and no project scaffolding.
+
+New's own steps are [skills/architecture/references/new.md](skills/architecture/references/new.md).
+
 ## Standalone
 
 ```bash
@@ -267,7 +316,7 @@ bullet says what happens when it is missing.
   notice says candidates need the deepen plugin; measurements and file roles are unaffected.
   For `architecture --feature`, it is what the printed `/deepen:run --pin` line runs. Not
   installed → a structural change that should land first is described in words.
-- **`stack-first`** — optional, for `architecture --feature`: a library or service choice is
+- **`stack-first`** — optional, for `architecture --feature` and `--new`: a library or service choice is
   printed as a `/stack-first:stack-first` line for you to run. Not installed → the answer says
   the choice is open.
 - **`mattpocock-skills`** — optional, for `--overview`: its `codebase-design` skill gives the

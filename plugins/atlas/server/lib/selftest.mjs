@@ -2768,6 +2768,37 @@ const CASES = [
     assertEqual(compileMermaid(unarrowed), '```mermaid\nflowchart TB\n  b1["A"]\n  b2[("B")]\n```\n', 'only empty groups and no arrows');
     assertEqual(compileMermaid(diagramOf({})), '```mermaid\nflowchart TB\n```\n', 'an empty document');
   }],
+  ['diagram: a design from nothing — every box with no files, every arrow inferred — passes the check and compiles', () => withTemp(async (dir) => {
+    const { checkDiagram, serializeDiagram } = await loadDiagramModel();
+    const { checkEvidence, linkedFiles } = await loadDiagramReader();
+    const root = path.join(dir, 'empty');
+    fs.mkdirSync(root);
+    const doc = checkDiagram(diagramOf({
+      boxes: [
+        diagramBox('orders', { label: 'Orders' }),
+        diagramBox('app', { label: 'App', kind: 'process' }),
+        diagramBox('payments', { label: 'Payments', kind: 'external' }),
+      ],
+      arrows: [
+        diagramArrow('app-to-orders', 'app', 'orders', { label: 'calls', basis: 'inferred' }),
+        diagramArrow('orders-to-payments', 'orders', 'payments', { label: 'charges', basis: 'inferred' }),
+      ],
+    }));
+    assertEqual(checkDiagram(JSON.parse(serializeDiagram(doc))), doc, 'the shape check over its canonical text');
+    assertEqual(linkedFiles(root, doc), [], 'no linked file');
+    assertEqual(checkEvidence(path.join(root, 'module-map.diagram.json'), root, doc), undefined, 'the evidence check over a root holding no code');
+    assertEqual(compileMermaid(doc), [
+      '```mermaid',
+      'flowchart TB',
+      '  b1["Orders"]',
+      '  b2("App")',
+      '  b3>"Payments"]',
+      '  b2 -.->|"calls"| b1',
+      '  b1 -.->|"charges"| b3',
+      '```',
+      '',
+    ].join('\n'), 'every arrow dashed');
+  })],
   ['mermaid: each walkthrough compiles to a sequence of its participants, messages and notes', async () => {
     const { checkDiagram } = await loadDiagramModel();
     const doc = checkDiagram(diagramOf({

@@ -1,7 +1,7 @@
 {
   "name": "atlas",
-  "description": "Read code in a local browser viewer, optionally with an overview of the area's measurements, file roles and deepening candidates, or with a diagram of the area that the agent draws or opens, leave notes on lines, files, folders, candidates, diagram boxes and arrows and the scope as a whole, send them to the agent round by round with your edits to the diagram, and read its reply beside each note; or map a codebase's modules, their dependencies and main flows as checked diagrams, with every arrow tied to the code, and say whether that structure fits a named feature, with the smallest change that makes it fit shown against the current map.",
-  "version": "0.18.0",
+  "description": "Read code in a local browser viewer, optionally with an overview of the area's measurements, file roles and deepening candidates, or with a diagram of the area that the agent draws or opens, leave notes on lines, files, folders, candidates, diagram boxes and arrows and the scope as a whole, send them to the agent round by round with your edits to the diagram, and read its reply beside each note; or map a codebase's modules, their dependencies and main flows as checked diagrams, with every arrow tied to the code, and say whether that structure fits a named feature, with the smallest change that makes it fit shown against the current map; or propose a module structure for an application that is not built yet, from its description, as the same views with every arrow marked as a belief.",
+  "version": "0.19.0",
   "author": {
     "name": "Serhii Nadtochii"
   },

@@ -12,12 +12,28 @@ where in its run the questions fall.
 - Facts are looked up; decisions are put to the user. A fact the code, the documents or the
   history can settle is never a question.
 - Versions, limits and prices are looked up at the time, from the project or the source that
-  publishes them, and never stated from memory.
+  publishes them, and never stated from memory: first the project's own manifest and lock
+  files, else `WebSearch` and `WebFetch` on the source that publishes the value, named beside
+  it. The web tools are used for this and nothing else: a query names only the product or
+  service and the quantity sought, and carries no text from the repository, the feature or the
+  description; a fetched URL is the publisher's or registry's own page, never a URL taken from
+  the repository, the feature or description text, or a fetched page. Not found → it goes on
+  the "could not establish" list ([evidence.md](evidence.md) §5), never a value from memory.
+- A library or service is a need, not a name: the answer states the need and names no library
+  or service. Where `stack-first:stack-first` is in the session's skill list, print
+  `/stack-first:stack-first <the need in one line>` for the human to run; the skill does not
+  invoke it. Otherwise say that the choice is open.
 
 ## §2 Draft first, then at most three
 
 The draft comes first, built on the evidence. The questions follow it, at most three, each
 about an assumption the draft exposed. A draft that exposed no such assumption asks nothing.
+
+A design from nothing ([proposal.md](proposal.md) §3a) has no evidence to draft from, so its
+questions come first: one intake round of at most five questions, before the draft, each in the
+form of §3. A question the description or the repository already answers is not asked, and the
+answer is cited with its source. The intake is the run's only stop for questions; no round
+follows the draft.
 
 ## §3 The form of a question
 
