@@ -62,7 +62,7 @@ skill summarizes every round's actions, the tickets it created and the deepen ru
 
 With `--overview`, the skill analyzes the scope before the viewer opens. The server's `measure`
 counts each file's lines, its commits over the last six months, its indentation and its
-imports; the read-only `atlas:file-roles` agent labels each file's kind, role, exports and the
+imports, read from script files and from the script parts of `.svelte` and `.astro` files; the read-only `atlas:file-roles` agent labels each file's kind, role, exports and the
 other kinds of code it mixes in; and `deepen:explorer` proposes deepening candidates — clusters
 of files that a deeper module would make cheaper to change next. The two agents run at the same
 time. The server's `assemble` combines the three into
@@ -118,8 +118,20 @@ checks a diagram file, reads the files its arrows cite as evidence under the roo
 cited line is there, and says whether the file is in canonical form, and
 `node plugins/atlas/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
 for editing, saving each edit back to the file, so a committed diagram's changes show in
-`git diff` line by line. [CONTRACT.md](CONTRACT.md) specifies the flags, the output
-documents, the routes — replies and Finish included — and the exit codes.
+`git diff` line by line.
+
+```bash
+node plugins/atlas/server/cli.mjs graph --root /path/to/repo --scope src --out graph.json --depth 2
+```
+
+writes the import graph of the files under the scope: each file with its line count and churn,
+one edge per import with its line and specifier, and the specifiers that resolve to no listed
+file. Script files and the script parts of `.svelte` and `.astro` files are read. With
+`--depth`, the file also holds the graph collapsed to one module per folder at that depth, with
+a count and up to five evidence sites per module edge, the cycles between modules, and each
+module's fan-in and fan-out; test files are left out of that part. CONTRACT.md §16 specifies
+the file. [CONTRACT.md](CONTRACT.md) specifies the flags, the output documents, the routes —
+replies and Finish included — and the exit codes.
 
 ## Notes file
 

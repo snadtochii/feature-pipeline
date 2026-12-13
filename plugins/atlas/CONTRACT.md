@@ -4,8 +4,9 @@ Authoritative surface between `server/cli.mjs`, the `annotate` skill and the hum
 reviews code in the viewer. The contract fixes the verbs, their flags, the stdout and stderr
 output, the exit codes, resume, the notes-file schema, the anchor rule, the HTTP routes and
 their guards, the file-listing and reading rules, the seam between the skill and the
-server, the self-test, the overview document, the overview data verbs that produce it, and the
-diagram document with the `diagram` verb that checks it and shows it. The implementation under `server/` and `ui/` is private and may change without
+server, the self-test, the overview document, the overview data verbs that produce it, the
+diagram document with the `diagram` verb that checks it and shows it, and the graph file with
+the `graph` verb that writes it. The implementation under `server/` and `ui/` is private and may change without
 changing this file. Header comments in `server/` and `ui/` explain mechanics only; where one
 restates a fact this file fixes and disagrees with it, this file governs.
 
@@ -23,6 +24,7 @@ sees a whole file.
 node <plugin-root>/server/cli.mjs annotate [--root <dir>] [--scope <path>]... [--out <file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <token>] [--no-open]
 node <plugin-root>/server/cli.mjs wait <url> [--after <n>]
 node <plugin-root>/server/cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
+node <plugin-root>/server/cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 node <plugin-root>/server/cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
 node <plugin-root>/server/cli.mjs diagram --check <file> [--root <dir>]
 node <plugin-root>/server/cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <token>] [--no-open]
@@ -32,7 +34,7 @@ node <plugin-root>/server/cli.mjs --self-test
 | Part | Meaning |
 |---|---|
 | `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
-| `annotate`, `wait`, `measure`, `assemble`, `diagram` | The five verbs. `wait`, `measure`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file and the evidence its arrows cite, and `diagram <file>` without `--check` starts a diagram session. |
+| `annotate`, `wait`, `measure`, `graph`, `assemble`, `diagram` | The six verbs. `wait`, `measure`, `graph`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file and the evidence its arrows cite, and `diagram <file>` without `--check` starts a diagram session. |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |
 
@@ -71,7 +73,15 @@ the token.
 (§14), and writes the measurement document to `--out` and the hotspot table to `--hotspots`.
 It then prints the measure document (§2) and exits 0. It binds no port and reads only the
 listed files, the `tsconfig.json` files at or below the root with the configs they extend, and
-`git`'s output.
+`git`'s output; the Svelte config files of §14 it tests for existence and does not read.
+
+`graph` validates its arguments (§3), lists the files under the scope (§10), scans each listed
+file of a scanned kind for its import sites (§14), builds the graph file of §16 — with the
+collapsed graph when `--depth` is given — and writes it to `--out`. It then prints the graph
+document (§2) and exits 0. It binds no port and reads only the listed files of a scanned kind
+and the listed files they import, the `tsconfig.json` files at or below the root with the
+configs they extend, and `git`'s output; the Svelte config files of §14 it tests for existence
+and does not read.
 
 `assemble` validates its arguments (§3), reads the measurement document `measure` wrote and
 the roles file and the explorer output when given — or takes the reason `--explorer-unavailable`
@@ -97,7 +107,7 @@ fixed when the session starts, and the server writes nowhere else.
 ## §2 Output rules
 
 **stdout** carries exactly one JSON document on every handled exit, with two-space
-indentation and one trailing newline, and nothing else. It has one of eight shapes.
+indentation and one trailing newline, and nothing else. It has one of nine shapes.
 
 The result document, on exit 0 from `annotate`, printed once, when the run ends, with its keys
 in this order:
@@ -139,6 +149,20 @@ The measure document, on exit 0 from `measure`, with its keys in this order:
 | `hotspots` | The absolute path of the hotspot table written (§14). |
 | `files` | The number of files measured. |
 | `churn` | `git` when the root is in a git repository, so churn was counted from it; `null` when it is not, so every `churn` is `null` (§14). |
+
+The graph document, on exit 0 from `graph`, with its keys in this order:
+
+| Key | Value |
+|---|---|
+| `status` | `ok`. |
+| `out` | The absolute path of the graph file written (§16). |
+| `files` | The number of nodes. |
+| `edges` | The number of file-level edges. |
+| `outside` | The number of outside sites. |
+| `churn` | `git` or `null`, as in the measure document. |
+| `depth` | The `--depth` given; `null` without it. |
+| `modules`, `module_edges`, `cycles` | The number of modules, module edges and cycles of the collapsed graph (§16); `null` without `--depth`. |
+| `test_files` | The number of test files the collapsed graph leaves out (§16); `null` without `--depth`. |
 
 The assemble document, on exit 0 from `assemble`, with its keys in this order:
 
@@ -199,9 +223,9 @@ one line a caller may parse (§11); for `annotate`, its URL is the one `wait` ta
 rest of the block is for the human; a caller may show it but does not parse it. `wait` and
 `--self-test` print no stderr block.
 
-`measure` and `assemble` print no stderr block either. On exit 0, after their files are
-written, they print one line per warning, `atlas: <verb>: <warning>` — a skipped or
-unparseable `tsconfig.json` for `measure`, a dropped explorer block or a roles field set to
+`measure`, `graph` and `assemble` print no stderr block either. On exit 0, after their files
+are written, they print one line per warning, `atlas: <verb>: <warning>` — a skipped or
+unparseable `tsconfig.json` for `measure` and `graph`, a dropped explorer block or a roles field set to
 `null` for `assemble` (§14). The lines are for the human; a caller may show them but does not
 parse them. A refused run prints none. `diagram --check` prints nothing on stderr.
 
@@ -209,9 +233,9 @@ parse them. A refused run prints none. `diagram --check` prints nothing on stder
 
 | Code | Meaning | Document |
 |---|---|---|
-| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). A diagram session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, assemble, diagram, diagram session, or self-test |
-| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15), or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` also when an evidence entry is refused (§15, "Evidence on disk"); a diagram session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
-| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` given a value or given together with `--port`, `--token` or `--no-open` (`--check takes no flag but --root`), an empty `<file>` (`bad <file>: empty`), an empty `--root` (`bad --root: empty`), or, in a diagram session, a `--port` or `--token` refused as for `annotate`. | Error |
+| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure`, `graph` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). A diagram session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, graph, assemble, diagram, diagram session, or self-test |
+| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure` and `graph`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15), or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` also when an evidence entry is refused (§15, "Evidence on disk"); a diagram session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
+| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `graph`: another positional argument, a missing or empty `--root` or `--out` (`graph needs --<flag>`, `bad --<flag>: empty`), a `--depth` that is not a whole number of 1 or more written in decimal digits without a leading zero, or that is above 2^53 − 1 (`bad --depth: <value>`), or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` given a value or given together with `--port`, `--token` or `--no-open` (`--check takes no flag but --root`), an empty `<file>` (`bad <file>: empty`), an empty `--root` (`bad --root: empty`), or, in a diagram session, a `--port` or `--token` refused as for `annotate`. | Error |
 
 `annotate`'s checks run in this order, and the first failure is the one reported: arguments
 and verb, then `--port`, then `--token`, then an empty `--overview`, then an empty
@@ -231,6 +255,12 @@ exactly `measure`, `--root`, `--out` and `--hotspots` are each given and non-emp
 is not `--out`, then the scope paths, then the listing. Every one of them happens before the
 first write. It writes `--out` before `--hotspots`, so a failure writing `--out` leaves
 `--hotspots` unwritten.
+
+`graph`'s checks run in this order: its arguments parse, its positional arguments are exactly
+`graph`, `--root` and `--out` are each given and non-empty, then `--depth`, then the scope
+paths, then the listing. Every one of them happens before its one write, so a refused run
+leaves an existing `--out` file exactly as it was. A file the reading rules of §10 refuse is a
+node with `lines` `null` and no edges, not a refusal (§16).
 
 `assemble`'s checks run in this order: its arguments parse, its positional arguments are
 exactly `assemble`, `--measurements` and `--out` are each given and non-empty, `--roles` and
@@ -260,9 +290,9 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--out <file>` | `<root>/claudedocs/atlas/<stamp>.json` | The notes file. `<stamp>` is the start time in UTC as `YYYY-MM-DDTHH-MM-SS`. A relative value resolves against the working directory. When the file exists, the run is a resume (§5). Missing parent directories are created on the first save. |
 | `--overview <file>` | none | An overview document (§13), served at `GET /api/overview` (§8). A relative value resolves against the working directory. The file is read and checked once, when the run starts and before the port is bound; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The file is never listed (§10). It applies on a fresh run and on a resume alike, and the notes file does not record it. |
 | `--diagram <file>` | none | A diagram file (§15), shown on the viewer's Diagram tab and served at `GET /api/diagram` (§8); the human's edits are saved to it as they are made, except while a round is out (`PUT /api/diagram`, §8), each round records its structural changes (§6), and its boxes and arrows take notes (§7). A relative value resolves against the working directory, and its diagram paths are relative to the run's root (§15). The file is read and checked once, when the run starts and before the listing; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The files its boxes link join the listing, and the file itself is never listed (§10). The notes file records its path (§6), and a resume reapplies it unless `--diagram` is given (§5). |
-| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§16). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
+| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§17). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
 | `--token <token>` | minted | 16 to 128 characters from `[A-Za-z0-9_-]`. When absent, the server mints 32 lowercase hexadecimal characters (16 random bytes). Setting it lets a caller know the viewer URL's fragment before the server prints it. |
-| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§16). |
+| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§17). |
 
 **`wait`** takes one positional argument and one flag:
 
@@ -280,6 +310,15 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--out <file>` | required | Where the measurement document (§14) is written. |
 | `--hotspots <file>` | required | Where the hotspot table (§14) is written; not the same file as `--out`. |
 
+**`graph`** takes four flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--root <dir>` | required | The directory whose imports are graphed. |
+| `--scope <path>` | none | Repeatable, as for `measure`. |
+| `--out <file>` | required | Where the graph file (§16) is written. |
+| `--depth <n>` | none | A whole number of 1 or more: add the collapsed graph, one module per folder at that depth (§16). |
+
 **`assemble`** takes five flags:
 
 | Flag | Default | Meaning |
@@ -290,11 +329,13 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--explorer-unavailable <reason>` | none | One line of text: why there is no explorer output, such as an explorer that is not installed or that failed. There are no candidates, and the notice gives this reason (§14). Exclusive with `--explorer`. |
 | `--out <file>` | required | Where the overview document (§13) is written. It may name the `--measurements` file, which is read in full first. |
 
-For both verbs a relative path resolves against the working directory, missing parent
+For these three verbs a relative path resolves against the working directory, missing parent
 directories are created, and each output is written to a temporary file in its directory and
 renamed over the target, as the notes file is (§6), so a reader never sees a partial file. A
 `measure` run never lists its own two outputs (§14), but a later run lists them when they lie
-under its root and scope, so they belong outside the root.
+under its root and scope, so they belong outside the root. A `graph` run never lists its own
+`--out`, and a later `graph` run takes a graph file for a node only when a scanned file imports
+it (§16), so a graph file may lie under the root.
 
 **`diagram`** takes one positional argument and up to five flags, in any order after the verb.
 `--check` selects the check form; without it the invocation is a diagram session (§1).
@@ -433,7 +474,7 @@ Each note has exactly these fields; any other field on a note or on its anchor i
 
 | Field | Value |
 |---|---|
-| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§16). |
+| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§17). |
 | `anchor` | Where the note sits, by kind (below). |
 | `intent` | `change` or `question`. Any other value becomes `change`. |
 | `body` | The human's text. Required: a note without a string `body` is rejected. The server accepts an empty string; the viewer does not create empty notes. |
@@ -489,7 +530,7 @@ now to detect drift.
 **Saves carry the whole list.** A write that includes `annotations` replaces the list of
 unsent notes: a stored unsent note whose `id` is absent from the write is deleted, and a note
 whose `id` matches no stored note is a new note and goes through the checks above. A new note
-that fails them is left out of the list, and the write still answers `{"ok": true}` (§16) —
+that fails them is left out of the list, and the write still answers `{"ok": true}` (§17) —
 except a new `candidate`, `box` or `arrow` note whose anchor fails the anchor rule: a
 `candidate` whose `name` is not the `name` of a candidate in the run's overview, a `box` whose
 `id` is not the `id` of a box in the run's diagram, or an `arrow` whose `id` is not the `id` of
@@ -630,7 +671,7 @@ keeps the previous listing, and one that finds no files is served as an empty li
 - Either way, only regular files present on disk are listed. A symbolic link is never listed,
   and so never read, and the walk never descends into one. A scope path whose leading part is
   a linked directory is not resolved: git lists nothing beneath it, while the walk lists the
-  files beneath it even when they lie outside the root (§16). Reading still refuses them.
+  files beneath it even when they lie outside the root (§17). Reading still refuses them.
 - The run's own notes file (§6), the overview file `--overview` names (§13) and the run's
   diagram file (§4) are never listed, whatever their paths, so the notes file's first save
   under the root leaves the listing unchanged. The exclusion compares root-relative path text,
@@ -663,7 +704,8 @@ longer exists — removed, or a parent folder replaced by a file — answers 404
 `{"error": "<p> no longer exists"}`; other read errors answer 500.
 
 `diagram --check` reads each file an arrow cites as evidence (§15) under these same rules,
-though no listing holds those files.
+though no listing holds those files. `measure` reads each listed file, and `graph` each node of
+its graph (§16), under these same rules.
 
 ## §11 Skill–server seam
 
@@ -718,7 +760,7 @@ though no listing holds those files.
    first; a 400
    `diagram <file>: <reason>` is fixed and sent once more. A 400 or 500
    applied nothing and may be sent again; a request whose outcome is unknown is not sent
-   again, since a repeat appends twice (§16, retried replies). A 409 means the run has ended
+   again, since a repeat appends twice (§17, retried replies). A 409 means the run has ended
    → step 9. Otherwise step 5, with `<n>` that round.
 8. **Finish.** When the human ends the review in the session rather than in the viewer, the
    skill calls `POST /api/finish` (§8) with the run's token, and starts no further wait.
@@ -843,11 +885,26 @@ check (§4); a listing that never lists a symbolic link, on both the git and the
 nor the run's notes file or overview file (§10); the reading refusals and limits (§10); the
 overview document of §13 — a document accepted with its unknown fields dropped, each shape
 refusal, each reading refusal and the size limit; the overview data of §14 — the import scan
-over every form, past comments inside an import, with commented-out imports ignored and
-comment markers inside strings kept, resolution against the listing with the extension, `index` and `.js`-to-`.ts`
+over every form with the line of each site, past comments inside an import, with commented-out
+imports ignored and comment markers inside strings kept, a multi-line block comment, a CRLF
+text and a template spanning lines keeping the lines after them, an import whose specifier
+follows on a later line taking its keyword's line, two sites on one line, nothing taken inside
+a template string, `${…}` included, and an unclosed comment or template running to the end;
+each entry of the table of file kinds by itself — a script file passed through unchanged, a
+Svelte file keeping its module and instance blocks and blanking its markup, a commented-out and
+an unclosed script tag and a `>` inside a quoted attribute, with CRLF kept byte for byte, and an
+Astro file keeping its frontmatter and its script elements, with no frontmatter, with a fence
+that is not the first non-blank line and with one never closed; the sites of a Svelte and an
+Astro file on their own lines, a statement without a semicolon not taking the next one's
+line, a repeated import kept as two sites and folded into one entry, a self-import dropped,
+imports of `.svelte` and `.astro` files from a script file, and a file of no kind not scanned;
+resolution against the listing with the extension, `index` and `.js`-to-`.ts`
 probes, `tsconfig.json` `paths` with and without `baseUrl`, through `extends`, past comments
 and trailing commas, with an `extends` cycle, an `extends` outside the root (a symbolic-link
-folder included) and an unparseable config warned; the line count, the
+folder included) and an unparseable config warned; `$lib` through `src/lib` of the nearest
+Svelte project with no tsconfig and with the config file left out of the listing, in a nested
+project, through a matching `paths` alias, staying outside when that alias finds nothing, past
+a config without `paths`, and staying outside with a Svelte config only above the root; the line count, the
 indent width, a half-length on a stray line or under doc-comment lines left unhalved, and the
 indentation sum; churn counted from dated commits in a temporary
 repository with a commit older than six months left out, a root below the repository's top
@@ -857,7 +914,17 @@ line, a file outside the scope, a tier the shape check refuses, a repeated name,
 non-numeric `est_diff_lines`, a site outside the block's files, a missing field, and a name
 field written capitalised, bulleted or in bold; roles merged, with wrong-typed fields set to `null` and
 unknown paths ignored; each notice; the measurement-file refusals for a missing file, invalid
-JSON, a non-object, and a bad `version`, `root` or `files` entry; the overview size limit; and,
+JSON, a non-object, and a bad `version`, `root` or `files` entry; the overview size limit; the
+graph file of §16 — nodes, per-site edges and outside sites on a temporary repository, an
+imported stylesheet a node, a file over 2 MiB a node with no line count and no edges, the
+run's own file, an earlier graph file and a file of no kind not nodes, a listing with no file
+of a scanned kind, churn `null` outside git, the document's keys with `--depth`, the layout
+with and without the collapsed graph byte for byte with its round trip, the test-file rule, the
+module of a file at each depth, and the fold — an edge inside a module dropped, a pair of
+seven sites keeping five evidence entries, two sites on one line counted twice and cited once,
+two cycles beside an acyclic tail, fan-in and fan-out, a test file's edges and outside sites
+left out and counted, every file a test file, and a 20000-module ring found without
+recursion; and,
 against a server on port 0 inside the
 process, the three guards of §9 (the finish, wait, reply and change routes included), a Send
 that keeps the server serving and sends the next round, a Send with nothing to send, Finish
@@ -925,7 +992,13 @@ exits 1 before a port is bound, writing nothing;
 `--out`, a scope outside the root or listing no file) and `assemble` refusals (a missing or
 empty flag, and a measurement file that is missing, not JSON or holds a dangling import) exit
 with the error document and write nothing, the last two leaving an existing `--out` file byte
-for byte as it was; and `measure` then `assemble` on a
+for byte as it was; `graph` writes its graph file byte for byte without `--depth` and with the
+collapsed graph with it, the last `--depth` given winning, its document's keys in order and
+nothing on stderr, a graph file under the root left out of a later run's count, and an
+unparseable `tsconfig.json` warned on one stderr line, and its refusals of §3 — a missing or
+empty flag, a `--depth` of `0`, `1.5`, `x` or above 2^53 − 1, an unknown flag, an extra
+positional, a scope outside the root or listing no file — exit with the error document and
+write nothing, leaving an existing `--out` file byte for byte as it was; and `measure` then `assemble` on a
 temporary repository write the measurement document, the hotspot table and an overview the
 shape check of §13 accepts, with the dropped block's warning on stderr, and an `assemble`
 given neither roles nor explorer output writes an overview with both notices; an `assemble`
@@ -1041,14 +1114,37 @@ few stray lines never narrow it; `1` when no line starts with a space. A file th
 of §10 refuses — binary, larger than 2 MiB, or no longer a regular file inside the root — has
 `lines` and `indentation` `null` and empty `imports` and `outside`, and keeps its `churn`.
 
-**Imports.** Only a file ending in `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts` or
-`.cts` is scanned; every other file has empty `imports` and `outside`. The scan is a heuristic
-over the source text, not a parser. It first removes `//` and `/* */` comments, skipping over
-`'`, `"` and `` ` `` strings, a `'` or `"` string ending at the end of its line; then it takes
+**Imports.** A file is scanned when its extension belongs to a scanned kind. The kinds are one
+table in the scanner, each naming its extensions and where the script is in a file of that
+kind:
+
+- a script file — `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts` or `.cts` — is script
+  throughout;
+- in a `.svelte` file, the script is the content of every `<script …>…</script>` element, the
+  module block and the instance block alike, in JavaScript or TypeScript;
+- in an `.astro` file, the script is its frontmatter and the content of every
+  `<script …>…</script>` element after it. The frontmatter exists only when the first non-blank
+  line is exactly `---`, and runs to the next line that is exactly `---`; one never closed
+  counts as absent.
+
+A script element's tag name matches in any case and takes any attributes; its opening tag ends
+at the first `>` outside a quoted attribute value, and its content ends at the next `</script`.
+A tag inside `<!-- … -->` opens no element, and an element never closed holds no script.
+Everything outside the script — markup and its expressions, style blocks — is blanked with its
+line breaks kept, so a site keeps its line in the file. Every other file has empty `imports`
+and `outside`.
+
+The scan is a heuristic over the script text, not a parser. It first removes `//` and `/* */`
+comments and the whole of every `` ` `` template string, `${…}` included, keeping their line
+breaks and skipping over `'` and `"` strings, which end at the end of their line; then it takes
 the string literal of `import … from`, `export … from`, a bare `import '<x>'`, `import('<x>')`
 and `require('<x>')` wherever they appear, so `import type` counts and an import inside a
-comment does not. A specifier is
-resolved with any `?…` or `#…` suffix removed:
+comment or a template string does not. An `import … from` or `export … from` never runs past
+the next `import` or `export` keyword, so a statement without a semicolon does not take the
+next one's specifier. A dynamic import inside a template substitution is not seen. Each match is
+one import site with the line of its keyword (§16); `imports` and `outside` fold the sites, each
+value once in the order first seen. A specifier is resolved with any `?…` or `#…` suffix
+removed:
 
 - A relative specifier (`.`, `..`, `./…`, `../…`) is joined to the importing file's folder.
 - Any other specifier goes through the `paths` of the nearest `tsconfig.json`, looked up from
@@ -1064,6 +1160,13 @@ resolved with any `?…` or `#…` suffix removed:
   set, else against the folder of the config that declares `paths`; a config's own `paths`
   replaces an inherited one whole. A target outside the root never matches. A specifier no
   pattern matches is not resolved through `baseUrl`, and `jsconfig.json` is not read.
+- A `$lib` or `$lib/…` specifier that no `paths` pattern matches, with no `tsconfig.json` at
+  all included, names `src/lib` or `src/lib/…` in the nearest folder, from the importing
+  file's folder up to the root and never above it, holding `svelte.config.js`,
+  `svelte.config.mjs`, `svelte.config.cjs` or `svelte.config.ts`. That file's existence on disk
+  is tested, listed or not, and nothing is read from it. With no such folder the specifier is
+  outside. When a `paths` pattern matches and its targets find no listed file, the specifier is
+  outside too.
 - The resolved base is then probed against the listing, never the disk: for a `.js`, `.jsx`,
   `.mjs` or `.cjs` base, first its TypeScript sibling (`.ts` then `.tsx`, `.tsx` then `.ts`,
   `.mts`, `.cts`); then the base itself; then the base with `.ts`, `.tsx`, `.mts`, `.cts`,
@@ -1314,7 +1417,101 @@ after `diagram <file>: `, one of `<location>.file <path> is not found under <roo
 `arrows[0].evidence[1]`. A file's lines are its `\n` characters, plus one when it does not end
 in one; an empty file has none, so every line is past its end.
 
-## §16 Open questions
+## §16 Graph file
+
+A graph file holds the import graph of the files under a root and scope, one edge per import
+site, for an agent to read: it is the data a module map is drawn from. `cli.mjs graph` (§1)
+writes it. Nothing under `server/` or `ui/` reads it back, so it has no size limit. Its paths
+are root-relative with `/` separators, as in the listing (§10).
+
+**Nodes.** The nodes are every listed file of a scanned kind (§14, Imports) and every listed
+file one of them imports, so a stylesheet a script imports is a node and a file of no kind that
+nothing imports is not. `graph` lists by the rule of §10 with its own `--out` left out, so a
+graph file is never a node of the run that writes it, and a later run takes one for a node only
+when a scanned file imports it.
+
+**The document**, keys in this order:
+
+| Key | Value |
+|---|---|
+| `version` | `1`. |
+| `root` | The absolute root. |
+| `scope` | The scope as root-relative paths, `["."]` when none was given. |
+| `prefix` | The root's path inside its repository, as in the measurement document (§14): `""` at the top level, `null` outside git. |
+| `collapsed` | Present only when `--depth` is given: the collapsed graph (below). |
+| `files` | One `{"path", "lines", "churn"}` per node, sorted by path in code-unit order. `lines` is the line count of §14, `null` for a file the reading rules of §10 refuse, which then has no edges; `churn` is the churn of §14, `null` for every file outside git. |
+| `edges` | One `{"from", "to", "line", "specifier"}` per import site that resolves to a node: the importing file, the imported file, the line of the site, and the specifier exactly as written. Sorted by `from` in code-unit order, then by `line`, then by position in the file. A file imported twice gives two edges; a file importing itself gives none. |
+| `outside` | One `{"from", "line", "specifier"}` per import site that resolves to no listed file (§14), in the same order. |
+
+**The line of a site** is the line, counted from 1, of the `import`, `export` or `require`
+keyword that begins it, so an import spanning lines takes the line of its keyword. The scan
+keeps the line breaks of what it removes (§14), so the line is the file's own; in a `.svelte`
+or `.astro` file it is the line in the whole file, not in its script part.
+
+**Modules.** With `--depth <n>`, each node that is not a test file belongs to one module: the
+first `n` segments of its folder path, joined by `/`. A file whose folder has fewer than `n`
+segments belongs to the module named after its whole folder, and a file directly in the root
+to the module `.`. At depth 2, `src/lib/x/y.ts` is in `src/lib`, `src/a.ts` in `src` and
+`a.ts` in `.`.
+
+**Test files.** A node is a test file when a folder on its path is named `__tests__`,
+`__mocks__`, `test`, `tests` or `e2e`, or its file name contains `.test.` or `.spec.`. Test files
+stay in `files` and `edges`. The collapsed graph leaves them out, with every edge that has one
+at either end and every outside site in one, and counts them in `left_out`.
+
+**The collapsed graph**, keys in this order:
+
+| Key | Value |
+|---|---|
+| `depth` | The `--depth` given. |
+| `modules` | One `{"id", "files", "lines", "churn", "fan_in", "fan_out"}` per module, sorted by `id` in code-unit order: the number of its files, the sum of their non-`null` line counts, the sum of their churn (`null` outside git), and the number of distinct modules with an edge into it and out of it. |
+| `edges` | One `{"from", "to", "count", "evidence"}` per ordered pair of distinct modules joined by at least one file-level edge, sorted by `from` and then `to` in code-unit order. An edge between two files of one module is not a module edge. `count` is the number of file-level edges between the pair; `evidence` holds the distinct sites among them as `{"file", "line"}`, `file` the importing file, sorted by `file` in code-unit order and then by `line`, the first five kept. |
+| `cycles` | The strongly connected components of the module edges that hold two or more modules, each a list of module ids sorted in code-unit order, the list sorted by its first id. |
+| `left_out` | `{"test_files", "outside"}`: the number of test files among the nodes, and the number of outside sites in files that are not test files. |
+
+`count` may exceed the length of `evidence`. A module edge's `evidence` has the shape of an
+arrow's `evidence` in a diagram document (§15) — 1 to 5 `{"file", "line"}` entries, no two
+equal — and its paths are relative to the graph's `root`, so a diagram that copies it is checked
+with `diagram --check` under that root (`--root`, §4).
+
+**Layout.** One JSON object, UTF-8, ending in one newline. Each scalar key is on its own line,
+indented two spaces, with `scope` compact on its key's line. Each list is written
+`"<key>": [`, then one compact JSON entry per line, then `]`; an empty list is `[]` on its
+key's line. `collapsed` spans its own lines, its keys one level further in and `left_out`
+compact on its key's line. Every entry keeps the key order of the tables above:
+
+```json
+{
+  "version": 1,
+  "root": "/work/app",
+  "scope": ["."],
+  "prefix": "",
+  "collapsed": {
+    "depth": 1,
+    "modules": [
+      {"id":".","files":1,"lines":3,"churn":2,"fan_in":0,"fan_out":1},
+      {"id":"src","files":1,"lines":12,"churn":5,"fan_in":1,"fan_out":0}
+    ],
+    "edges": [
+      {"from":".","to":"src","count":1,"evidence":[{"file":"main.ts","line":1}]}
+    ],
+    "cycles": [],
+    "left_out": {"test_files":0,"outside":1}
+  },
+  "files": [
+    {"path":"main.ts","lines":3,"churn":2},
+    {"path":"src/app.ts","lines":12,"churn":5}
+  ],
+  "edges": [
+    {"from":"main.ts","to":"src/app.ts","line":1,"specifier":"./src/app"}
+  ],
+  "outside": [
+    {"from":"src/app.ts","line":2,"specifier":"react"}
+  ]
+}
+```
+
+## §17 Open questions
 
 What this contract leaves undecided, each as a question.
 

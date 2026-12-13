@@ -1,7 +1,9 @@
-// The import rule of the overview data (CONTRACT §14): which listed files a JS or TS file
-// imports, and which specifiers point outside the scope. The scan is a heuristic over the source
-// text, not a parser. A target counts only when it is a listed file, so resolution never probes
-// the disk for one; the only files read are `tsconfig.json` files at or below the root.
+// The import rule of the overview data and the graph file (CONTRACT §14, §16): where the script
+// is in a file of each scanned kind, the import sites in it with their lines, and the listed
+// file each site resolves to or that it points outside the scope. The scan is a heuristic over
+// the source text, not a parser. A target counts only when it is a listed file, so resolution
+// never probes the disk for one; the only files read are `tsconfig.json` files at or below the
+// root, and the only files tested for existence are Svelte config files.
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
@@ -13,27 +15,155 @@ const JS_EXTENSIONS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.c
 const PROBE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const TS_SIBLINGS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx', '.ts'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 const MAX_EXTENDS_DEPTH = 8;
+const SVELTE_CONFIGS = ['svelte.config.js', 'svelte.config.mjs', 'svelte.config.cjs', 'svelte.config.ts'];
 
 const SPECIFIER_FORMS = [
-  /(?:^|[^\w$.])(?:import|export)\s[^'";]*?\bfrom\s*(['"])([^'"\n]+)\1/g,
-  /(?:^|[^\w$.])import\s*(['"])([^'"\n]+)\1/g,
-  /(?:^|[^\w$.])import\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
-  /(?:^|[^\w$.])require\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+  /(?<![\w$.])(?:import|export)\s(?:(?!\b(?:import|export)\b)[^'";])*?\bfrom\s*(['"])([^'"\n]+)\1/g,
+  /(?<![\w$.])import\s*(['"])([^'"\n]+)\1/g,
+  /(?<![\w$.])import\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+  /(?<![\w$.])require\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
 ];
 
-export function isScriptPath(path) {
-  return JS_EXTENSIONS.includes(posix.extname(path));
+const SCRIPT_OPEN = /<!--|<script(?=[\s/>])/gi;
+const SCRIPT_CLOSE = /<\/script(?=[\s/>])/gi;
+
+function blanked(text) {
+  return text.replace(/[^\r\n]/g, ' ');
 }
 
-export function scanSpecifiers(text) {
-  const code = withoutComments(text);
+function keepOnly(text, ranges) {
+  let out = '';
+  let at = 0;
+  for (const [start, end] of ranges) {
+    out += blanked(text.slice(at, start)) + text.slice(start, end);
+    at = end;
+  }
+  return out + blanked(text.slice(at));
+}
+
+function openTagEnd(text, start) {
+  let i = start;
+  while (i < text.length) {
+    if (text[i] === '"' || text[i] === "'") {
+      const close = text.indexOf(text[i], i + 1);
+      if (close === -1) {
+        return -1;
+      }
+      i = close + 1;
+    } else if (text[i] === '>') {
+      return i + 1;
+    } else {
+      i += 1;
+    }
+  }
+  return -1;
+}
+
+function scriptElements(text, from) {
+  const ranges = [];
+  let i = from;
+  while (i < text.length) {
+    SCRIPT_OPEN.lastIndex = i;
+    const open = SCRIPT_OPEN.exec(text);
+    if (open === null) {
+      break;
+    }
+    if (open[0] === '<!--') {
+      const end = text.indexOf('-->', open.index + 4);
+      if (end === -1) {
+        break;
+      }
+      i = end + 3;
+      continue;
+    }
+    const start = openTagEnd(text, open.index + open[0].length);
+    if (start === -1) {
+      break;
+    }
+    SCRIPT_CLOSE.lastIndex = start;
+    const close = SCRIPT_CLOSE.exec(text);
+    if (close === null) {
+      break;
+    }
+    ranges.push([start, close.index]);
+    i = close.index + close[0].length;
+  }
+  return ranges;
+}
+
+function astroFrontmatter(text) {
+  let at = 0;
+  let start = -1;
+  while (at < text.length) {
+    const newline = text.indexOf('\n', at);
+    const lineEnd = newline === -1 ? text.length : newline;
+    const next = newline === -1 ? text.length : newline + 1;
+    const line = text.slice(at, lineEnd).replace(/\r$/, '');
+    if (start === -1) {
+      if (line.trim() !== '') {
+        if (line !== '---') {
+          return null;
+        }
+        start = next;
+      }
+    } else if (line === '---') {
+      return { start, end: at, after: next };
+    }
+    at = next;
+  }
+  return null;
+}
+
+function svelteScript(text) {
+  return keepOnly(text, scriptElements(text, 0));
+}
+
+function astroScript(text) {
+  const frontmatter = astroFrontmatter(text);
+  if (frontmatter === null) {
+    return keepOnly(text, scriptElements(text, 0));
+  }
+  return keepOnly(text, [[frontmatter.start, frontmatter.end], ...scriptElements(text, frontmatter.after)]);
+}
+
+export const FILE_KINDS = [
+  { extensions: JS_EXTENSIONS, script: (text) => text },
+  { extensions: ['.svelte'], script: svelteScript },
+  { extensions: ['.astro'], script: astroScript },
+];
+
+function kindOf(path) {
+  const extension = posix.extname(path);
+  return FILE_KINDS.find((kind) => kind.extensions.includes(extension)) ?? null;
+}
+
+export function isScriptPath(path) {
+  return kindOf(path) !== null;
+}
+
+export function scriptText(path, text) {
+  return kindOf(path)?.script(text) ?? null;
+}
+
+export function scanImports(text) {
+  const code = withoutComments(text, { blankTemplates: true });
   const found = [];
   for (const form of SPECIFIER_FORMS) {
     for (const match of code.matchAll(form)) {
-      found.push({ index: match.index, spec: match[2] });
+      found.push({ index: match.index, specifier: match[2] });
     }
   }
-  return found.sort((a, b) => a.index - b.index).map((entry) => entry.spec);
+  found.sort((a, b) => a.index - b.index);
+  let line = 1;
+  let counted = 0;
+  return found.map(({ index, specifier }) => {
+    for (; counted < index; counted += 1) {
+      if (code[counted] === '\n') {
+        line += 1;
+      }
+    }
+    return { line, specifier };
+  });
 }
 
 function isObject(value) {
@@ -55,21 +185,27 @@ function stringEnd(text, start) {
   return Math.min(i + 1, text.length);
 }
 
-function withoutComments(text) {
+function lineBreaksOf(text) {
+  return '\n'.repeat(text.length - text.replaceAll('\n', '').length);
+}
+
+function withoutComments(text, { blankTemplates = false } = {}) {
   let out = '';
   let i = 0;
   while (i < text.length) {
     if (QUOTES.has(text[i])) {
       const end = stringEnd(text, i);
-      out += text.slice(i, end);
+      const literal = text.slice(i, end);
+      out += blankTemplates && text[i] === '`' ? ` ${lineBreaksOf(literal)}` : literal;
       i = end;
     } else if (text.startsWith('//', i)) {
       const end = text.indexOf('\n', i);
       i = end === -1 ? text.length : end;
     } else if (text.startsWith('/*', i)) {
-      const end = text.indexOf('*/', i + 2);
-      out += ' ';
-      i = end === -1 ? text.length : end + 2;
+      const close = text.indexOf('*/', i + 2);
+      const end = close === -1 ? text.length : close + 2;
+      out += ` ${lineBreaksOf(text.slice(i, end))}`;
+      i = end;
     } else {
       out += text[i];
       i += 1;
@@ -103,6 +239,7 @@ export function parseJsonc(text) {
 export function createResolver(root, listing) {
   const listed = new Set(listing);
   const aliasesByDir = new Map();
+  const svelteProjectByDir = new Map();
   const warnings = [];
 
   const toRootRelative = (abs) => relative(root, abs).split(sep).join('/');
@@ -234,10 +371,25 @@ export function createResolver(root, listing) {
     const match = aliases.wildcard.find(({ prefix, suffix }) => spec.length >= prefix.length + suffix.length
       && spec.startsWith(prefix) && spec.endsWith(suffix));
     if (match === undefined) {
-      return [];
+      return null;
     }
     const captured = spec.slice(match.prefix.length, spec.length - match.suffix.length);
     return match.targets.map((target) => target.replace('*', captured));
+  }
+
+  function svelteProjectFor(dir) {
+    if (svelteProjectByDir.has(dir)) {
+      return svelteProjectByDir.get(dir);
+    }
+    let project = null;
+    if (SVELTE_CONFIGS.some((name) => isRegularFile(join(root, dir, name)))) {
+      project = dir;
+    } else if (dir !== '') {
+      const parent = posix.dirname(dir);
+      project = svelteProjectFor(parent === '.' ? '' : parent);
+    }
+    svelteProjectByDir.set(dir, project);
+    return project;
   }
 
   function resolveSpecifier(path, spec) {
@@ -249,39 +401,54 @@ export function createResolver(root, listing) {
       const joined = posix.normalize(posix.join(posix.dirname(path), bare)).replace(/\/+$/, '');
       return joined === '..' || joined.startsWith('../') ? null : probe(joined);
     }
-    const dir = posix.dirname(path);
-    const aliases = aliasesFor(dir === '.' ? '' : dir);
-    if (aliases === null) {
+    const parent = posix.dirname(path);
+    const dir = parent === '.' ? '' : parent;
+    const aliases = aliasesFor(dir);
+    const targets = aliases === null ? null : aliasTargets(aliases, bare);
+    if (targets !== null) {
+      for (const target of targets) {
+        const abs = resolve(aliases.base, target);
+        if (!isInsideRoot(abs)) {
+          continue;
+        }
+        const hit = probe(toRootRelative(abs));
+        if (hit !== null) {
+          return hit;
+        }
+      }
       return null;
     }
-    for (const target of aliasTargets(aliases, bare)) {
-      const abs = resolve(aliases.base, target);
-      if (!isInsideRoot(abs)) {
-        continue;
-      }
-      const hit = probe(toRootRelative(abs));
-      if (hit !== null) {
-        return hit;
+    if (bare === '$lib' || bare.startsWith('$lib/')) {
+      const project = svelteProjectFor(dir);
+      if (project !== null) {
+        return probe(posix.join(project, 'src/lib', bare.slice('$lib'.length)).replace(/\/+$/, ''));
       }
     }
     return null;
   }
 
-  function resolveImports(path, text) {
-    const imports = [];
+  function resolveSites(path, text) {
+    const edges = [];
     const outside = [];
-    for (const spec of scanSpecifiers(text)) {
-      const target = resolveSpecifier(path, spec);
-      if (target === path) {
-        continue;
-      }
-      const [list, value] = target === null ? [outside, spec] : [imports, target];
-      if (!list.includes(value)) {
-        list.push(value);
+    const script = scriptText(path, text);
+    if (script === null) {
+      return { edges, outside };
+    }
+    for (const { line, specifier } of scanImports(script)) {
+      const target = resolveSpecifier(path, specifier);
+      if (target === null) {
+        outside.push({ line, specifier });
+      } else if (target !== path) {
+        edges.push({ to: target, line, specifier });
       }
     }
-    return { imports, outside };
+    return { edges, outside };
   }
 
-  return { warnings, resolveImports };
+  function resolveImports(path, text) {
+    const { edges, outside } = resolveSites(path, text);
+    return { imports: [...new Set(edges.map((edge) => edge.to))], outside: [...new Set(outside.map((site) => site.specifier))] };
+  }
+
+  return { warnings, resolveSites, resolveImports };
 }
