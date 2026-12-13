@@ -6,7 +6,6 @@
 const FENCE = '```';
 const LINE_BREAK = '<br/>';
 const BLANK = '#160;';
-
 const NODE_SHAPES = {
   module: ['[', ']'],
   process: ['(', ')'],
@@ -152,12 +151,12 @@ function messageLine(arrow, index) {
   return `  ${index.boxIds.get(arrow.from)}${link}${index.boxIds.get(arrow.to)}: ${escapeSequence(arrow.label)}`;
 }
 
-function noteLine(step, participants, index) {
-  const arrows = step.arrows.map((id) => index.arrows.get(id));
-  const first = arrows.length === 0 ? participants[0] : arrows[0].from;
-  const last = arrows.length === 0 ? participants.at(-1) : arrows.at(-1).to;
-  const over = first === last ? index.boxIds.get(first) : `${index.boxIds.get(first)},${index.boxIds.get(last)}`;
-  return `  Note over ${over}: ${escapeSequence(step.text)}`;
+function noteSpan(step, participants, index) {
+  const touched = new Set(step.arrows.flatMap((id) => [index.arrows.get(id).from, index.arrows.get(id).to]));
+  const positions = participants.flatMap((id, i) => (touched.size === 0 || touched.has(id) ? [i] : []));
+  const first = index.boxIds.get(participants[positions[0]]);
+  const last = index.boxIds.get(participants[positions.at(-1)]);
+  return first === last ? first : `${first},${last}`;
 }
 
 function sequence(walkthrough, index) {
@@ -168,7 +167,7 @@ function sequence(walkthrough, index) {
   const lines = ['sequenceDiagram', ...participants.map((id) => participantLine(id, index))];
   for (const step of walkthrough.steps) {
     lines.push(...step.arrows.map((id) => messageLine(index.arrows.get(id), index)));
-    lines.push(noteLine(step, participants, index));
+    lines.push(`  Note over ${noteSpan(step, participants, index)}: ${escapeSequence(step.text)}`);
   }
   return lines;
 }

@@ -1618,9 +1618,10 @@ step by step, arrow by arrow, an arrow's `from` before its `to` — each declare
 `participant b<n> as <label>`, or `actor b<n> as <label>` for an `actor` box. Then each step in
 order: one message per arrow in the step's order, `b<i>->>b<j>: <label>`, or
 `b<i>-->>b<j>: <label>` for an `inferred` arrow; then the step's text as a note,
-`Note over b<i>,b<j>: <text>`, with `b<i>` the first arrow's `from` and `b<j>` the last arrow's
-`to`, or `Note over b<i>: <text>` when the two are one box. A step with no arrow puts its note
-over the walkthrough's first and last participant, or over its one participant.
+`Note over b<i>,b<j>: <text>`, with `b<i>` and `b<j>` the first and the last declared
+participant the step's arrows touch, or `Note over b<i>: <text>` when they touch one box. A step
+with no arrow puts its note over the walkthrough's first and last participant, or over its one
+participant.
 
 **Escaping.** Every label, message and note goes through one table, character by character,
 so a character an entity produces is never escaped again:

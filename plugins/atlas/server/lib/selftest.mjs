@@ -2480,6 +2480,7 @@ const CASES = [
             { arrows: ['ask', 'read'], text: 'The user asks and the web reads.' },
             { arrows: [], text: 'Nothing moves.' },
             { arrows: ['answer', 'tick'], text: 'It answers and ticks.' },
+            { arrows: ['read', 'ask'], text: 'The web reads, then the user asks.' },
           ],
         },
         { name: 'Ticking', steps: [{ arrows: ['tick'], text: 'One tick.' }, { arrows: [], text: 'Then rest.' }] },
@@ -2512,7 +2513,10 @@ const CASES = [
       '  Note over b3,b2: Nothing moves.',
       '  b2-->>b1: answers',
       '  b1->>b1: #160;',
-      '  Note over b2,b1: It answers and ticks.',
+      '  Note over b1,b2: It answers and ticks.',
+      '  b1->>b2: reads',
+      '  b3->>b1: asks',
+      '  Note over b3,b2: The web reads, then the user asks.',
       '```',
       '',
       'Scenario: Ticking',
@@ -2529,7 +2533,7 @@ const CASES = [
       '',
       'No arrow to draw.',
       '',
-    ].join('\n'), 'participants by first appearance, messages, notes and a walkthrough with no arrow');
+    ].join('\n'), 'participants by first appearance, messages, notes over each step\'s declared span and a walkthrough with no arrow');
   }],
   ['mermaid: every label, message, note and scenario name is escaped, and document ids never reach the text', async () => {
     const { checkDiagram } = await loadDiagramModel();
