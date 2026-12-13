@@ -2,8 +2,9 @@
 // `diffDiagrams(before, after)` compares boxes and arrows by id and returns the op list a round
 // records, in the contract's order — box ops before arrow ops, and within each collection the
 // removals in `before`'s order, then the additions and the edits in `after`'s order. Positions,
-// `files`, `why`, groups and walkthroughs are layout and never listed. It never mutates its
-// inputs, touches no DOM and imports nothing, so the server and the viewer share it.
+// `files`, an arrow's `why`, `basis`, `evidence` and `count`, groups and walkthroughs are layout
+// and never listed. It never mutates its inputs, touches no DOM and imports nothing, so the
+// server and the viewer share it.
 
 const byId = (entries) => new Map(entries.map((entry) => [entry.id, entry]));
 const groupOf = (box) => box.group ?? null;

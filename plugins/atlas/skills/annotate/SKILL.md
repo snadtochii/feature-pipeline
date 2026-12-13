@@ -362,10 +362,13 @@ conversation draws: no subagent.
    is about, what each one does, and what calls, starts, reads or writes what.
 3. **Draw** the document by [CONTRACT.md](../../CONTRACT.md) §15 and these rules:
    - one box per unit a reader would name, not one per file, with the kind that fits it —
-     `module`, `process`, `agent`, `actor`, `store` or `concept`. Past about fifteen units, fold
-     the small ones into the box that owns them and say in one line what was folded.
+     `module`, `process`, `agent`, `actor`, `store`, `concept`, `queue` or `external`: `queue`
+     for a queue or topic work passes through, `external` for a system outside the repository,
+     and a deployable stays `process`. Past about fifteen units, fold the small ones into the
+     box that owns them and say in one line what was folded.
    - `files`: the root-relative files the box stands for, `/`-separated, with no leading `/`
-     and no `.` or `..` segment; a `concept` or `actor` box may have none.
+     and no `.` or `..` segment; a `concept`, `actor` or `external` box may have none, and a
+     `queue` box lists the files that declare or use the queue.
    - groups for the area's natural parts — a package, a layer — each box in at most one.
    - arrows for the relations that matter, each with a short `label`, the verb (`calls`,
      `reads`, `starts`), and a `why` sentence saying what crosses it and why.
@@ -378,8 +381,8 @@ conversation draws: no subagent.
      the order of its table, each walkthrough a block with one compact line per step.
 4. **Write** the document to `<diagram>` with `Write`, which creates `claudedocs/atlas/` when
    it does not exist yet.
-5. **Check** it, the linked files first — `--check` checks a path's form, not that the file
-   exists:
+5. **Check** it, the linked files first — `--check` checks the form of a box's `files`, not
+   that the files exist:
 
    ```bash
    node -e '
@@ -395,7 +398,7 @@ conversation draws: no subagent.
    box's `files` and `Write` the file again, then run it again. Then the format:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" diagram --check "<diagram>"
+   node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" diagram --check --root "<root>" "<diagram>"
    ```
 
    Exit 0 with `"canonical": true` → relay its `groups`, `boxes`, `arrows` and `walkthroughs`

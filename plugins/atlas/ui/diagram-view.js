@@ -64,7 +64,7 @@ const ROUND_UNKNOWN = -1;
 
 // `nodes.pane` is the tab's pane. The callbacks:
 //   listed(path)     whether the path is in the run's listing, so the Code tab can open it
-//   openCode(path)   shows the file in the Code tab
+//   openCode(path, line)  shows the file in the Code tab, at the line when one is given
 //   ended()          true once the run is over: no edit is made or saved
 //   saveState(text)  the header's save indicator
 //   counts()         the notes per element, keyed `box:<id>` and `arrow:<id>`, drawn as badges
@@ -274,7 +274,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     const arrows = new Map();
     for (const shape of arrowGeometry(laid)) {
       const arrow = byId.get(shape.id);
-      const node = svg('g', { class: 'd-arrow' }, layer);
+      const node = svg('g', { class: arrow.basis === undefined ? 'd-arrow' : `d-arrow basis-${arrow.basis}` }, layer);
       node.dataset.id = shape.id;
       svg('path', { class: 'd-line', d: shape.d }, node);
       svg('path', { class: 'd-hit', d: shape.d }, node);
@@ -653,6 +653,32 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     return parts;
   }
 
+  function basisRows(arrow) {
+    const count = arrow.count === undefined ? '' : ` · ${arrow.count} ${arrow.count === 1 ? 'site' : 'sites'}`;
+    const rows = [html('div', 'd-card-basis', `Basis: ${arrow.basis}${count}`)];
+    if (arrow.evidence === undefined) {
+      return rows;
+    }
+    const list = html('div', 'd-card-files d-card-evidence');
+    for (const { file, line } of arrow.evidence) {
+      const row = html('div', 'd-card-file');
+      const text = `${file}:${line}`;
+      if (listed(file)) {
+        const link = html('button', 'link', text);
+        link.title = `Open ${file} at line ${line} in the Code tab`;
+        link.addEventListener('click', () => openCode(file, line));
+        row.append(link);
+      } else {
+        const cite = html('span', 'muted d-card-cite', text);
+        cite.title = "Not one of this diagram's linked files";
+        row.append(cite);
+      }
+      list.append(row);
+    }
+    rows.push(list);
+    return rows;
+  }
+
   function arrowCard(arrow) {
     const label = arrow.label === '' ? html('span', 'd-card-label muted', 'No label') : html('span', 'd-card-label', arrow.label);
     const parts = [cardHead(label, 'arrow')];
@@ -660,6 +686,9 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     parts.push(html('div', 'd-card-ends', `${labelOf(arrow.from)} → ${labelOf(arrow.to)}`));
     if (arrow.why !== '') {
       parts.push(html('div', 'd-card-why', arrow.why));
+    }
+    if (arrow.basis !== undefined) {
+      parts.push(...basisRows(arrow));
     }
     if (state.editable) {
       const edit = html('div', 'd-card-edit');

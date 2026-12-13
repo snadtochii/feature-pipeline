@@ -79,9 +79,11 @@ deepen's loop clone.
 
 ### Diagram
 
-With `--diagram`, the viewer gains a Diagram tab: groups, boxes with a kind and the files they
-stand for, and arrows with a label and a reason, in the format [CONTRACT.md](CONTRACT.md) §15
-specifies. `--diagram <file>` opens an existing diagram file. `--diagram "<topic>" <path> ...`
+With `--diagram`, the viewer gains a Diagram tab: groups, boxes with one of eight kinds and the
+files they stand for, and arrows with a label and a reason, in the format
+[CONTRACT.md](CONTRACT.md) §15 specifies. An arrow may also state its basis — `derived` by a
+script, `asserted` by the agent, or only `inferred` — and cite the lines of code that show it;
+an `inferred` arrow is drawn dashed, and the arrow's card lists its evidence. `--diagram <file>` opens an existing diagram file. `--diagram "<topic>" <path> ...`
 has the agent read the code in scope and draw the diagram before the viewer opens — no
 coordinates, the layout places every box — checking it with `cli.mjs diagram --check` until
 it passes.
@@ -111,8 +113,9 @@ every API call must carry, so a page on another origin cannot plant notes or rea
 (`--token` fixes it in advance). The server keeps serving across rounds and exits on Finish,
 Cancel or a signal, printing one JSON document with the notes file path.
 `node plugins/atlas/server/cli.mjs wait <url> --after <n>` blocks until a round after `<n>`
-is sent or the run ends. `node plugins/atlas/server/cli.mjs diagram --check <file>` checks a
-diagram file and says whether it is in canonical form, and
+is sent or the run ends. `node plugins/atlas/server/cli.mjs diagram --check <file> [--root <dir>]`
+checks a diagram file, reads the files its arrows cite as evidence under the root to check each
+cited line is there, and says whether the file is in canonical form, and
 `node plugins/atlas/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
 for editing, saving each edit back to the file, so a committed diagram's changes show in
 `git diff` line by line. [CONTRACT.md](CONTRACT.md) specifies the flags, the output
