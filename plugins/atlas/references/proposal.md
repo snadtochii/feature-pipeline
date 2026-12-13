@@ -158,4 +158,5 @@ the rung by itself.
 
 - A review ceremony with stakeholders.
 - A rewrite justified by conformance to a style alone.
-- A document when there is no real alternative (§1).
+- A document when there is no real alternative (§1), except for a design from nothing, which
+  always writes one (§3a).
