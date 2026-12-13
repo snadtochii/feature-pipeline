@@ -158,10 +158,10 @@ const overviewView = createOverviewView({
 const diagramView = createDiagramView({
   nodes: { pane: el.diagram },
   listed: (path) => rounds.listed({ kind: 'file', path }),
-  openCode: (path) => {
+  openCode: (path, line) => {
     showSurface('code');
     expandTo(path);
-    openFile(path);
+    openFile(path, line);
   },
   ended: () => rounds.ended,
   saveState: (text) => {

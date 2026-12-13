@@ -6,7 +6,7 @@
 //   cli.mjs wait <url> [--after <n>]
 //   cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
 //   cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
-//   cli.mjs diagram --check <file>
+//   cli.mjs diagram --check <file> [--root <dir>]
 //   cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]
 //   cli.mjs --self-test
 //
@@ -36,12 +36,13 @@
 // document, a roles JSON and a deepen explorer's output into the overview document --overview
 // reads. Both print one success document on stdout and their warnings on stderr.
 //
-// `diagram --check` reads and checks one diagram file, prints one document saying whether its
+// `diagram --check` reads and checks one diagram file, reads each file its arrows cite as
+// evidence under --root to check the cited line is in it, prints one document saying whether its
 // text is canonical with its entry counts, and writes nothing. `diagram <file>` without --check
 // is a diagram session: the same viewer with no notes file and no rounds, showing the diagram
-// and the files it links under --root (default: the git top level of the file's directory, else
-// that directory), and saving the human's edits to the diagram file as they are made. It ends
-// on Finish or SIGINT/SIGTERM and writes nothing but the diagram file.
+// and the files it links under --root, and saving the human's edits to the diagram file as they
+// are made. It ends on Finish or SIGINT/SIGTERM and writes nothing but the diagram file. Both
+// forms default --root to the git top level of the file's directory, else that directory.
 //
 // Exit: 0 the run or the diagram session ended (finished, cancelled or interrupted), the wait
 // returned, the files were written or the diagram passed, 1 could not run or the server was
@@ -50,9 +51,10 @@
 
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './lib/assemble.mjs';
-import { diagramSessionInputs, diagramWriter, diffDiagrams, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
+import { checkEvidence, diagramRoot, diagramSessionInputs, diagramWriter, diffDiagrams, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
 import { readSource, revision } from './lib/files.mjs';
 import { measureScope } from './lib/measure.mjs';
 import { readOverview } from './lib/overview.mjs';
@@ -64,7 +66,7 @@ const WAIT_USAGE = 'usage: cli.mjs wait <url> [--after <n>]';
 const MEASURE_USAGE = 'usage: cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>';
 const ASSEMBLE_USAGE = 'usage: cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>';
 const DIAGRAM_USAGE = [
-  'usage: cli.mjs diagram --check <file>',
+  'usage: cli.mjs diagram --check <file> [--root <dir>]',
   '       cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]',
 ].join('\n');
 const USAGE = [
@@ -349,7 +351,7 @@ function assembleCmd(argv) {
   process.exit(0);
 }
 
-const SESSION_FLAGS = ['root', 'port', 'token', 'no-open'];
+const CHECK_REFUSED = ['port', 'token', 'no-open'];
 
 // A diagram session (CONTRACT §1): the file is read and checked, the root resolved and the
 // linked files listed, all before the port is bound. Writes only the diagram file, on a save.
@@ -380,8 +382,9 @@ async function diagramSession(values, raw) {
 }
 
 // Checks in order: the arguments parse, the positionals are exactly `diagram <file>`, --check
-// is not given with a session flag, and <file> is non-empty. With --check, the read and the
-// shape check, and its document; without it, a diagram session.
+// is not given with --port, --token or --no-open, and <file> is non-empty. With --check, a
+// non-empty --root, the read and the shape check, the root, the evidence check, and its
+// document; without it, a diagram session.
 async function diagramCmd(argv) {
   let parsed;
   try {
@@ -403,8 +406,8 @@ async function diagramCmd(argv) {
   if (positionals.length !== 2 || positionals[0] !== 'diagram') {
     fail(DIAGRAM_USAGE, 2);
   }
-  if (values.check && SESSION_FLAGS.some((name) => values[name] !== undefined)) {
-    fail('--check takes no other flag', 2);
+  if (values.check && CHECK_REFUSED.some((name) => values[name] !== undefined)) {
+    fail('--check takes no flag but --root', 2);
   }
   if (positionals[1] === '') {
     fail('bad <file>: empty', 2);
@@ -414,7 +417,9 @@ async function diagramCmd(argv) {
     return;
   }
   const file = resolve(positionals[1]);
+  const givenRoot = fileFlag(values, 'root', 'diagram', false);
   const { document, canonical } = readDiagram(file);
+  checkEvidence(file, diagramRoot(realpathSync(file), givenRoot), document);
   writeDoc({
     status: 'ok',
     file,

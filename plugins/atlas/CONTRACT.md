@@ -24,7 +24,7 @@ node <plugin-root>/server/cli.mjs annotate [--root <dir>] [--scope <path>]... [-
 node <plugin-root>/server/cli.mjs wait <url> [--after <n>]
 node <plugin-root>/server/cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
 node <plugin-root>/server/cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
-node <plugin-root>/server/cli.mjs diagram --check <file>
+node <plugin-root>/server/cli.mjs diagram --check <file> [--root <dir>]
 node <plugin-root>/server/cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <token>] [--no-open]
 node <plugin-root>/server/cli.mjs --self-test
 ```
@@ -32,7 +32,7 @@ node <plugin-root>/server/cli.mjs --self-test
 | Part | Meaning |
 |---|---|
 | `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
-| `annotate`, `wait`, `measure`, `assemble`, `diagram` | The five verbs. `wait`, `measure`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file, and `diagram <file>` without `--check` starts a diagram session. |
+| `annotate`, `wait`, `measure`, `assemble`, `diagram` | The five verbs. `wait`, `measure`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file and the evidence its arrows cite, and `diagram <file>` without `--check` starts a diagram session. |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |
 
@@ -80,7 +80,9 @@ checks it, and writes it to `--out`. It then prints the assemble document (§2) 
 exits 0. The file it writes is the one `annotate --overview` reads.
 
 `diagram --check` validates its arguments (§3), reads and checks the diagram file (§15),
-prints the diagram document (§2) and exits 0. It binds no port and writes nothing.
+resolves the root by the diagram session's rule below, reads each file an arrow cites as
+evidence under the reading rules (§10) and checks that the cited line is in it (§15), prints
+the diagram document (§2) and exits 0. It binds no port and writes nothing.
 
 A diagram session (`diagram <file>`) is a run that shows the diagram in the viewer and saves
 the human's edits to the diagram file as they are made (§8, §15). It validates its arguments (§3), reads and checks the diagram file (§15), resolves the root —
@@ -208,8 +210,8 @@ parse them. A refused run prints none. `diagram --check` prints nothing on stder
 | Code | Meaning | Document |
 |---|---|---|
 | `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). A diagram session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, assemble, diagram, diagram session, or self-test |
-| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15); a diagram session also when its `--root` is not a directory (`root <dir> is not a directory`) or the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
-| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` given a value or given together with `--root`, `--port`, `--token` or `--no-open` (`--check takes no other flag`), an empty `<file>` (`bad <file>: empty`), or, in a diagram session, a `--port` or `--token` refused as for `annotate` or an empty `--root` (`bad --root: empty`). | Error |
+| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15), or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` also when an evidence entry is refused (§15, "Evidence on disk"); a diagram session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
+| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` given a value or given together with `--port`, `--token` or `--no-open` (`--check takes no flag but --root`), an empty `<file>` (`bad <file>: empty`), an empty `--root` (`bad --root: empty`), or, in a diagram session, a `--port` or `--token` refused as for `annotate`. | Error |
 
 `annotate`'s checks run in this order, and the first failure is the one reported: arguments
 and verb, then `--port`, then `--token`, then an empty `--overview`, then an empty
@@ -239,12 +241,12 @@ file exactly as it was. A roles file or explorer output that is missing or unrea
 is not a refusal (§14).
 
 `diagram`'s checks run in this order: its arguments parse, its positional arguments are
-exactly `diagram` and one `<file>`, `--check` is not given with a session flag, `<file>` is
-non-empty, then — in a diagram session — `--port`, `--token` and an empty `--root`, then the
-read — not found, not a regular file, the size limit, the read itself, the JSON — and the
-shape check (§15), then — in a diagram session — the root and the port binding. A refused
-form writes nothing, so a refused file is left exactly as it was, and a refused session binds
-no port.
+exactly `diagram` and one `<file>`, `--check` is not given with `--port`, `--token` or
+`--no-open`, `<file>` is non-empty, then — in a diagram session — `--port` and `--token`, then
+an empty `--root`, then the read — not found, not a regular file, the size limit, the read
+itself, the JSON — and the shape check (§15), then the root, then — with `--check` — the
+evidence on disk (§15), or — in a diagram session — the port binding. A refused form writes
+nothing, so a refused file is left exactly as it was, and a refused session binds no port.
 
 ## §4 Flags
 
@@ -295,14 +297,14 @@ renamed over the target, as the notes file is (§6), so a reader never sees a pa
 under its root and scope, so they belong outside the root.
 
 **`diagram`** takes one positional argument and up to five flags, in any order after the verb.
-`--check` selects the check form; without it the invocation is a diagram session (§1), and the
-other four flags belong to the session form only:
+`--check` selects the check form; without it the invocation is a diagram session (§1).
+`--root` belongs to both forms, and the other three flags to the session form only:
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `<file>` | required | The diagram file (§15). A relative path resolves against the working directory. |
-| `--check` | off | Check the file and print the diagram document (§2). It takes no value and no other flag. |
-| `--root <dir>` | see meaning | Session form only. The directory the diagram's paths are relative to (§15) and its linked files are read from (§10). When absent, the top level of the git repository holding the diagram file's directory, else that directory. A relative value resolves against the working directory; a value that is not an existing directory exits 1, an empty one exits 2. |
+| `--check` | off | Check the file and the evidence its arrows cite, and print the diagram document (§2). It takes no value and no other flag but `--root`. |
+| `--root <dir>` | see meaning | The directory the diagram's paths are relative to (§15), the one a diagram session reads its linked files from (§10) and the one `--check` reads evidence files from. When absent, the top level of the git repository holding the diagram file's directory, else that directory. A relative value resolves against the working directory; a value that is not an existing directory exits 1, an empty one exits 2. |
 | `--port <n>` | `0` | Session form only. As for `annotate`. |
 | `--token <token>` | minted | Session form only. As for `annotate`. |
 | `--no-open` | off | Session form only. As for `annotate`. |
@@ -410,8 +412,8 @@ the next round's starting file, and after a reply that closes the round out (`PO
 Box changes come before arrow changes, and within each collection removals come first, in the
 starting file's order, then additions, then edits, in the diagram's order; a box's edits run
 `rename-box`, `change-kind`, `move-box`. Everything else is layout and is not listed: a box's
-position — a move within its group included — its `files`, an arrow's `why`, the groups and
-the walkthroughs. An added box that was renamed before the Send is one `add-box` with its
+position — a move within its group included — its `files`, an arrow's `why`, `basis`,
+`evidence` and `count`, the groups and the walkthroughs. An added box that was renamed before the Send is one `add-box` with its
 final label.
 
 **Writes.** The server rewrites the whole file on every change: when the port is bound, on
@@ -660,6 +662,9 @@ A refusal answers 200 with `binary: true`; its `reason` is display text. A liste
 longer exists — removed, or a parent folder replaced by a file — answers 404
 `{"error": "<p> no longer exists"}`; other read errors answer 500.
 
+`diagram --check` reads each file an arrow cites as evidence (§15) under these same rules,
+though no listing holds those files.
+
 ## §11 Skill–server seam
 
 1. **Root.** On a fresh run the skill resolves the root (`git rev-parse --show-toplevel`, else
@@ -709,7 +714,8 @@ longer exists — removed, or a parent folder replaced by a file — answers 404
 7. **Reply.** After acting on the round, it sends one `POST /api/reply` (§8) with that
    `round`, one entry per distinct note `id` of the round, and an overall reply. In a run with
    a diagram, the agent rewrites the diagram file only before this reply — reverting or
-   redrawing the round's changes — and runs `cli.mjs diagram --check` (§1) on it first; a 400
+   redrawing the round's changes — and runs `cli.mjs diagram --check --root <root>` (§1) on it
+   first; a 400
    `diagram <file>: <reason>` is fixed and sent once more. A 400 or 500
    applied nothing and may be sent again; a request whose outcome is unknown is not sent
    again, since a repeat appends twice (§16, retried replies). A 409 means the run has ended
@@ -760,10 +766,16 @@ outline model in Node — rows grouped by scope entry and folder from an overvie
 (§13), imported-by, candidate membership, bars scaled per reading with unmeasured files left
 empty, each row's anchor rule against the listing, and note counts per file, folder,
 candidate, box and arrow; the diagram model of §15 in Node — a document accepted with its keys rebuilt in
-canonical order, each refusal (an unknown key at every level, a duplicate id or walkthrough
+canonical order, a `queue` and an `external` box, and an arrow's `basis`, `evidence` and
+`count` rebuilt after `why` with each entry as `file` then `line`, one file cited at two
+lines accepted, each refusal (an unknown key at every level, a duplicate id or walkthrough
 name, a dangling `from`, `to`, `group` or step arrow, a bad kind, id, label or diagram path, a
-non-integer position and a position given half), the canonical text of a fixed document and
-its byte-identical round trip, a layout that is deterministic and places every box when none
+non-integer position and a position given half, and each arrow rule — a bad or `null` basis,
+evidence that is not an array of 1 to 5 entries, an entry that is not an object, has an
+unknown or missing key, a path the diagram-path rule refuses, a line that is not an integer of
+1 or more or repeats another entry, a bad count, and each rule between the three fields), the
+canonical text of a fixed document and of one holding a derived, an asserted and an inferred
+arrow, each with its byte-identical round trip, a layout that is deterministic and places every box when none
 is positioned, never moves a positioned box and keeps placed boxes clear of it, ranks through
 cycles and self-loops, keeps each group's members contiguous with frames that are their
 members' bounds and never overlap, places a new member of a positioned group beside its
@@ -772,15 +784,21 @@ frame meeting another group's, and leaves its input unchanged — the diagram fi
 reading refusals and size limit, arrow geometry — a lone arrow straight between box borders,
 parallel and opposite arrows spread to either side, self-loops nested off a box's top-right
 corner, the same output for the same document and its input unchanged — the round changes of
-§6 — each op alone, a box moved to and from no group, positions, `files`, `why`, groups and
-walkthroughs never listed, a move within a group included, a removed box listing one
+§6 — each op alone, a box moved to and from no group, positions, `files`, an arrow's `why`,
+`basis`, `evidence` and `count`, groups and walkthroughs never listed, a move within a group
+included, a removed box listing one
 `remove-arrow` per arrow it took, self-loops and parallels included, an arrow whose ends changed
 listed as a removal and an addition, the order across mixed changes, an empty starting file
 listing only additions, and inputs unchanged — the diagram's bounds
-over boxes and frames with a fit that centres and clamps, and a diagram session's listing of
-§10, linked regular files only, deduplicated and sorted, without the diagram file; the viewer's
+over boxes and frames with a fit that centres and clamps, a diagram session's listing of
+§10, linked regular files only, deduplicated and sorted, without the diagram file, and the
+evidence on disk of §15 — lines at a file's end accepted with and without a trailing newline
+and with CRLF, an inferred arrow and an arrow with no basis reading nothing, and each refusal
+(a missing file, a directory, a symbolic link out of the root, a binary file, a file over
+2 MiB, an empty file, a line past the end) with the first failing entry reported; the viewer's
 diagram edits — each edit giving a document §15 accepts as it is and leaving its input
-unchanged, an edit that does not apply returning its input, a removed box taking its arrows,
+unchanged, a relabel, a rename, a kind change and a move keeping an arrow's `basis`,
+`evidence` and `count`, a new arrow with exactly the five required keys, an edit that does not apply returning its input, a removed box taking its arrows,
 self-loops and parallels included, and a removed arrow leaving every walkthrough step in place
 without it, new ids never repeating, a dropped box taking the last group frame holding its
 centre and keeping its group outside every frame, the re-layout, an edit that places no box
@@ -878,8 +896,9 @@ returns; and a diagram session's server with no notes session — the diagram ro
 notes routes and the wait answering 404, Finish ending it with the diagram session document
 and a second Finish refused 409 — its save route — a save behind the token writing the
 canonical text of the document over a file that was not canonical, served by the diagram route
-after it, and a second save over the text the session wrote; each 400 refusal, an oversized
-document included, and a save over a file changed on disk or deleted answering 409, all
+after it, a second save over the text the session wrote, and a save whose arrow cites a file
+that does not exist written, since a save reads nothing for evidence; each 400 refusal, an
+unknown basis, a derived arrow with no evidence and an oversized document included, and a save over a file changed on disk or deleted answering 409, all
 leaving the file byte for byte and mode as it was with no temporary file; a save after the end
 refused 409; and the route answering 404 in a diagram session without a writer and in an
 `annotate` run without one — a run without a diagram answering `no diagram`, and `/diagram.js`,
@@ -915,7 +934,11 @@ beside it, and its refusals — an empty or blank reason, a reason with a line b
 flag given with `--explorer` — exit 2 before the measurement file is read, leaving an existing
 `--out` file byte for byte as it was; and `diagram --check` exits 0 with the diagram document
 for a valid file, 1 with the error document for a missing or refused one, and 2 for each
-invocation refusal of §3, leaving the file byte for byte as it was; a diagram session prints
+invocation refusal of §3, leaving the file byte for byte as it was; with evidence, it exits 0
+under the git top level, under the file's directory outside a repository and under `--root`,
+relative or absolute, and 1 for a line past the end, a file not found under the root, the same
+diagram checked under another `--root` and a `--root` that is not a directory, printing nothing
+on stderr and writing nothing; a diagram session prints
 its stderr block of §2 with the git top level as its root, the file's directory outside a
 repository and `--root` when given, serves the diagram and its listing, saves an edit as the
 canonical text of the edited document, and ends with exactly one diagram session document on
@@ -1145,7 +1168,7 @@ required array that may be empty.
 |---|---|
 | `id` | An id, unique across `boxes`. |
 | `label` | A non-empty string. |
-| `kind` | `module`, `process`, `agent`, `actor`, `store` or `concept`. |
+| `kind` | `module`, `process`, `agent`, `actor`, `store`, `concept`, `queue` or `external`. |
 | `files` | An array of diagram paths (below), none appearing twice; may be empty. |
 | `group` | Optional. The `id` of a `groups` entry. |
 | `x`, `y` | Optional, and given together or not at all. Safe integers; negative values are allowed. A box without them is placed by the layout. |
@@ -1158,6 +1181,16 @@ required array that may be empty.
 | `from`, `to` | The `id` of a `boxes` entry each. They may name the same box, and two arrows may join the same pair. |
 | `label` | A string; may be empty. |
 | `why` | A string; may be empty. |
+| `basis` | Optional. `derived`, `asserted` or `inferred`: how the arrow is known (below). |
+| `evidence` | Optional. An array of 1 to 5 entries `{"file", "line"}`: `file` a diagram path, `line` an integer of 1 or more; no two entries have the same `file` and `line`. |
+| `count` | Optional. An integer of 1 or more: how many places in the code show the arrow. |
+
+**Basis and evidence.** A `derived` arrow was found in the code by a script; its `evidence`
+cites places the script found, and its `count` may say how many there are. An `asserted` arrow
+is stated by the agent, and its `evidence` cites the lines that show it. An `inferred` arrow is
+believed by the agent and cites nothing. So `derived` and `asserted` require `evidence`,
+`inferred` forbids it, `evidence` or `count` without `basis` is refused, and `count` is allowed
+on a `derived` arrow only. An arrow without `basis` says nothing about how it is known.
 
 **A `walkthroughs[]` entry.**
 
@@ -1172,8 +1205,9 @@ unique within their own collection.
 **Diagram paths.** Relative to the root of the run that shows the diagram — for a diagram
 session, its root (§1) — with `/` separators:
 a non-empty string with no `\`, not starting with `/` or with a drive letter and `:`, and with
-no empty, `.` or `..` segment, so none ends in `/`. The form is checked as text; whether the
-file exists is not.
+no empty, `.` or `..` segment, so none ends in `/`. The form is checked as text, for a box's
+`files` and for an evidence entry's `file`. Whether a box's file exists is not checked; whether
+an evidence file exists is checked by `diagram --check` alone (Evidence on disk, below).
 
 **Unknown keys** are refused at every level — the document, every entry and every step —
 unlike the overview document's (§13). Numbers are never read from strings.
@@ -1183,9 +1217,10 @@ diagram differ line for line by the elements that changed. The top-level object 
 two spaces, with its keys in the order `groups`, `boxes`, `arrows`, `walkthroughs`. Each group,
 box and arrow is one line: the compact JSON of the entry, with its keys in the order of its
 table above and an absent optional key left out, never written as `null`. Each walkthrough is
-a block with `name` on its own line and one compact line per step. An empty array is written
-`[]` on its key's line. Arrays keep their order and are never sorted, and the text ends with
-one newline:
+a block with `name` on its own line and one compact line per step. An arrow's optional keys
+follow `why` in the order `basis`, `evidence`, `count`, and each evidence entry is written with
+`file` before `line`, so an arrow stays one line. An empty array is written `[]` on its key's
+line. Arrays keep their order and are never sorted, and the text ends with one newline:
 
 ```json
 {
@@ -1241,6 +1276,14 @@ box, a re-layout — writes `x` and `y` into every box: the positions on screen 
 file's. The re-layout writes the layout that ignores stored positions — the one computed when
 no box is positioned.
 
+The viewer draws an `inferred` arrow dashed, in a pattern no box kind and no connect line
+uses; an arrow with another basis or none is solid. An arrow's card shows its basis, its count
+and each evidence entry as `<file>:<line>`, which opens the file at that line when the run
+lists it. The viewer never sets or changes `basis`, `evidence` or `count`, and every edit keeps
+them; a save checks their shape and reads no file for them (§8). Each kind has its own colours
+in the light and the dark theme; `queue` and `external` boxes differ from the others by their
+colours alone.
+
 **Refusals.** The first violation refuses the file with exit 1 (§3). The reason begins
 `diagram <file>:`, `<file>` the absolute path, and goes on with one of `not found`,
 `not a regular file`, `<x.y> MB is above the 2 MB diagram limit`, `could not be read (<code>)`,
@@ -1251,7 +1294,25 @@ no box is positioned.
 together`. The document is checked in this order, which fixes which violation is first: the
 top level, then every group, every box, every arrow and every walkthrough in turn, each entry's
 keys before its fields, then duplicates in each collection, then the references — every box's
-`group`, every arrow's `from` and `to`, every step's `arrows`.
+`group`, every arrow's `from` and `to`, every step's `arrows`. An arrow's fields are checked in
+the order `id`, `from`, `to`, `label`, `why`, `basis`, `evidence` — the array, then each entry's
+keys, `file` and `line`, and whether it repeats an earlier entry — and `count`, then the rules
+between the last three in this order: `evidence` or `count` with no `basis`
+(`missing key <location>.basis`), `derived` or `asserted` with no `evidence`
+(`missing key <location>.evidence`), `<location>.evidence is not allowed on an inferred arrow`,
+and `<location>.count is not allowed unless basis is derived`.
+
+**Evidence on disk.** Only `diagram --check` reads the files that evidence cites: a session's
+start, a save and a reply's re-read check the shape alone, so a document a save accepts can
+fail `--check` once the code moves. After the whole document passes, `--check` resolves the
+root (§1) and, arrow by arrow and entry by entry, reads each cited file under the reading rules
+of §10, each distinct path once, and stops at the first entry that fails, with exit 1 and,
+after `diagram <file>: `, one of `<location>.file <path> is not found under <root>`,
+`<location>.file <path> is refused (<reason>)` with the reading rule's reason,
+`<location>.file <path> could not be read (<code>)`, or
+`<location>.line <n> is past the end of <path> (<lines> lines)`, `<location>` the entry's, as
+`arrows[0].evidence[1]`. A file's lines are its `\n` characters, plus one when it does not end
+in one; an empty file has none, so every line is past its end.
 
 ## §16 Open questions
 

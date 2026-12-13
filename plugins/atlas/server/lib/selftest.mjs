@@ -12,16 +12,20 @@
 // the change wait's backoff, reconnection and end. It checks the viewer's outline model: rows
 // grouped by scope entry and folder, imported-by, candidate membership, bars, the anchor rule per
 // row, note counts, and the route serving it. It checks the diagram model: a document rebuilt in
-// canonical key order, each refusal, the canonical text and its byte-identical round trip, a
+// canonical key order, the `queue` and `external` kinds and an arrow's basis, evidence and count,
+// each refusal (each arrow rule included), the canonical text with and without basis and
+// evidence and its byte-identical round trip, a
 // layout that is deterministic, never moves a positioned box, ranks through cycles and keeps each
 // group's members contiguous inside frames that are their bounds, places a new member of a
 // positioned group beside its members without its frame meeting another group's, and the diagram file's reading
 // refusals and size limit; arrow geometry (a lone arrow straight between box borders, parallel and
 // opposite arrows spread apart, nested self-loops), the round changes between two documents by
-// id (each op, layout never listed, a removed box taking its arrows, the order, inputs
-// untouched), the bounds and the fit transform, and a
-// diagram session's listing of linked regular files only. It checks the viewer's diagram edits:
-// each edit checked and its input untouched, removals cleaning walkthrough steps, ids, the group
+// id (each op, layout — an arrow's basis, evidence and count included — never listed, a removed
+// box taking its arrows, the order, inputs untouched), the bounds and the fit transform, a
+// diagram session's listing of linked regular files only, and `diagram --check`'s evidence on
+// disk (each refusal, the first failing entry reported, an arrow without evidence reading
+// nothing). It checks the viewer's diagram edits:
+// each edit checked and its input untouched, an arrow's basis, evidence and count kept, removals cleaning walkthrough steps, ids, the group
 // a dropped box lands in, the layouts, the positions an edit writes, and the save ordering with its failures. It checks
 // the diagram canvas's gestures over a fake canvas: what a click and a double-click report, a
 // move's preview, drop and cancel, a connect's drop, pan, wheel and pinch. It checks the note rules (the anchor rule per kind,
@@ -52,7 +56,8 @@
 // earlier round reading nothing, a note on a deleted box withheld until it returns), and a
 // listing that never lists the overview file. Against a diagram session's server, with no notes session, it checks
 // the diagram route, the null session, linked-file reads, the notes routes answering 404 and
-// Finish ending it, and its save route: a canonical write served afterwards, each refusal and a
+// Finish ending it, and its save route: a canonical write served afterwards, a save citing a
+// missing evidence file written, each refusal and a
 // file changed on disk leaving the file as it was, a save after the end, and the 404 without a
 // writer. It checks the overview data: the import scan and its resolution
 // against the listing and tsconfig `paths`, the line count, indent width and indentation, churn
@@ -61,7 +66,8 @@
 // the command's own refusals (children that must exit before serving, `wait`'s invocation
 // refusals, each `--overview` refusal leaving `--out` as it was, the `measure` and
 // `assemble` refusals writing nothing, `diagram --check` exiting 0, 1 and 2 with the file
-// left as it was, and a diagram session's refusals exiting before binding) and end-to-end runs:
+// left as it was and checking evidence under its default and given root, and a diagram
+// session's refusals exiting before binding) and end-to-end runs:
 // a diagram session's stderr block, root default and override, a save writing the canonical
 // text, and its document on Finish and on SIGTERM with nothing else written, a submit, a `wait` child, finish,
 // and exactly one result document, a run ended by SIGTERM, a run serving its overview and
@@ -537,7 +543,7 @@ const tick =() => new Promise((resolve) => setImmediate(resolve));
 // ---- the diagram model (ui/diagram.js) --------------------------------------------------------
 
 const diagramBox = (id, extra = {}) => ({ id, label: id.toUpperCase(), kind: 'module', files: [], ...extra });
-const diagramArrow = (id, from, to) => ({ id, from, to, label: '', why: '' });
+const diagramArrow = (id, from, to, extra = {}) => ({ id, from, to, label: '', why: '', ...extra });
 const diagramOf = (parts) => ({ groups: [], boxes: [], arrows: [], walkthroughs: [], ...parts });
 
 function fakeCanvas() {
@@ -1040,6 +1046,13 @@ const CASES = [
       doc.walkthroughs = [{ name: 'Tour', steps: [{ arrows: ['x'], text: 'A calls B.' }] }];
     });
     assertEqual(diffDiagrams(base, layout), [], 'positions, a move within a group, files, why, groups and walkthroughs');
+    const evidenced = edit((doc) => Object.assign(arrowOf(doc, 'x'), { basis: 'derived', evidence: [{ file: 'src/a.js', line: 1 }], count: 1 }));
+    assertEqual(diffDiagrams(base, evidenced), [], 'an arrow gaining a basis, evidence and a count');
+    const rebased = structuredClone(evidenced);
+    Object.assign(arrowOf(rebased, 'x'), { basis: 'asserted', evidence: [{ file: 'src/b.js', line: 2 }] });
+    delete arrowOf(rebased, 'x').count;
+    assertEqual(diffDiagrams(evidenced, rebased), [], 'an arrow changing its basis, evidence and count');
+    assertEqual(diffDiagrams(evidenced, base), [], 'an arrow losing its basis, evidence and count');
     const added = edit((doc) => doc.boxes.push(diagramBox('d', { kind: 'store', group: 'g2' }), diagramBox('e')));
     assertEqual(
       diffDiagrams(base, added),
@@ -1902,6 +1915,29 @@ const CASES = [
     assertEqual(checkDiagram(diagramOf({})), diagramOf({}), 'an empty diagram');
     const loops = diagramOf({ boxes: [diagramBox('a'), diagramBox('b', { x: -40, y: 0 })], arrows: [diagramArrow('1', 'a', 'a'), diagramArrow('2', 'a', 'b'), diagramArrow('3', 'a', 'b')] });
     assertEqual(checkDiagram(structuredClone(loops)), loops, 'a self-loop, parallel arrows and a negative position');
+    const kinds = diagramOf({ boxes: [diagramBox('q', { kind: 'queue' }), diagramBox('e', { kind: 'external' })] });
+    assertEqual(checkDiagram(structuredClone(kinds)), kinds, 'a queue box and an external box');
+    const scrambled = {
+      count: 3,
+      evidence: [{ line: 4, file: 'src/a.js' }, { line: 9, file: 'src/a.js' }],
+      basis: 'derived',
+      why: 'w',
+      label: 'calls',
+      to: 'b',
+      from: 'a',
+      id: 'ab',
+    };
+    const based = checkDiagram(diagramOf({
+      boxes: [diagramBox('a'), diagramBox('b')],
+      arrows: [scrambled, diagramArrow('ba', 'b', 'a', { basis: 'asserted', evidence: [{ file: 'src/b.js', line: 1 }] }), diagramArrow('aa', 'a', 'a', { basis: 'inferred' })],
+    }));
+    assertEqual(Object.keys(based.arrows[0]), ['id', 'from', 'to', 'label', 'why', 'basis', 'evidence', 'count'], 'an arrow with basis, evidence and count, key order');
+    assertEqual(based.arrows[0].evidence.map((entry) => Object.keys(entry)), [['file', 'line'], ['file', 'line']], 'evidence entry key order');
+    assertEqual(based.arrows[0].evidence, [{ file: 'src/a.js', line: 4 }, { file: 'src/a.js', line: 9 }], 'one file cited at two lines');
+    assertEqual(based.arrows[1], { id: 'ba', from: 'b', to: 'a', label: '', why: '', basis: 'asserted', evidence: [{ file: 'src/b.js', line: 1 }] }, 'an asserted arrow');
+    assertEqual(based.arrows[2], { id: 'aa', from: 'a', to: 'a', label: '', why: '', basis: 'inferred' }, 'an inferred arrow');
+    scrambled.evidence[0].line = 5;
+    assertEqual(based.arrows[0].evidence[0].line, 4, 'the checked evidence aliases the input');
   }],
   ['diagram: the check refuses each violation', async () => {
     const cases = [
@@ -1926,7 +1962,7 @@ const CASES = [
       [(d) => { d.arrows[0].to = 'nowhere'; }, 'arrows[0].to names no box nowhere'],
       [(d) => { d.boxes[1].group = 'ghost'; }, 'boxes[1].group names no group ghost'],
       [(d) => { d.walkthroughs[0].steps[0].arrows = ['starts', 'gone']; }, 'walkthroughs[0].steps[0].arrows[1] names no arrow gone'],
-      [(d) => { d.boxes[0].kind = 'service'; }, 'boxes[0].kind is not one of module, process, agent, actor, store, concept'],
+      [(d) => { d.boxes[0].kind = 'service'; }, 'boxes[0].kind is not one of module, process, agent, actor, store, concept, queue, external'],
       [(d) => { d.boxes[0].x = 1.5; }, 'boxes[0].x is not a safe integer'],
       [(d) => { d.boxes[0].y = '84'; }, 'boxes[0].y is not a safe integer'],
       [(d) => { d.boxes[0].x = 2 ** 53; }, 'boxes[0].x is not a safe integer'],
@@ -1958,6 +1994,43 @@ const CASES = [
       const doc = diagramFixture();
       const replaced = mutate(doc);
       await assertDiagramRefuses(replaced === undefined ? doc : replaced, message, message);
+    }
+    const cite = (file, line) => ({ file, line });
+    const one = [cite('src/a.js', 3)];
+    const arrowCases = [
+      [{ basis: 'guess', evidence: one }, 'arrows[0].basis is not one of derived, asserted, inferred'],
+      [{ basis: null }, 'arrows[0].basis is not one of derived, asserted, inferred'],
+      [{ basis: 'asserted', evidence: {} }, 'arrows[0].evidence is not an array of 1 to 5 entries'],
+      [{ basis: 'asserted', evidence: null }, 'arrows[0].evidence is not an array of 1 to 5 entries'],
+      [{ basis: 'asserted', evidence: [] }, 'arrows[0].evidence is not an array of 1 to 5 entries'],
+      [{ basis: 'asserted', evidence: [1, 2, 3, 4, 5, 6].map((n) => cite('src/a.js', n)) }, 'arrows[0].evidence is not an array of 1 to 5 entries'],
+      [{ basis: 'asserted', evidence: ['src/a.js'] }, 'arrows[0].evidence[0] is not an object'],
+      [{ basis: 'asserted', evidence: [{ file: 'src/a.js', line: 3, column: 2 }] }, 'arrows[0].evidence[0] has unknown key column'],
+      [{ basis: 'asserted', evidence: [{ line: 3 }] }, 'missing key arrows[0].evidence[0].file'],
+      [{ basis: 'asserted', evidence: [{ file: 'src/a.js' }] }, 'missing key arrows[0].evidence[0].line'],
+      [{ basis: 'asserted', evidence: [cite('/abs/a.js', 3)] }, 'arrows[0].evidence[0].file is not a diagram path'],
+      [{ basis: 'asserted', evidence: [cite('src/a.js', 1), cite('src/../a.js', 3)] }, 'arrows[0].evidence[1].file is not a diagram path'],
+      [{ basis: 'asserted', evidence: [cite('./a.js', 3)] }, 'arrows[0].evidence[0].file is not a diagram path'],
+      [{ basis: 'asserted', evidence: [cite('src//a.js', 3)] }, 'arrows[0].evidence[0].file is not a diagram path'],
+      [{ basis: 'asserted', evidence: [cite('C:\\a.js', 3)] }, 'arrows[0].evidence[0].file is not a diagram path'],
+      [{ basis: 'asserted', evidence: [cite('src/a.js', 0)] }, 'arrows[0].evidence[0].line is not an integer of 1 or more'],
+      [{ basis: 'asserted', evidence: [cite('src/a.js', 1.5)] }, 'arrows[0].evidence[0].line is not an integer of 1 or more'],
+      [{ basis: 'asserted', evidence: [cite('src/a.js', '3')] }, 'arrows[0].evidence[0].line is not an integer of 1 or more'],
+      [{ basis: 'asserted', evidence: [cite('src/a.js', 3), cite('src/b.js', 3), cite('src/a.js', 3)] }, 'arrows[0].evidence[2] duplicates arrows[0].evidence[0]'],
+      [{ basis: 'derived', evidence: one, count: 0 }, 'arrows[0].count is not an integer of 1 or more'],
+      [{ basis: 'derived', evidence: one, count: null }, 'arrows[0].count is not an integer of 1 or more'],
+      [{ evidence: one }, 'missing key arrows[0].basis'],
+      [{ count: 2 }, 'missing key arrows[0].basis'],
+      [{ basis: 'derived' }, 'missing key arrows[0].evidence'],
+      [{ basis: 'asserted', count: 1 }, 'missing key arrows[0].evidence'],
+      [{ basis: 'inferred', evidence: one }, 'arrows[0].evidence is not allowed on an inferred arrow'],
+      [{ basis: 'asserted', evidence: one, count: 1 }, 'arrows[0].count is not allowed unless basis is derived'],
+      [{ basis: 'inferred', count: 1 }, 'arrows[0].count is not allowed unless basis is derived'],
+    ];
+    for (const [extra, message] of arrowCases) {
+      const doc = diagramFixture();
+      Object.assign(doc.arrows[0], extra);
+      await assertDiagramRefuses(doc, message, message);
     }
     const text = JSON.stringify(diagramFixture());
     await assertDiagramRefuses(JSON.parse(`{"__proto__": {"polluted": true}, ${text.slice(1)}`), 'the document has unknown key __proto__', 'a top-level __proto__ key');
@@ -2007,6 +2080,32 @@ const CASES = [
     assertEqual(text, expected, 'quotes, a line break, non-ASCII, unsorted files and two walkthroughs');
     assertEqual(serializeDiagram(checkDiagram(JSON.parse(text))), text, 'serialize → parse → serialize');
     assertEqual(serializeDiagram(checkDiagram(JSON.parse(DIAGRAM_FIXTURE_TEXT))), DIAGRAM_FIXTURE_TEXT, 'the fixture text round trip');
+    const based = checkDiagram(diagramOf({
+      boxes: [diagramBox('a', { kind: 'queue' }), diagramBox('b', { kind: 'external' })],
+      arrows: [
+        { count: 7, evidence: [{ line: 4, file: 'src/a.js' }, { file: 'src/a.js', line: 12 }], basis: 'derived', why: '', label: 'calls', to: 'b', from: 'a', id: 'd' },
+        diagramArrow('s', 'b', 'a', { why: 'w', basis: 'asserted', evidence: [{ file: 'src/b.js', line: 1 }] }),
+        diagramArrow('i', 'a', 'a', { basis: 'inferred' }),
+      ],
+    }));
+    const basedText = [
+      '{',
+      '  "groups": [],',
+      '  "boxes": [',
+      '    {"id":"a","label":"A","kind":"queue","files":[]},',
+      '    {"id":"b","label":"B","kind":"external","files":[]}',
+      '  ],',
+      '  "arrows": [',
+      '    {"id":"d","from":"a","to":"b","label":"calls","why":"","basis":"derived","evidence":[{"file":"src/a.js","line":4},{"file":"src/a.js","line":12}],"count":7},',
+      '    {"id":"s","from":"b","to":"a","label":"","why":"w","basis":"asserted","evidence":[{"file":"src/b.js","line":1}]},',
+      '    {"id":"i","from":"a","to":"a","label":"","why":"","basis":"inferred"}',
+      '  ],',
+      '  "walkthroughs": []',
+      '}',
+      '',
+    ].join('\n');
+    assertEqual(serializeDiagram(based), basedText, 'the new kinds and a derived, an asserted and an inferred arrow, each arrow on one line');
+    assertEqual(serializeDiagram(checkDiagram(JSON.parse(basedText))), basedText, 'the basis and evidence text round trip');
     const moved = { ...awkward, boxes: [{ y: 2, x: 1, group: 'g', files: [], kind: 'module', label: 'L', id: 'z' }] };
     assert(serializeDiagram(moved).includes('\n    {"id":"z","label":"L","kind":"module","files":[],"group":"g","x":1,"y":2}\n'), 'the serializer did not write a box in canonical key order');
   }],
@@ -2223,6 +2322,50 @@ const CASES = [
     assertEqual(linkedFiles(root, doc), ['a.txt', 'd.diagram.json', 'sub/b.txt'], 'the linked listing with no own file');
     assertEqual(linkedFiles(root, checkDiagram(diagramOf({ boxes: [diagramBox('none')] }))), [], 'a diagram with no links');
   })],
+  ['diagram: the evidence check reads each cited file under the root and refuses the first entry that fails', () => withTemp(async (dir) => {
+    const { checkDiagram } = await loadDiagramModel();
+    const { checkEvidence } = await loadDiagramReader();
+    const root = path.join(dir, 'root');
+    write(root, 'three.js', 'a\nb\nc\n');
+    write(root, 'open.js', 'a\nb');
+    write(root, 'crlf.js', 'a\r\nb\r\n');
+    write(root, 'empty.js', '');
+    write(root, 'nul.js', 'a\u0000b\n');
+    write(root, 'big.txt', Buffer.alloc(MAX_BYTES + 1, 'a'));
+    fs.mkdirSync(path.join(root, 'folder'));
+    write(dir, 'outside.js', 'a\n');
+    fs.symlinkSync(path.join(dir, 'outside.js'), path.join(root, 'link.js'));
+    const file = path.join(root, 'd.diagram.json');
+    const cited = (id, ...entries) => diagramArrow(id, 'a', 'b', { basis: 'asserted', evidence: entries.map(([cite, line]) => ({ file: cite, line })) });
+    const docWith = (...arrows) => checkDiagram(diagramOf({ boxes: [diagramBox('a'), diagramBox('b')], arrows }));
+    const accepted = docWith(
+      cited('x', ['three.js', 3], ['open.js', 2], ['crlf.js', 2], ['three.js', 1]),
+      diagramArrow('i', 'a', 'b', { basis: 'inferred' }),
+      diagramArrow('n', 'b', 'a'),
+      cited('y', ['three.js', 2]),
+    );
+    assertEqual(checkEvidence(file, root, accepted), undefined, 'lines at the end of a file, with and without a trailing newline and with CRLF');
+    assertEqual(checkEvidence(file, path.join(dir, 'nowhere'), docWith(diagramArrow('i', 'a', 'b', { basis: 'inferred' }), diagramArrow('n', 'b', 'a'))), undefined, 'an inferred arrow and an arrow with no basis read nothing');
+    const label = `diagram ${file}: arrows[0].evidence`;
+    for (const [entries, message] of [
+      [[['missing.js', 1]], `${label}[0].file missing.js is not found under ${root}`],
+      [[['folder', 1]], `${label}[0].file folder is refused (not a regular file inside the root)`],
+      [[['link.js', 1]], `${label}[0].file link.js is refused (not a regular file inside the root)`],
+      [[['nul.js', 1]], `${label}[0].file nul.js is refused (binary file)`],
+      [[['big.txt', 1]], `${label}[0].file big.txt is refused (2.0 MB is above the 2 MB viewer limit)`],
+      [[['empty.js', 1]], `${label}[0].line 1 is past the end of empty.js (0 lines)`],
+      [[['three.js', 4]], `${label}[0].line 4 is past the end of three.js (3 lines)`],
+      [[['open.js', 3]], `${label}[0].line 3 is past the end of open.js (2 lines)`],
+      [[['three.js', 1], ['three.js', 9], ['missing.js', 1]], `${label}[1].line 9 is past the end of three.js (3 lines)`],
+    ]) {
+      throwsRun(() => checkEvidence(file, root, docWith(cited('x', ...entries))), 1, message);
+    }
+    throwsRun(
+      () => checkEvidence(file, root, docWith(cited('x', ['three.js', 1]), cited('y', ['missing.js', 1]), cited('z', ['three.js', 9]))),
+      1,
+      `diagram ${file}: arrows[1].evidence[0].file missing.js is not found under ${root}`,
+    );
+  })],
   ['diagram session: the server serves the diagram with no notes session, and Finish ends it', async () => {
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramOf({ boxes: [diagramBox('a', { files: ['a.txt', 'gone.txt'] })] }));
@@ -2305,6 +2448,22 @@ const CASES = [
     }
     for (const result of [added, renamed, kinded, grouped, ungrouped, moved, joined, parallel, labelled]) {
       assertEqual(checkDiagram(result), result, 'an edited document the check does not accept as it is');
+    }
+    assertEqual(Object.keys(joined.arrows[1]), ['id', 'from', 'to', 'label', 'why'], 'a new arrow has exactly five keys');
+    const evidenced = checkDiagram(diagramOf({
+      boxes: [diagramBox('a', { x: 0, y: 0 }), diagramBox('b', { x: 300, y: 0 })],
+      arrows: [diagramArrow('ab', 'a', 'b', { basis: 'derived', evidence: [{ file: 'src/a.js', line: 3 }], count: 2 })],
+    }));
+    const basisOf = (doc) => ({ basis: doc.arrows[0].basis, evidence: doc.arrows[0].evidence, count: doc.arrows[0].count });
+    for (const [result, what] of [
+      [edit.relabelArrow(evidenced, 'ab', 'calls'), 'a relabel'],
+      [edit.renameBox(evidenced, 'a', 'Alpha'), 'a box rename'],
+      [edit.setKind(evidenced, 'a', 'queue'), 'a kind change'],
+      [edit.moveBox(evidenced, 'b', 40, 40), 'a box move'],
+    ]) {
+      assert(result !== evidenced, `${what} did not apply`);
+      assertEqual(basisOf(result), basisOf(evidenced), `${what} kept the arrow's basis, evidence and count`);
+      assertEqual(checkDiagram(result), result, `${what} on an arrow with evidence gave a document the check does not accept as it is`);
     }
     assertEqual(base, before, 'an operation changed its input');
   }],
@@ -2669,6 +2828,10 @@ const CASES = [
       const second = await request(port, { method: 'PUT', target: '/api/diagram', headers, body: { document: edited } });
       assertEqual(second.status, 200, 'a second save over the text the session wrote');
       assert(fs.readFileSync(file, 'utf8').includes('{"id":"skill","label":"again",'), 'the second save is not on disk');
+      Object.assign(edited.arrows[0], { basis: 'asserted', evidence: [{ file: 'no/such/file.js', line: 99 }] });
+      const unread = await request(port, { method: 'PUT', target: '/api/diagram', headers, body: { document: edited } });
+      assertEqual(unread.status, 200, 'a save whose arrow cites a file that does not exist');
+      assert(fs.readFileSync(file, 'utf8').includes('"basis":"asserted","evidence":[{"file":"no/such/file.js","line":99}]}'), 'the cited evidence is not on disk');
       assertEqual(fs.readdirSync(root).sort(), ['a.txt', 'd.diagram.json'], 'files under the root after saves');
     }, { document, files: ['a.txt'], save: true, text: JSON.stringify(diagramFixture()) });
   }],
@@ -2684,7 +2847,13 @@ const CASES = [
       unnamed.arrows[0].to = 'nowhere';
       const big = diagramFixture();
       big.arrows[0].why = 'x'.repeat(MAX_BYTES);
+      const guessed = diagramFixture();
+      guessed.arrows[0].basis = 'guess';
+      const uncited = diagramFixture();
+      uncited.arrows[0].basis = 'derived';
       for (const [body, error, what] of [
+        [{ document: guessed }, 'arrows[0].basis is not one of derived, asserted, inferred', 'an unknown basis'],
+        [{ document: uncited }, 'missing key arrows[0].evidence', 'a derived arrow with no evidence'],
         [{}, 'document is not an object', 'no document'],
         [null, 'document is not an object', 'a null body'],
         [{ document: [] }, 'document is not an object', 'an array'],
@@ -3902,7 +4071,8 @@ const CASES = [
     const refused = write(dir, 'refused.diagram.json', JSON.stringify(unknown));
     assertErrorDoc(runCli(['diagram', '--check', refused]), 1, `diagram ${refused}: arrows[0] has unknown key weight`, 'a refused diagram file');
     for (const [args, fragment] of [
-      [['diagram', '--check', '--no-open', good], '--check takes no other flag'],
+      [['diagram', '--check', '--no-open', good], '--check takes no flag but --root'],
+      [['diagram', '--check', '--root=', good], 'bad --root: empty'],
       [['diagram', '--check'], 'usage: cli.mjs diagram --check <file>'],
       [['diagram', '--check', good, good], 'usage: cli.mjs diagram --check <file>'],
       [['diagram', '--check', ''], 'bad <file>: empty'],
@@ -3913,6 +4083,56 @@ const CASES = [
     }
     assert(fs.readFileSync(good, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'diagram --check changed the file');
     assertEqual(fs.readdirSync(dir).sort(), ['good.diagram.json', 'pretty.diagram.json', 'refused.diagram.json'], 'files after diagram --check');
+  })],
+  ['cli: diagram --check resolves the root as a session does and checks each evidence entry under it', () => withTemp((dir) => {
+    const repo = path.join(dir, 'repo');
+    write(repo, 'src/a.js', 'one\ntwo\nthree\n');
+    execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' });
+    const citing = (file, line) => {
+      const doc = diagramFixture();
+      Object.assign(doc.arrows[0], { basis: 'asserted', evidence: [{ file, line }] });
+      return JSON.stringify(doc);
+    };
+    const inRepo = write(repo, 'docs/d.diagram.json', citing('src/a.js', 3));
+    const pastEnd = write(repo, 'docs/past.diagram.json', citing('src/a.js', 4));
+    const absent = write(repo, 'docs/absent.diagram.json', citing('src/b.js', 1));
+    const plain = path.join(dir, 'plain');
+    write(plain, 'src/a.js', 'one\n');
+    const loose = write(plain, 'x.diagram.json', citing('src/a.js', 1));
+    assert(!isRepository(plain), `${plain} is inside a git repository`);
+    const ok = (file) => ({ status: 'ok', file, canonical: false, groups: 2, boxes: 2, arrows: 1, walkthroughs: 1 });
+    const runs = [];
+    for (const [args, file] of [
+      [['diagram', '--check', inRepo], inRepo],
+      [['diagram', '--check', loose], loose],
+      [['diagram', '--check', '--root', repo, inRepo], inRepo],
+      [['diagram', '--check', inRepo, `--root=${path.relative(process.cwd(), repo)}`], inRepo],
+    ]) {
+      const res = runCli(args);
+      assert(res.status === 0, `${args.join(' ')} exited ${res.status}: ${res.stdout}`);
+      assertEqual(res.doc, ok(file), `the diagram document for ${args.join(' ')}`);
+      runs.push(res);
+    }
+    const refusals = [
+      [['diagram', '--check', '--root', plain, inRepo], `diagram ${inRepo}: arrows[0].evidence[0].line 3 is past the end of src/a.js (1 lines)`],
+      [['diagram', '--check', pastEnd], `diagram ${pastEnd}: arrows[0].evidence[0].line 4 is past the end of src/a.js (3 lines)`],
+      [['diagram', '--check', absent], `diagram ${absent}: arrows[0].evidence[0].file src/b.js is not found under ${repo}`],
+      [['diagram', '--check', '--root', inRepo, inRepo], `root ${inRepo} is not a directory`],
+    ];
+    for (const [args, fragment] of refusals) {
+      const res = runCli(args);
+      assertErrorDoc(res, 1, fragment, args.join(' '));
+      runs.push(res);
+    }
+    const empty = runCli(['diagram', '--check', '--root=', inRepo]);
+    assertErrorDoc(empty, 2, 'bad --root: empty', 'diagram --check --root=');
+    runs.push(empty);
+    for (const res of runs) {
+      assertEqual(res.stderr, '', 'diagram --check stderr with a root');
+    }
+    assertEqual(fs.readdirSync(path.join(repo, 'docs')).sort(), ['absent.diagram.json', 'd.diagram.json', 'past.diagram.json'], 'files beside the checked diagrams');
+    assertEqual(fs.readdirSync(plain).sort(), ['src', 'x.diagram.json'], 'files in the plain directory after diagram --check');
+    assert(fs.readFileSync(inRepo, 'utf8') === citing('src/a.js', 3), 'diagram --check changed the file');
   })],
   ['cli: a diagram session serves the file under its root and prints one document when it ends', () => withTemp(async (dir) => {
     const repo = path.join(dir, 'repo');
@@ -3982,9 +4202,9 @@ const CASES = [
     assertEqual(invalid.stderr, '', 'stderr of a refused diagram session');
     assertErrorDoc(runCli(['diagram', good, '--root', good, '--port', '0', '--no-open']), 1, `root ${good} is not a directory`, '--root naming a file');
     for (const [args, fragment] of [
-      [['diagram', '--check', '--port', '0', good], '--check takes no other flag'],
-      [['diagram', '--check', '--root', dir, good], '--check takes no other flag'],
-      [['diagram', '--check', '--token', TOKEN, good], '--check takes no other flag'],
+      [['diagram', '--check', '--port', '0', good], '--check takes no flag but --root'],
+      [['diagram', '--check', '--root', dir, '--no-open', good], '--check takes no flag but --root'],
+      [['diagram', '--check', '--token', TOKEN, good], '--check takes no flag but --root'],
       [['diagram', good, good, '--no-open'], 'usage: cli.mjs diagram --check <file>'],
       [['diagram', '', '--no-open'], 'bad <file>: empty'],
       [['diagram', good, '--root', '', '--no-open'], 'bad --root: empty'],

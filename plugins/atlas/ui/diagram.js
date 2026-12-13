@@ -6,8 +6,10 @@
 // the box positions, so the drawing math is testable without a browser.
 // It touches no DOM and imports nothing, so the server, the self-test and the viewer all load it.
 
-export const KINDS = Object.freeze(['module', 'process', 'agent', 'actor', 'store', 'concept']);
+export const KINDS = Object.freeze(['module', 'process', 'agent', 'actor', 'store', 'concept', 'queue', 'external']);
+export const BASES = Object.freeze(['derived', 'asserted', 'inferred']);
 
+const MAX_EVIDENCE = 5;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const DRIVE = /^[A-Za-z]:/;
 
@@ -15,7 +17,8 @@ const KEYS = {
   document: ['groups', 'boxes', 'arrows', 'walkthroughs'],
   group: ['id', 'label'],
   box: ['id', 'label', 'kind', 'files', 'group', 'x', 'y'],
-  arrow: ['id', 'from', 'to', 'label', 'why'],
+  arrow: ['id', 'from', 'to', 'label', 'why', 'basis', 'evidence', 'count'],
+  evidence: ['file', 'line'],
   walkthrough: ['name', 'steps'],
   step: ['arrows', 'text'],
 };
@@ -44,6 +47,10 @@ function isId(value) {
 
 function isPosition(value) {
   return Number.isSafeInteger(value);
+}
+
+function isCounting(value) {
+  return Number.isSafeInteger(value) && value >= 1;
 }
 
 function isDiagramPath(value) {
@@ -126,15 +133,61 @@ function checkBox(entry, loc) {
   return { id, label, kind, files, ...group, ...checkPosition(entry, loc) };
 }
 
+function checkEvidenceEntries(entry, loc) {
+  const list = field(entry, 'evidence', loc, (value) => Array.isArray(value) && value.length >= 1 && value.length <= MAX_EVIDENCE, `an array of 1 to ${MAX_EVIDENCE} entries`);
+  const seen = new Map();
+  return list.map((item, j) => {
+    const place = `${loc}.evidence[${j}]`;
+    entryShape(item, place, KEYS.evidence);
+    const file = field(item, 'file', place, isDiagramPath, 'a diagram path');
+    const line = field(item, 'line', place, isCounting, 'an integer of 1 or more');
+    const key = `${line}:${file}`;
+    if (seen.has(key)) {
+      violation(`${place} duplicates ${loc}.evidence[${seen.get(key)}]`);
+    }
+    seen.set(key, j);
+    return { file, line };
+  });
+}
+
+function checkBasisRules({ basis, evidence, count }, loc) {
+  if (basis === undefined) {
+    if (evidence !== undefined || count !== undefined) {
+      violation(`missing key ${loc}.basis`);
+    }
+    return;
+  }
+  if (basis !== 'inferred' && evidence === undefined) {
+    violation(`missing key ${loc}.evidence`);
+  }
+  if (basis === 'inferred' && evidence !== undefined) {
+    violation(`${loc}.evidence is not allowed on an inferred arrow`);
+  }
+  if (count !== undefined && basis !== 'derived') {
+    violation(`${loc}.count is not allowed unless basis is derived`);
+  }
+}
+
 function checkArrow(entry, loc) {
   entryShape(entry, loc, KEYS.arrow);
-  return {
+  const arrow = {
     id: field(entry, 'id', loc, isId, 'an id'),
     from: field(entry, 'from', loc, isId, 'an id'),
     to: field(entry, 'to', loc, isId, 'an id'),
     label: field(entry, 'label', loc, isString, 'a string'),
     why: field(entry, 'why', loc, isString, 'a string'),
   };
+  if (Object.hasOwn(entry, 'basis')) {
+    arrow.basis = field(entry, 'basis', loc, (value) => BASES.includes(value), `one of ${BASES.join(', ')}`);
+  }
+  if (Object.hasOwn(entry, 'evidence')) {
+    arrow.evidence = checkEvidenceEntries(entry, loc);
+  }
+  if (Object.hasOwn(entry, 'count')) {
+    arrow.count = field(entry, 'count', loc, isCounting, 'an integer of 1 or more');
+  }
+  checkBasisRules(arrow, loc);
+  return arrow;
 }
 
 function checkStep(entry, loc) {
