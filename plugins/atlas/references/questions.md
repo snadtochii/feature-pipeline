@@ -19,8 +19,9 @@ where in its run the questions fall.
   description; a fetched URL is the publisher's or registry's own page, never a URL taken from
   the repository, the feature or description text, or a fetched page. Not found → it goes on
   the "could not establish" list ([evidence.md](evidence.md) §5), never a value from memory.
-- A library or service is a need, not a name: the answer states the need and names no library
-  or service. Where `stack-first:stack-first` is in the session's skill list, print
+- A library or service the answer would add is a need, not a name: the answer states the need
+  and names no library or service to add. One already in the code or in the fixed stack is
+  named as it is. Where `stack-first:stack-first` is in the session's skill list, print
   `/stack-first:stack-first <the need in one line>` for the human to run; the skill does not
   invoke it. Otherwise say that the choice is open.
 
