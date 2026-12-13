@@ -2026,7 +2026,6 @@ const CASES = [
       [{ basis: 'inferred', evidence: one }, 'arrows[0].evidence is not allowed on an inferred arrow'],
       [{ basis: 'asserted', evidence: one, count: 1 }, 'arrows[0].count is not allowed unless basis is derived'],
       [{ basis: 'inferred', count: 1 }, 'arrows[0].count is not allowed unless basis is derived'],
-      [{ basis: 'derived', evidence: [cite('src/a.js', 3), cite('src/a.js', 7)], count: 1 }, 'arrows[0].count is not at least its number of evidence entries'],
     ];
     for (const [extra, message] of arrowCases) {
       const doc = diagramFixture();

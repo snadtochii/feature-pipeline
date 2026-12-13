@@ -166,9 +166,6 @@ function checkBasisRules({ basis, evidence, count }, loc) {
   if (count !== undefined && basis !== 'derived') {
     violation(`${loc}.count is not allowed unless basis is derived`);
   }
-  if (count !== undefined && count < evidence.length) {
-    violation(`${loc}.count is not at least its number of evidence entries`);
-  }
 }
 
 function checkArrow(entry, loc) {

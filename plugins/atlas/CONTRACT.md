@@ -1183,7 +1183,7 @@ required array that may be empty.
 | `why` | A string; may be empty. |
 | `basis` | Optional. `derived`, `asserted` or `inferred`: how the arrow is known (below). |
 | `evidence` | Optional. An array of 1 to 5 entries `{"file", "line"}`: `file` a diagram path, `line` an integer of 1 or more; no two entries have the same `file` and `line`. |
-| `count` | Optional. An integer of 1 or more, not less than the number of `evidence` entries: how many places in the code show the arrow. |
+| `count` | Optional. An integer of 1 or more: how many places in the code show the arrow. |
 
 **Basis and evidence.** A `derived` arrow was found in the code by a script; its `evidence`
 cites places the script found, and its `count` may say how many there are. An `asserted` arrow
@@ -1300,8 +1300,7 @@ keys, `file` and `line`, and whether it repeats an earlier entry — and `count`
 between the last three in this order: `evidence` or `count` with no `basis`
 (`missing key <location>.basis`), `derived` or `asserted` with no `evidence`
 (`missing key <location>.evidence`), `<location>.evidence is not allowed on an inferred arrow`,
-`<location>.count is not allowed unless basis is derived`, and
-`<location>.count is not at least its number of evidence entries`.
+and `<location>.count is not allowed unless basis is derived`.
 
 **Evidence on disk.** Only `diagram --check` reads the files that evidence cites: a session's
 start, a save and a reply's re-read check the shape alone, so a document a save accepts can
