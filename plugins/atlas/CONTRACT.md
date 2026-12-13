@@ -1182,6 +1182,12 @@ removed:
   `.js`, `.jsx`, `.mjs` and `.cjs` added; then `<base>/index` with each of them. The first
   listed path wins.
 
+**One scan for every kind.** The scan and the resolution above are the same for every scanned
+file and are shared with the graph file (§16), so two of their rules hold for a script file as
+much as for a `.svelte` or `.astro` file: an `import` or `require` written inside a template
+string is in neither `imports` nor `outside`, and a `$lib` or `$lib/…` specifier in a `.ts` or
+`.js` file of a Svelte project resolves through `src/lib` when no `paths` pattern matches it.
+
 **The hotspot table** is tab-separated text: the header line
 `path churn lines indentation churn_x_lines churn_x_indentation`, tab-separated, then one row
 per listed file with text, sorted by `churn_x_indentation` descending and then by path in
