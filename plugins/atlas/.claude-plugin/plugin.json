@@ -1,7 +1,7 @@
 {
   "name": "atlas",
   "description": "Read code in a local browser viewer, optionally with an overview of the area's measurements, file roles and deepening candidates, or with a diagram of the area that the agent draws or opens, leave notes on lines, files, folders, candidates, diagram boxes and arrows and the scope as a whole, send them to the agent round by round with your edits to the diagram, and read its reply beside each note; or map a codebase's modules, their dependencies and main flows as checked diagrams, with every arrow tied to the code.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "author": {
     "name": "Serhii Nadtochii"
   },

@@ -19,8 +19,9 @@ depend on each other and the main flows through them, with every claim tied to t
 skill reads the project's intent documents, computes the import graph with `cli.mjs graph`,
 names and folds its modules, and draws a module map whose `derived` arrows come from the graph
 by script, never by hand. It writes the views, a facts table and a write-up under
-`claudedocs/atlas/<stamp>/`, checks every diagram before showing it, prints a text summary,
-opens the map in the viewer and offers to keep copies. The main conversation runs it; it
+`claudedocs/atlas/<stamp>/`, checks every diagram before showing it, ends the write-up with
+each shown diagram compiled to Mermaid by `cli.mjs`, prints a text summary, opens the map in the
+viewer and offers to keep copies. The main conversation runs it; it
 spawns nothing and calls no script but this plugin's `cli.mjs`.
 
 Read these eight references before any other work, in one message; every step below applies
@@ -43,8 +44,8 @@ their rules, and this file does not restate them:
 - [../../references/vocabulary.md](../../references/vocabulary.md) — module, interface,
   depth, seam, adapter and the other terms the result uses.
 
-The file formats are [CONTRACT.md](../../CONTRACT.md) §15 (the diagram document) and §16 (the
-graph file).
+The file formats are [CONTRACT.md](../../CONTRACT.md) §15 (the diagram document), §16 (the
+graph file) and §17 (the Mermaid projection the write-up carries).
 
 ## Arguments
 
@@ -512,7 +513,23 @@ Read the date and revision once — they head the write-up and name the kept cop
 date -u +%Y-%m-%d; git -C "<root>" rev-parse --short=7 HEAD; git -C "<root>" status --porcelain -- . ':(exclude)claudedocs/atlas' | head -1
 ```
 
-Outside git the revision part is `norev`. `Write` `<dir>/architecture.md`:
+Outside git the revision part is `norev`.
+
+**Compile the views to Mermaid** before the write-up, so that it knows which views have a copy.
+The model never writes or edits Mermaid — not in the write-up, the summary or a reply: the
+compiler writes it from the diagram, and a changed diagram is compiled again, never patched.
+For each view that passed the check (§5) — `context` when drawn, then `module-map` — run one
+command, `<view>` the view's name:
+
+```bash
+rm -f "<dir>/<view>.mermaid.md" && node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" diagram --mermaid --root "<root>" "<dir>/<view>.diagram.json" --out "<dir>/<view>.mermaid.md"
+```
+
+- Exit 0 → nothing to relay.
+- Exit 1 or 2 → report its error document verbatim. That view has no Mermaid copy, and the
+  write-up's bullet for it says so; the run goes on.
+
+`Write` `<dir>/architecture.md`:
 
 - **First line**: `Drawn <date> at revision <rev>` and, when the status line printed anything,
   `, with uncommitted changes` — the status leaves out `claudedocs/atlas/`, where this run
@@ -521,9 +538,11 @@ Outside git the revision part is `norev`. `Write` `<dir>/architecture.md`:
   no import graph was computed for them.
 - **Context** — the context diagram's path, or the prose of §7.
 - **Module map** — the diagram's path; a table `| Module | Directory | Responsibility | Hides |`
-  with the graph modules each box stands for as its directory; what was folded.
+  with the graph modules each box stands for as its directory; what was folded; that its
+  Mermaid copy is in the last section.
 - **Facts** — §8's output as printed.
-- **Scenarios** — each walkthrough by name, its steps as a numbered list.
+- **Scenarios** — each walkthrough by name, its steps as a numbered list; that its sequence is
+  in the last section under the same name.
 - **Crosscutting** and **Decisions** — §7's prose and list.
 - **Findings** — intent against code, modules without a one-sentence description, modules
   that hide nothing, cycles. A finding that suggests a change names its justification
@@ -532,8 +551,31 @@ Outside git the revision part is `norev`. `Write` `<dir>/architecture.md`:
 - **Assumptions** — from §9, each with the statements that depend on it.
 - **Could not establish** — [evidence.md](../../references/evidence.md) §5.
 
-It holds no drawing in text and is sized by [sizing.md](../../references/sizing.md) §3. A view
-§5's check removed is named as not shown.
+It holds no drawing in text but the Mermaid section below, and is sized by
+[sizing.md](../../references/sizing.md) §3. A view §5's check removed is named as not shown.
+The write-up's own text never uses the line `## Diagrams in Mermaid`: it marks the section.
+
+**Append the Mermaid section** after the `Write`, with one command. It cuts `architecture.md`
+at the line `## Diagrams in Mermaid` when the file holds one, then appends that heading and each
+compiled file under a heading of its own. With no compiled file it writes no section. It prints
+nothing, and running it again gives the same file:
+
+```bash
+node -e '
+const fs = require("fs"), { join } = require("path");
+const dir = process.argv[1], file = join(dir, "architecture.md"), heading = "## Diagrams in Mermaid";
+const lines = fs.readFileSync(file, "utf8").split("\n");
+const cut = lines.indexOf(heading);
+const kept = (cut === -1 ? lines : lines.slice(0, cut)).join("\n").replace(/\n+$/, "");
+const parts = [["Context", "context.mermaid.md"], ["Module map and scenarios", "module-map.mermaid.md"]]
+  .filter(([, name]) => fs.existsSync(join(dir, name)))
+  .map(([title, name]) => `### ${title}\n\n${fs.readFileSync(join(dir, name), "utf8").replace(/\n+$/, "")}`);
+fs.writeFileSync(file, `${parts.length ? `${kept}\n\n${heading}\n\n${parts.join("\n\n")}` : kept}\n`);
+' "<dir>"
+```
+
+Run it again after every later `Write` of the write-up. An `Edit` of the write-up never touches
+the section.
 
 ## §11 Terminal summary
 
@@ -587,18 +629,21 @@ shown diagram goes to `<root>/docs/diagrams/<slug>-<view>-<date>-<rev>.diagram.j
 `module-map` or `context`, and the write-up to `<root>/docs/design/<slug>-<date>-<rev>.md`,
 with §10's `<date>` and `<rev>` and `<slug>` the scope's last folder name, or the repository's
 with no scope, in lowercase words joined by `-`. The human may name other paths, relative to
-`<root>`.
+`<root>`. The compiled `<view>.mermaid.md` files are working files and are not copied.
 
 1. A path the human names is read as text before any command carries it. One holding a
    character §1 step 3 refuses, starting with `/`, or with a `..` segment → say
    `path not usable: <path>` and ask for another; it is never copied to.
 2. `test -e "<target>"` succeeds for one → ask before overwriting it.
-3. Copy each:
+3. **Compile again.** A viewer session may have changed a diagram after §10: run §10's compile
+   command for each shown view, then its section command, so the kept write-up carries Mermaid
+   compiled from the diagrams being kept.
+4. Copy each:
 
    ```bash
    mkdir -p "<target-parent>" && cp "<file>" "<target>"
    ```
 
-4. In the kept write-up, replace each working diagram path with its kept path, with `Edit`.
-5. Name the copies and print `git -C "<root>" add "<target>" ...` as the human's next step.
+5. In the kept write-up, replace each working diagram path with its kept path, with `Edit`.
+6. Name the copies and print `git -C "<root>" add "<target>" ...` as the human's next step.
    The skill never commits. A copy that fails is reported, and nothing else is undone.
