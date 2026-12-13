@@ -118,7 +118,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { listFiles, readSource } from './files.mjs';
 import { applyEdits, cleanAnnotation, refuseAnchors } from './annotations.mjs';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './assemble.mjs';
-import { buildGraph, collapseGraph, cyclesOf, isTestPath, moduleOf, serialiseGraph } from './graph.mjs';
 import { FILE_KINDS, createResolver, parseJsonc, scanImports } from './imports.mjs';
 import { countLines, detectWidth, indentation, measureScope } from './measure.mjs';
 import { compileComparison, compileMermaid } from './mermaid.mjs';
@@ -567,6 +566,8 @@ const loadDiagramEdit = () => import('../../ui/diagram-edit.js');
 const loadDiagramDiff = () => import('../../ui/diagram-diff.js');
 const loadDiagramCompare = () => import('../../ui/diagram-compare.js');
 const loadDiagramGestures = () => import('../../ui/diagram-gestures.js');
+const loadDiagramCompareView = () => import('../../ui/diagram-compare-view.js');
+const loadGraph = () => import('./graph.mjs');
 
 const tick =() => new Promise((resolve) => setImmediate(resolve));
 
@@ -1480,6 +1481,30 @@ const CASES = [
       [['Renamed: A → B', 'Kind: module → store', 'Group: none → G'], ['Label: x → no label']],
       'a box with several edits lists each in operation order, no group reads none, an empty label reads no label',
     );
+  }],
+  ['diagram compare view: the seam the Diagram tab draws through, and the plain one outside a comparison', async () => {
+    const { PLAIN_VIEW, createComparisonView } = await loadDiagramCompareView();
+    const { arrowGeometry } = await loadDiagramModel();
+    const { current, proposed } = comparisonPair();
+    assertEqual([PLAIN_VIEW.markOf('box', 'a'), PLAIN_VIEW.cardRows('arrow', 'ab'), PLAIN_VIEW.toolbar(), PLAIN_VIEW.headIds()], [null, [], null, []], 'outside a comparison nothing is marked and no control is added');
+    const plainDoc = diagramOf({ boxes: [diagramBox('a', { x: 0, y: 0 }), diagramBox('b', { x: 200, y: 0 })], arrows: [diagramArrow('ab', 'a', 'b')] });
+    assertEqual(PLAIN_VIEW.arrowShapes(plainDoc), arrowGeometry(plainDoc), 'outside a comparison the arrows are shaped over the document drawn');
+    const view = (mode) => createComparisonView({ current, proposed, mode, changed: () => {} });
+    const changes = view('changes');
+    assertEqual([changes.mode, changes.empty(), changes.headIds()], ['changes', false, ['d-head-added', 'd-head-removed', 'd-head-changed']], 'a comparison drawn in the changes mode');
+    const named = (type, keys) => keys.map((key) => changes.markOf(type, key)?.name ?? null);
+    assertEqual(named('box', ['a', 'b', 'c', 'm', 'n', 'r']), ['changed', 'changed', 'changed', null, 'added', 'removed'], 'box marks in the changes mode');
+    assertEqual(named('arrow', ['ab', 'l', 'na', 'rc']), [null, 'changed', 'added', 'removed'], 'arrow marks in the changes mode');
+    assertEqual(changes.markOf('box', 'n'), { name: 'added', glyph: '+', label: 'Added' }, 'a mark carries its glyph and its legend name');
+    for (const mode of ['as-is', 'to-be']) {
+      assert(['a', 'b', 'c', 'm', 'n', 'r'].every((key) => view(mode).markOf('box', key) === null), `the ${mode} mode marks a box`);
+    }
+    const ids = (doc) => doc.boxes.map((box) => box.id).sort();
+    const [asIs, toBe] = [view('as-is').document(), view('to-be').document()];
+    assertEqual([ids(asIs), ids(changes.document()), ids(toBe)], [['a', 'b', 'c', 'm', 'r'], ['a', 'b', 'c', 'm', 'n', 'r'], ['a', 'b', 'c', 'm', 'n']], 'each mode draws its own boxes');
+    const at = (doc, id) => doc.boxes.filter((box) => box.id === id).map(({ x, y }) => [x, y])[0];
+    assertEqual([at(asIs, 'a'), at(asIs, 'r'), at(toBe, 'n')], [at(changes.document(), 'a'), at(changes.document(), 'r'), at(changes.document(), 'n')], 'a box stands at its union place in every mode');
+    assert(changes.arrowShapes(toBe).every(({ id }) => changes.document().arrows.some((arrow) => arrow.id === id)), 'the arrows are shaped over the union');
   }],
   ['viewer rounds: writes run one at a time, each carrying the session as it stands at its turn', async () => {
     let release;
@@ -3014,7 +3039,7 @@ const CASES = [
     await withServer(async ({ port, host }) => {
       const none = await request(port, { target: '/api/diagram', headers: { host, 'x-atlas-token': TOKEN } });
       assertEqual([none.status, none.json], [404, { error: 'no diagram' }], 'the diagram route on a run without one');
-      for (const asset of ['/diagram.js', '/diagram-edit.js', '/diagram-gestures.js', '/diagram-rename.js', '/diagram-diff.js', '/diagram-compare.js', '/diagram-view.js']) {
+      for (const asset of ['/diagram.js', '/diagram-edit.js', '/diagram-gestures.js', '/diagram-rename.js', '/diagram-diff.js', '/diagram-compare.js', '/diagram-compare-view.js', '/diagram-view.js']) {
         const res = await request(port, { target: asset, headers: { host } });
         assert(res.status === 200 && res.type === 'text/javascript; charset=utf-8', `${asset} got ${res.status} ${res.type}`);
       }
@@ -4635,7 +4660,8 @@ const CASES = [
     const fresh = measureScope({ root: plain, scope: [] }).document;
     assertEqual([fresh.prefix, fresh.files.map((file) => file.churn)], ['', [0, 0]], 'a repository with no commits');
   })],
-  ['graph: file nodes, one edge per import site and the outside sites on a git repository', () => withTemp((root) => {
+  ['graph: file nodes, one edge per import site and the outside sites on a git repository', () => withTemp(async (root) => {
+    const { buildGraph } = await loadGraph();
     execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
     write(root, 'src/main.ts', "import App from './App.svelte';\nimport './styles.css';\nimport { u } from './util';\nimport React from 'react';\nimport './own';\n");
     write(root, 'src/App.svelte', "<script>\n  import { u } from './util';\n  import Page from './Page.astro';\n</script>\n<p>hi</p>\n");
@@ -4681,7 +4707,8 @@ const CASES = [
     throwsRun(() => buildGraph({ root, scope: ['nothing'] }), 1, 'no files under nothing');
     assertEqual(buildGraph({ root, scope: ['README.md'] }).document.files, [], 'a listing with no file of a scanned kind');
   })],
-  ['graph: outside git, churn is null', () => withTemp((root) => {
+  ['graph: outside git, churn is null', () => withTemp(async (root) => {
+    const { buildGraph } = await loadGraph();
     write(root, 'a.ts', "import './b';\n");
     write(root, 'b.ts', '');
     assert(!isRepository(root), `${root} is inside a git repository, so the walk is not what runs`);
@@ -4698,7 +4725,8 @@ const CASES = [
     }, 'the collapsed graph of two root files');
     assertEqual(folded.summary, { files: 2, edges: 1, outside: 0, churn: null, depth: 1, modules: 1, module_edges: 0, cycles: 0, test_files: 0 }, 'the summary with --depth');
   })],
-  ['graph: the test-file rule and the module of a file at each depth', () => {
+  ['graph: the test-file rule and the module of a file at each depth', async () => {
+    const { isTestPath, moduleOf } = await loadGraph();
     const tests = ['src/a.test.ts', 'src/a.spec.tsx', 'src/__tests__/a.ts', 'src/__mocks__/m.ts', 'test/x.ts', 'pkg/tests/x.ts', 'e2e/x.ts'];
     const others = ['src/contest.ts', 'src/latest/x.ts', 'test.ts', 'src/testing/x.ts', 'src/a.tests.ts', 'src/e2e.ts'];
     assertEqual(tests.filter(isTestPath), tests, 'test files');
@@ -4706,7 +4734,8 @@ const CASES = [
     const deep = 'src/lib/x/y.ts';
     assertEqual([moduleOf('a.ts', 1), moduleOf('src/a.ts', 1), moduleOf('src/a.ts', 2), moduleOf(deep, 1), moduleOf(deep, 2), moduleOf(deep, 3), moduleOf(deep, 9)], ['.', 'src', 'src', 'src', 'src/lib', 'src/lib/x', 'src/lib/x'], 'modules by depth');
   }],
-  ['graph: the fold aggregates edges with their evidence, leaves out test files, and lists cycles, fan-in and fan-out', () => {
+  ['graph: the fold aggregates edges with their evidence, leaves out test files, and lists cycles, fan-in and fan-out', async () => {
+    const { collapseGraph, cyclesOf } = await loadGraph();
     const file = (path, lines, churn) => ({ path, lines, churn });
     const edge = (from, to, line) => ({ from, to, line, specifier: 'x' });
     const files = [
@@ -4761,7 +4790,8 @@ const CASES = [
     const [ring, ...rest] = cyclesOf(ids, chain);
     assert(ring.length === ids.length && rest.length === 0 && ring[0] === 'm00000', 'a 20000-module ring is one cycle, found without recursing');
   }],
-  ['graph: one entry per line, the collapsed part before the file-level lists, and a round trip', () => {
+  ['graph: one entry per line, the collapsed part before the file-level lists, and a round trip', async () => {
+    const { serialiseGraph } = await loadGraph();
     const document = {
       version: 1,
       root: '/r "q"',

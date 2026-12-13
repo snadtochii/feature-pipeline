@@ -9,7 +9,7 @@
 export const KINDS = Object.freeze(['module', 'process', 'agent', 'actor', 'store', 'concept', 'queue', 'external']);
 export const BASES = Object.freeze(['derived', 'asserted', 'inferred']);
 
-const MAX_EVIDENCE = 5;
+export const MAX_EVIDENCE = 5;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const DRIVE = /^[A-Za-z]:/;
 

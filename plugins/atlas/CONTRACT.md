@@ -656,7 +656,7 @@ request passes the guards of §9 first. Thirteen routes:
 
 | Route | Token | Request | Response |
 |---|---|---|---|
-| `GET /` | no | — | The viewer page. Its static assets, `GET /app.js`, `/syntax.js`, `/rounds.js`, `/overview.js`, `/overview-view.js`, `/diagram.js`, `/diagram-edit.js`, `/diagram-gestures.js`, `/diagram-rename.js`, `/diagram-diff.js`, `/diagram-compare.js`, `/diagram-view.js`, `/vendor/highlight.min.js`, `/vendor/dockerfile.min.js` and `/style.css`, are served the same way and belong to this route. |
+| `GET /` | no | — | The viewer page. Its static assets, `GET /app.js`, `/syntax.js`, `/rounds.js`, `/overview.js`, `/overview-view.js`, `/diagram.js`, `/diagram-edit.js`, `/diagram-gestures.js`, `/diagram-rename.js`, `/diagram-diff.js`, `/diagram-compare.js`, `/diagram-compare-view.js`, `/diagram-view.js`, `/vendor/highlight.min.js`, `/vendor/dockerfile.min.js` and `/style.css`, are served the same way and belong to this route. |
 | `GET /api/overview` | yes | — | 200 with the overview document as checked (§13). 404 `{"error": "no overview"}` when the run has none. Served until the process exits. |
 | `GET /api/diagram` | yes | — | 200 `{"file", "root", "document"}`: the diagram file's absolute path, the run's root, and the diagram document as checked (§15) when the run started, as last saved, or as re-read at a reply, not laid out. In an `annotate` run the body also carries `baseline`, the current round's starting file (§6). In a comparison session (§1) `file` and `document` are the proposed side, as checked when the session started, and the body also carries `against`, `{"file", "document"}`: the current diagram file's real path and its document as checked. `against` is the read-only signal: the viewer draws the comparison (§18) and offers no edit control. 404 `{"error": "no diagram"}` when the run has none — an `annotate` run without a diagram (§4). Served until the process exits. |
 | `PUT /api/diagram` | yes | `{"document": <diagram>}` | Saves the diagram file, in a diagram session and in an `annotate` run with a diagram. In an `annotate` run, while a round is out — the round count is above 0 and neither a note nor `overallReplies` holds a reply for the last round — the reply is 409 `{"error": "a round is out"}` and nothing is written; this is checked after the body is read, before the checks below. The checks run in this order, each answering 400 `{"error"}` with the file untouched: `document` missing or not an object (`document is not an object`); the document fails §15 (the violation, worded as `diagram --check` words it after `diagram <file>:`); its canonical text exceeds 2 MiB (`diagram too large`). The file is then read again: when it is gone, unreadable, or not the text the session last read or wrote, the reply is 409 `{"error": "the diagram file changed on disk"}` and nothing is written. Otherwise the canonical text (§15) is written atomically — to a temporary file in the same directory, renamed over the file, keeping the file's permission bits — becomes the document `GET /api/diagram` serves, and the reply is 200 `{"ok": true, "savedAt": <ISO time>}`. A write that fails answers 500 `{"error"}` and the file keeps its previous text. In an `annotate` run the saved document also becomes the one the anchor rule checks new `box` and `arrow` notes against (§7) and the one the listing's next computation takes its linked files from (§10). In an `annotate` run without a diagram, and in a comparison session, the route answers 404 `{"error": "not found"}` and writes nothing. |
@@ -932,7 +932,9 @@ its arrow, a rewired and relabelled arrow as two entries keyed `<id>~was` and `<
 self-loops and parallel arrows `same`, identical documents comparing as no changes with the
 three modes drawing one document, two empty documents, the document each of the three modes
 draws with the proposed position winning, the current one filling in and neither giving none,
-and inputs unchanged — the diagram's bounds
+and inputs unchanged — the Diagram tab's comparison seam, each mode drawing every box at its
+place in the union, marks in the changes mode only and arrows shaped over the union, and the
+plain seam outside a comparison marking nothing and adding no control — the diagram's bounds
 over boxes and frames with a fit that centres and clamps, a diagram session's listing of
 §10, linked regular files only, deduplicated and sorted, without the diagram file, and the
 evidence on disk of §15 — lines at a file's end accepted with and without a trailing newline
@@ -1086,7 +1088,7 @@ leaving the file byte for byte and mode as it was with no temporary file; a save
 refused 409; and the route answering 404 in a diagram session without a writer and in an
 `annotate` run without one — a run without a diagram answering `no diagram`, and `/diagram.js`,
 `/diagram-edit.js`, `/diagram-gestures.js`, `/diagram-rename.js`, `/diagram-diff.js`,
-`/diagram-compare.js` and `/diagram-view.js` served; and a comparison session's server — both
+`/diagram-compare.js`, `/diagram-compare-view.js` and `/diagram-view.js` served; and a comparison session's server — both
 documents served with `against` last, its save answering 404, and a file only the current
 document links read. A few cases run
 `cli.mjs` itself: each refusal of §5, the scope check and each `--overview` refusal of §13 exit

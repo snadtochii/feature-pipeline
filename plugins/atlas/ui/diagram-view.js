@@ -11,14 +11,12 @@
 // nodes, the open card and the keys that drive them; what a press on the canvas means is
 // ./diagram-gestures.js, and the rename field is ./diagram-rename.js. Leaving the tab goes through
 // the callbacks createDiagramView takes. A payload carrying `against` is a comparison, drawn
-// read-only: ./diagram-compare.js reads the proposed document against the current one, lays the
-// union out once, and gives the as-is, changes and to-be documents on those same positions, so a
-// mode switch moves no box. The changes mode marks each added, removed and changed box with a
-// second outline outside its own and a glyph, and each such arrow with a line colour and a glyph,
-// explained by a legend, and its cards list what changed.
+// read-only through ./diagram-compare-view.js, which owns its modes, marks, toolbar controls and
+// card rows; a marked box gets a second outline outside its own and a glyph, a marked arrow a line
+// colour and a glyph.
 
 import { KINDS, arrowGeometry, boxLabel, boxSize, diagramBounds, fitTransform, groupFrames } from './diagram.js';
-import { MARK_NAMES, MODES, changeLines, compareDiagrams, layoutComparison, markOf, modeDocument } from './diagram-compare.js';
+import { MARK_RING, PLAIN_VIEW, createComparisonView } from './diagram-compare-view.js';
 import { addBox, connect, createIds, createSaver, freeze, groupAt, relabelArrow, relayout, removeArrow, removeBox, renameBox, setGroup, setKind } from './diagram-edit.js';
 import { createGestures } from './diagram-gestures.js';
 import { createRenameField } from './diagram-rename.js';
@@ -90,9 +88,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     // The run's diagram: null without one, { doc: { file, root, document, against? } } once read,
     // { error }.
     result: null,
-    // A comparison's state, or null: { comparison, union, entries, mode } — the union laid out
-    // once as the changes document, each entry by key ({ box, arrow }), and the mode drawn.
-    compare: null,
+    compare: null, // a comparison's seam (./diagram-compare-view.js), or null
     send: null, // the save setEditable was given: document → promise, or null
     editable: false, // edits are made and saved: a save was given, and no 409 has turned them off
     locked: UNLOCKED,
@@ -121,7 +117,10 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
 
   // No box to draw and none can be added: a read-only diagram with no box, or a comparison whose
   // union has none.
-  const nothingToDraw = () => (state.compare ? state.compare.union.boxes.length === 0 : state.doc.boxes.length === 0 && state.saver === null);
+  const nothingToDraw = () => (state.compare ? state.compare.empty() : state.doc.boxes.length === 0 && state.saver === null);
+
+  // What the drawing asks about marks, controls and arrow shapes: the comparison, or PLAIN_VIEW.
+  const compareView = () => state.compare ?? PLAIN_VIEW;
 
   function render() {
     if (!state.result || !state.shown) {
@@ -135,10 +134,10 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     }
     if (nothingToDraw()) {
       notice('This diagram has no boxes yet.');
-      if (state.compare) {
+      const controls = compareView().toolbar();
+      if (controls) {
         const toolbar = html('div', 'd-toolbar');
-        const { node, legend } = modeSwitch();
-        toolbar.append(node, legend);
+        toolbar.append(controls.node, controls.legend);
         pane.prepend(toolbar);
       }
       return;
@@ -265,94 +264,11 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     }
   }
 
-  // ---- a comparison ---------------------------------------------------------
-
-  const MODE_NAMES = { 'as-is': 'As-is', changes: 'Changes', 'to-be': 'To-be' };
-  const MARK_GLYPHS = { added: '+', removed: '−', changed: '~' };
-  // How far outside a marked box its mark outline runs, so the box keeps its kind's own outline.
-  const MARK_RING = 4;
-
-  // Reads the proposed document against the current one and lays the union out once; `mode` is
-  // the one drawn first.
-  function setComparison(current, proposed, mode) {
-    const comparison = compareDiagrams(current, proposed);
-    const entries = {
-      box: new Map(comparison.boxes.map((entry) => [entry.key, entry])),
-      arrow: new Map(comparison.arrows.map((entry) => [entry.key, entry])),
-    };
-    state.compare = { comparison, union: layoutComparison(comparison), entries, mode };
-    state.doc = compareDocument();
-  }
-
-  const noChanges = () => state.compare.comparison.ops.length === 0;
-
-  // The mark a box or an arrow is drawn with, or null.
-  const drawnMark = (type, key) => (state.compare === null ? null : markOf(state.compare.entries[type].get(key), state.compare.mode));
-
-  // The card rows saying what changed on a box or an arrow, in the changes mode.
-  function changeRows(type, key) {
-    const shown = drawnMark(type, key);
-    if (shown === null) {
-      return [];
-    }
-    const { comparison, mode } = state.compare;
-    return changeLines(comparison, mode, type, key).map((text) => html('div', `d-card-change cmp-${shown}`, text));
-  }
-
-  // The mode's document, every box at its place in the union.
-  const compareDocument = () => modeDocument(state.compare.comparison, state.compare.mode, state.compare.union);
-
-  // The toolbar's comparison controls: the mode switch, disabled when there is nothing to switch
-  // between, and the legend, which says "No changes" when the documents compare equal.
-  function modeSwitch() {
-    const node = html('div', 'd-modes');
-    node.setAttribute('role', 'group');
-    node.setAttribute('aria-label', 'View');
-    const off = noChanges() || state.compare.union.boxes.length === 0;
-    const buttons = new Map();
-    for (const mode of MODES) {
-      const button = html('button', 'small', MODE_NAMES[mode]);
-      button.disabled = off;
-      button.addEventListener('click', () => setMode(mode));
-      buttons.set(mode, button);
-      node.append(button);
-    }
-    const legend = html('div', 'd-legend');
-    if (noChanges()) {
-      legend.textContent = 'No changes';
-    } else {
-      legend.setAttribute('aria-label', 'Legend');
-      for (const mark of ['added', 'removed', 'changed']) {
-        const item = html('span', `d-legend-item cmp-${mark}`);
-        const glyph = html('span', 'd-legend-glyph', MARK_GLYPHS[mark]);
-        glyph.setAttribute('aria-hidden', 'true');
-        item.append(glyph, MARK_NAMES[mark]);
-        legend.append(item);
-      }
-    }
-    const modes = { node, buttons, legend };
-    pressMode(modes);
-    return modes;
-  }
-
-  function pressMode(modes) {
-    for (const [mode, button] of modes.buttons) {
-      button.setAttribute('aria-pressed', String(mode === state.compare.mode));
-    }
-    modes.legend.classList.toggle('hidden', !noChanges() && state.compare.mode !== 'changes');
-  }
-
-  // Draws another mode on the same positions and the same view; an open card closes.
-  function setMode(mode) {
-    if (state.compare === null || mode === state.compare.mode) {
-      return;
-    }
-    state.compare.mode = mode;
-    state.doc = compareDocument();
+  // A press on a comparison's mode switch made another mode the one drawn: draw it on the same
+  // positions and the same view; an open card closes.
+  function modeChanged() {
+    state.doc = state.compare.document();
     state.selected = null;
-    if (state.drawing?.modes) {
-      pressMode(state.drawing.modes);
-    }
     paint();
   }
 
@@ -380,30 +296,19 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     title.textContent = `${count} ${count === 1 ? 'note' : 'notes'}`;
   }
 
-  // In a comparison the arrows are shaped over the union's arrows, with the boxes the mode draws
-  // standing in for theirs, so parallel arrows keep their spread whichever mode is drawn.
-  function arrowShapes(laid) {
-    if (state.compare === null) {
-      return arrowGeometry(laid);
-    }
-    const drawn = new Map(laid.boxes.map((box) => [box.id, box]));
-    const { union } = state.compare;
-    return arrowGeometry({ ...union, boxes: union.boxes.map((box) => drawn.get(box.id) ?? box) });
-  }
-
   function drawArrows(laid, layer, notes) {
     const byId = new Map(laid.arrows.map((arrow) => [arrow.id, arrow]));
     const arrows = new Map();
-    for (const shape of arrowShapes(laid).filter(({ id }) => byId.has(id))) {
+    for (const shape of compareView().arrowShapes(laid).filter(({ id }) => byId.has(id))) {
       const arrow = byId.get(shape.id);
-      const mark = drawnMark('arrow', shape.id);
-      const classes = ['d-arrow', ...(arrow.basis === undefined ? [] : [`basis-${arrow.basis}`]), ...(mark === null ? [] : [`cmp-${mark}`])];
+      const mark = compareView().markOf('arrow', shape.id);
+      const classes = ['d-arrow', ...(arrow.basis === undefined ? [] : [`basis-${arrow.basis}`]), ...(mark === null ? [] : [`cmp-${mark.name}`])];
       const node = svg('g', { class: classes.join(' ') }, layer);
       node.dataset.id = shape.id;
       svg('path', { class: 'd-line', d: shape.d }, node);
       svg('path', { class: 'd-hit', d: shape.d }, node);
       let badgeX = shape.lx;
-      const glyph = mark === null ? '' : MARK_GLYPHS[mark];
+      const glyph = mark === null ? '' : mark.glyph;
       const shown = [glyph, arrow.label].filter((text) => text !== '').join(' ');
       if (shown !== '') {
         const width = [...shown].length * ARROW_LABEL_CHAR + 10;
@@ -418,7 +323,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
       }
       const title = svg('title', {}, node);
       const words = [arrow.label, arrow.why].filter((text) => text !== '').join(': ');
-      title.textContent = mark === null ? words : [words, MARK_NAMES[mark]].filter((text) => text !== '').join(' — ');
+      title.textContent = mark === null ? words : [words, mark.label].filter((text) => text !== '').join(' — ');
       drawBadge(node, badgeX, shape.ly, notes.get(`arrow:${shape.id}`));
       arrows.set(shape.id, { node, from: shape.from, to: shape.to });
     }
@@ -429,8 +334,8 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     const boxes = new Map();
     for (const box of laid.boxes) {
       const { w, h } = boxSize(box);
-      const mark = drawnMark('box', box.id);
-      const node = svg('g', { class: `d-box kind-${box.kind}${mark === null ? '' : ` cmp-${mark}`}`, transform: `translate(${box.x} ${box.y})` }, layer);
+      const mark = compareView().markOf('box', box.id);
+      const node = svg('g', { class: `d-box kind-${box.kind}${mark === null ? '' : ` cmp-${mark.name}`}`, transform: `translate(${box.x} ${box.y})` }, layer);
       node.dataset.id = box.id;
       if (mark !== null) {
         const ring = svg('g', { class: 'cmp-ring' }, node);
@@ -440,13 +345,13 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
       svgText({ class: 'd-box-label', x: w / 2, y: 20 }, boxLabel(box), node);
       svgText({ class: 'd-box-kind', x: w / 2, y: 36 }, box.kind, node);
       if (mark !== null) {
-        svgText({ class: 'cmp-badge', x: w - 9, y: 15, 'aria-hidden': 'true' }, MARK_GLYPHS[mark], node);
+        svgText({ class: 'cmp-badge', x: w - 9, y: 15, 'aria-hidden': 'true' }, mark.glyph, node);
       }
       if (canEdit()) {
         svg('circle', { class: 'd-handle', cx: w, cy: h / 2, r: HANDLE_RADIUS }, node);
       }
       const title = svg('title', {}, node);
-      title.textContent = [mark === null ? box.label : `${box.label} — ${MARK_NAMES[mark]}`, ...box.files].join('\n');
+      title.textContent = [mark === null ? box.label : `${box.label} — ${mark.label}`, ...box.files].join('\n');
       drawBadge(node, w, 0, notes.get(`box:${box.id}`));
       boxes.set(box.id, node);
     }
@@ -460,9 +365,9 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     fitButton.title = 'Fit (F)';
     fitButton.addEventListener('click', fit);
     toolbar.append(fitButton);
-    const modes = state.compare ? modeSwitch() : null;
-    if (modes) {
-      toolbar.append(modes.node, modes.legend);
+    const controls = compareView().toolbar();
+    if (controls) {
+      toolbar.append(controls.node, controls.legend);
     }
     let noteButton = null;
     if (annotate) {
@@ -483,8 +388,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
 
     const canvas = svg('svg', { class: 'd-canvas', role: 'img', 'aria-label': 'Diagram' });
     const defs = svg('defs', {}, canvas);
-    const marks = state.compare ? ['d-head-added', 'd-head-removed', 'd-head-changed'] : [];
-    for (const id of ['d-head', 'd-head-hl', ...marks]) {
+    for (const id of ['d-head', 'd-head-hl', ...compareView().headIds()]) {
       const marker = svg('marker', { id, class: id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
       svg('path', { d: 'M 0 0 L 10 5 L 0 10 z' }, marker);
     }
@@ -496,7 +400,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     const hint = state.saver ? html('div', 'd-hint', 'Double-click to add a box.') : null;
     renameField.forget();
     pane.replaceChildren(canvas, ...(hint ? [hint] : []), toolbar, card, ...(caption ? [caption.node] : []));
-    state.drawing = { canvas, world, layers, card, caption, hint, note: noteButton, relayout: relayoutButton, bar, modes, arrows: new Map(), boxes: new Map() };
+    state.drawing = { canvas, world, layers, card, caption, hint, note: noteButton, relayout: relayoutButton, bar, arrows: new Map(), boxes: new Map() };
     state.selected = null;
     gestures.attach(canvas);
     applyView();
@@ -763,7 +667,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
 
   function boxCard(box) {
     const head = cardHead(html('span', 'd-card-label', box.label), box.kind);
-    const parts = [head, ...changeRows('box', box.id)];
+    const parts = [head, ...compareView().cardRows('box', box.id)];
     if (state.editable) {
       const edit = html('div', 'd-card-edit');
       edit.append(picker('Kind', KINDS.map((kind) => [kind, kind]), box.kind, (kind) => commit(setKind(state.stored, box.id, kind))));
@@ -826,7 +730,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
 
   function arrowCard(arrow) {
     const label = arrow.label === '' ? html('span', 'd-card-label muted', 'No label') : html('span', 'd-card-label', arrow.label);
-    const parts = [cardHead(label, 'arrow'), ...changeRows('arrow', arrow.id)];
+    const parts = [cardHead(label, 'arrow'), ...compareView().cardRows('arrow', arrow.id)];
     const labelOf = (id) => state.doc.boxes.find((box) => box.id === id)?.label ?? id;
     parts.push(html('div', 'd-card-ends', `${labelOf(arrow.from)} → ${labelOf(arrow.to)}`));
     if (arrow.why !== '') {
@@ -1005,7 +909,8 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
       state.compare = null;
       if (result?.doc?.against) {
         state.stored = null;
-        setComparison(result.doc.against.document, result.doc.document, mode);
+        state.compare = createComparisonView({ current: result.doc.against.document, proposed: result.doc.document, mode, changed: modeChanged });
+        state.doc = state.compare.document();
       } else if (result?.doc) {
         setStored(result.doc.document);
       } else {

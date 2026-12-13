@@ -74,6 +74,7 @@ const STATIC = {
   '/diagram-rename.js': ['diagram-rename.js', 'text/javascript; charset=utf-8'],
   '/diagram-diff.js': ['diagram-diff.js', 'text/javascript; charset=utf-8'],
   '/diagram-compare.js': ['diagram-compare.js', 'text/javascript; charset=utf-8'],
+  '/diagram-compare-view.js': ['diagram-compare-view.js', 'text/javascript; charset=utf-8'],
   '/diagram-view.js': ['diagram-view.js', 'text/javascript; charset=utf-8'],
   '/vendor/highlight.min.js': ['vendor/highlight.min.js', 'text/javascript; charset=utf-8'],
   '/vendor/dockerfile.min.js': ['vendor/dockerfile.min.js', 'text/javascript; charset=utf-8'],

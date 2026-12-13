@@ -6,13 +6,13 @@
 
 import { posix } from 'node:path';
 
+import { MAX_EVIDENCE } from '../../ui/diagram.js';
 import { listFiles, readSource } from './files.mjs';
 import { createResolver, isScriptPath } from './imports.mjs';
 import { countLines, readChurn } from './measure.mjs';
 import { RunError } from './session.mjs';
 
 const TEST_FOLDERS = new Set(['__tests__', '__mocks__', 'test', 'tests', 'e2e']);
-const MAX_EVIDENCE = 5;
 
 export function isTestPath(path) {
   const segments = path.split('/');
