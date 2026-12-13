@@ -13,7 +13,11 @@ It is for the kind of feedback that is awkward to type into a chat: *these twent
 belong in a tree, not one folder* · *types and helpers out of this file* · *why is this here?*
 — said while looking at the code, with the reference attached.
 
-Claude Code only (the skill runs the server as a background Bash command). The server uses
+A second skill, `architecture`, maps a codebase's modules, their dependencies and main flows as
+checked diagrams, every arrow tied to the code, and opens the map in the same viewer
+([Architecture](#architecture)).
+
+Claude Code only (each skill runs the server as a background Bash command). The server uses
 Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (see
 [Vendored highlight.js](#vendored-highlightjs)) — no install, no network, no build step.
 
@@ -34,6 +38,8 @@ Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (se
 /atlas:annotate --diagram docs/diagrams/inbox.diagram.json                       # open a diagram
 /atlas:annotate --diagram "how the inbox flows" apps/web/src/features/inbox      # the agent draws one
 /atlas:annotate --resume claudedocs/atlas/2026-10-11T14-05-33.json   # same root and scope as before
+/atlas:architecture                            # module map of the whole repository
+/atlas:architecture src                        # module map of one folder
 ```
 
 The viewer opens at the URL the server prints, `http://127.0.0.1:<port>/#<token>` — a free
@@ -101,6 +107,48 @@ file, and a run that leaves no notes file removes it. When the review ends the s
 keep a copy under `docs/diagrams/<name>.diagram.json`, or at a path you name; it never commits
 it. `--resume` reopens the diagram the notes file records.
 
+### Architecture
+
+`/atlas:architecture [path ...]` shows the current module structure of the scope, or of the
+whole repository when no path is given. Only you start it. It reads the project's intent
+documents first — decision records, design documents, the README's structure section,
+`CLAUDE.md` and `AGENTS.md` — and reports where the code differs from them as findings.
+
+On JavaScript and TypeScript it runs `cli.mjs graph` at the folder depth that gives twenty
+modules or fewer, names each module with one sentence of responsibility and what it hides, and
+builds the module map from the graph file with a script: every import arrow is `derived`, with
+its count and up to five import sites, and the agent never copies a site by hand. What imports
+cannot show — a call through a registry, an event, a spawned command — is added as an
+`asserted` arrow citing the lines that show it, or as an `inferred` one, drawn dashed. On a
+project with no JavaScript or TypeScript the agent reads the code itself, every arrow is
+`asserted` or `inferred`, and the result says the agent read the structure.
+
+The views, in order: context, drawn only when there is more than one user or external system;
+the module map, twenty boxes at most — past that, modules are folded and the result says
+which; a facts table of files, lines, churn, fan-in, fan-out and cycles, pointers rather than
+verdicts; two to four scenarios as walkthroughs over the map; crosscutting concepts; and the
+decisions found, each with its source or marked "reason unknown". Every diagram passes
+`cli.mjs diagram --check`, evidence included, before it is shown, and the result ends with a
+"could not establish" list. After the draft the skill asks at most three questions, each with
+a recommended answer and what the answer changes; with no answer it goes on with marked
+assumptions.
+
+The terminal gets a text summary — the modules, the main arrows, the cycles — with no drawing
+in characters. The viewer opens on the module map, and the skill prints
+`/atlas:annotate --diagram <file>` for a round of notes on it. The working files are under
+`claudedocs/atlas/<timestamp>/`: the graph file, the fold file, the diagram documents and an
+`architecture.md` write-up. At the end the skill offers to keep copies — each diagram as
+`docs/diagrams/<name>-<view>-<date>-<revision>.diagram.json`, the write-up as
+`docs/design/<name>-<date>-<revision>.md` — writes none unless asked, and never commits them.
+
+The skill is [skills/architecture/SKILL.md](skills/architecture/SKILL.md). The rules it
+applies are eight references under `references/`, written for any skill of this plugin that
+draws or assesses structure: [extraction](references/extraction.md),
+[evidence](references/evidence.md), [views](references/views.md),
+[sizing](references/sizing.md), [justification](references/justification.md),
+[questions](references/questions.md), [wording](references/wording.md) and
+[vocabulary](references/vocabulary.md).
+
 ## Standalone
 
 ```bash
@@ -159,8 +207,9 @@ bullet says what happens when it is missing.
   session, with it. Missing → the replies are printed in the chat instead, and the review ends
   from the viewer's Finish button.
 - **`git`** — optional. It resolves the root, makes the listing git-aware and fills
-  `revision`. Missing → the root is the working directory, the listing walks the scope paths,
-  and `revision` is `null`.
+  `revision`; for `architecture` it also gives the churn in the facts table and the revision a
+  kept copy is named with. Missing → the root is the working directory, the listing walks the
+  scope paths, `revision` is `null`, churn is `-`, and a kept copy's name carries `norev`.
 
 ## Vendored highlight.js
 
