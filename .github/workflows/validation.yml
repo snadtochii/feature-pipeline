@@ -67,7 +67,7 @@ jobs:
         run: node plugins/verify/drivers/browser/cli.mjs --self-test
 
       - name: Margin server self-test
-        run: node plugins/margin/server/cli.mjs --self-test
+        run: node plugins/atlas/server/cli.mjs --self-test
 
       - name: Dispatch script self-test
         run: node plugins/feature/scripts/dispatch/dispatch.mjs --self-test

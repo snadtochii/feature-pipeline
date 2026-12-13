@@ -36,7 +36,7 @@ roots=(
   "plugins/tidy-loop"
   "plugins/deepen"
   "plugins/verify"
-  "plugins/margin"
+  "plugins/atlas"
   "plugins/guild"
 )
 

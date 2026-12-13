@@ -61,7 +61,7 @@ The `verify` plugin ships three skills and no agents, under `plugins/verify/skil
 
 ## margin plugin
 
-The `margin` plugin ships one skill and one agent, under `plugins/margin/skills/` and `plugins/margin/agents/`.
+The `margin` plugin ships one skill and one agent, under `plugins/atlas/skills/` and `plugins/atlas/agents/`.
 
 | Skill | Typical budget |
 |---|---|
