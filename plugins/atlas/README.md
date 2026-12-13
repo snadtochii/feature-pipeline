@@ -15,7 +15,9 @@ belong in a tree, not one folder* · *types and helpers out of this file* · *wh
 
 A second skill, `architecture`, maps a codebase's modules, their dependencies and main flows as
 checked diagrams, every arrow tied to the code, and opens the map in the same viewer
-([Architecture](#architecture)).
+([Architecture](#architecture)). Given a feature, it says instead whether that structure fits
+it, and proposes the smallest change that makes it fit, shown against the current map
+([Fit](#fit)).
 
 Claude Code only (each skill runs the server as a background Bash command). The server uses
 Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (see
@@ -40,6 +42,8 @@ Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (se
 /atlas:annotate --resume claudedocs/atlas/2026-10-11T14-05-33.json   # same root and scope as before
 /atlas:architecture                            # module map of the whole repository
 /atlas:architecture src                        # module map of one folder
+/atlas:architecture src --feature "export the report as a spreadsheet"   # does the structure fit this feature?
+/atlas:architecture --feature docs/specs/export.md                       # the same, from a spec or ticket file
 ```
 
 The viewer opens at the URL the server prints, `http://127.0.0.1:<port>/#<token>` — a free
@@ -151,12 +155,57 @@ file, the fold file, the diagram documents, each view's compiled `<view>.mermaid
 `docs/design/<name>-<date>-<revision>.md` — writes none unless asked, and never commits them.
 
 The skill is [skills/architecture/SKILL.md](skills/architecture/SKILL.md). The rules it
-applies are eight references under `references/`, written for any skill of this plugin that
+applies on every run are eight references under `references/`, written for any skill of this plugin that
 draws or assesses structure: [extraction](references/extraction.md),
 [evidence](references/evidence.md), [views](references/views.md),
 [sizing](references/sizing.md), [justification](references/justification.md),
 [questions](references/questions.md), [wording](references/wording.md) and
 [vocabulary](references/vocabulary.md).
+
+#### Fit
+
+`/atlas:architecture [path ...] --feature <text | file>` asks whether the current structure
+hosts a feature, given as prose or as a file holding a spec or ticket. The skill restates the
+feature as change scenarios — what is added or changed, what must stay true — and lists where
+its edits would land in today's code: path, line, module and what would be edited. A script
+counts those sites against the graph file: the modules touched, whether a new import closes a
+cycle, and how many test files cover each touched module.
+
+The verdict is one of four, and follows from that list: fits as is; fits with a local change
+inside one module; needs an interface change; or needs a new module or a changed dependency
+rule. It comes with the counts a reader can check. The answer starts at the lowest rung the
+evidence allows and names the reason for each step up:
+
+- **Rung 0** — fits as is: a few lines in the terminal, with no document and no diagram. Fits
+  as is is an ordinary answer, not a failure to find something.
+- **Rung 1** — a local or interface change: a short note in the terminal with the sites, the
+  change at each and the reason.
+- **Rung 2** — a new module or a changed dependency rule: two structurally different shapes,
+  each opening with its caller's usage, and one chosen by a stated criterion. The chosen shape
+  is a second diagram document sharing ids with the current module map, checked, compiled to
+  Mermaid against the map, and opened in the viewer's read-only comparison. The write-up,
+  `fit.md`, follows one skeleton — context, drivers and non-goals, decision, alternatives
+  including doing nothing, consequences including the negative ones, how it will be confirmed,
+  open questions — and the skill offers to keep it with the two diagrams.
+
+At rung 2 the read-only `atlas:design-critic` agent reads the write-up, and nothing else, and
+answers five questions: whether every boundary is a real seam, the simplest design that meets
+the requirements the write-up states under drivers and non-goals, the requirements assumed but
+unstated, one failure traced end to end, and the one thing to change. Its answer is shown beside the
+proposal in its own words, never merged into it.
+
+At every rung, each suggestion names what justifies it or is dropped, and what would be nice
+but is not needed goes in a deferred table with the trigger that would call for it. Where a
+touched module has no tests, the answer says that deferring a structural change there is
+riskier and puts the tests first. Versions, limits and prices are looked up, never stated from
+memory, and a library or service choice is handed to `/stack-first:stack-first` where that
+plugin is installed. A structural change that should land before the feature is handed off as
+a `/deepen:run --pin` line where `deepen` is installed, otherwise described in words. Fit
+changes no code. At most three questions follow the draft, each with a recommended answer.
+
+Fit's own steps are [skills/architecture/references/fit.md](skills/architecture/references/fit.md);
+the proposal rules any rung-2 answer follows are [references/proposal.md](references/proposal.md),
+and the critic is [agents/design-critic.md](agents/design-critic.md).
 
 ## Standalone
 
@@ -216,6 +265,11 @@ bullet says what happens when it is missing.
 - **`deepen`** — optional, for `--overview`: the skill spawns its read-only `deepen:explorer`
   agent for the deepening candidates. Not installed → the overview has no candidates and its
   notice says candidates need the deepen plugin; measurements and file roles are unaffected.
+  For `architecture --feature`, it is what the printed `/deepen:run --pin` line runs. Not
+  installed → a structural change that should land first is described in words.
+- **`stack-first`** — optional, for `architecture --feature`: a library or service choice is
+  printed as a `/stack-first:stack-first` line for you to run. Not installed → the answer says
+  the choice is open.
 - **`mattpocock-skills`** — optional, for `--overview`: its `codebase-design` skill gives the
   explorer its design vocabulary. Not installed → the explorer uses the inline vocabulary its
   own definition carries.
