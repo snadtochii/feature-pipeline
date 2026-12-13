@@ -322,13 +322,15 @@ kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }
 .kind-process > rect { stroke-dasharray: 6 3; }
 .kind-concept > rect { stroke-dasharray: 2 3; }
 .kind-actor > rect { rx: 18px; }
-/* A comparison's marks in the changes mode: an outline colour and a glyph per state, a removed
-   element faded. Fills, kind colours and dash patterns stay as they are, and these rules come
-   before the walkthrough and selection rules, which win over them. */
+/* A comparison's marks in the changes mode: a colour and a glyph per state, a removed element
+   faded. A box keeps its kind's outline and takes the mark as a second outline outside it.
+   Fills, kind colours and dash patterns stay as they are, and these rules come before the
+   walkthrough and selection rules, which win over them. */
 .cmp-added { --cmp: var(--tok-addition); }
 .cmp-removed { --cmp: var(--tok-deletion); }
 .cmp-changed { --cmp: var(--cmp-changed); }
-.d-box:is(.cmp-added, .cmp-removed, .cmp-changed) > rect { stroke: var(--cmp); stroke-width: 2.5; }
+.cmp-ring rect { fill: none; stroke: var(--cmp); stroke-width: 2.5; pointer-events: none; }
+.kind-actor > .cmp-ring rect { rx: 22px; }
 .d-box.cmp-removed, .d-arrow.cmp-removed { opacity: .55; }
 .d-arrow:is(.cmp-added, .cmp-removed, .cmp-changed) .d-line { stroke: var(--cmp); stroke-width: 2.5; }
 .d-arrow.cmp-added .d-line { marker-end: url(#d-head-added); }

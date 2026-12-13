@@ -7,11 +7,14 @@
 // any edit op `changed`, else `same` — so a difference no operation lists is never a change. An
 // arrow whose ends changed is two entries: its current copy, removed, keyed `<id>~was`, and its
 // proposed copy, added, keyed `<id>`; `~` occurs in no document id. Group entries are
-// `{ key, current, proposed }` and carry no state. `modeDocument(comparison, mode)` is the
-// document one of the three modes draws, with each arrow's id set to its key. Both functions
-// leave their inputs as they were; a mode document holds fresh objects, so a caller may lay it
-// out. The union is never a checked diagram document.
+// `{ key, current, proposed }` and carry no state. `modeDocument(comparison, mode, union?)` is the
+// document one of the three modes draws, with each arrow's id set to its key and, given the union
+// `layoutComparison` laid out, each box at its place there. `markOf` is the mark an entry is drawn
+// with in a mode, and `changeLines` the words a card says about it. These functions leave their
+// inputs as they were; a mode document holds fresh objects, so a caller may lay it out. The union
+// is never a checked diagram document.
 
+import { boxSize, layoutDiagram } from './diagram.js';
 import { diffDiagrams } from './diagram-diff.js';
 
 export const MODES = ['as-is', 'changes', 'to-be'];
@@ -104,16 +107,74 @@ const VERSION = {
   changes: (entry) => entry.proposed ?? entry.current,
 };
 
-export function modeDocument(comparison, mode) {
+export function modeDocument(comparison, mode, union = null) {
   const version = VERSION[mode];
   if (version === undefined) {
     throw new Error(`unknown comparison mode ${mode}`);
   }
   const present = (entry) => version(entry) !== null;
+  const boxes = comparison.boxes.filter(present).map((entry) => (mode === 'changes' ? changesBox(entry) : { ...version(entry) }));
+  if (union !== null) {
+    const placed = new Map(union.boxes.map((box) => [box.id, box]));
+    for (const box of boxes) {
+      const { x, y } = placed.get(box.id);
+      Object.assign(box, { x, y });
+    }
+  }
   return {
     groups: comparison.groups.filter(present).map((entry) => ({ ...version(entry) })),
-    boxes: comparison.boxes.filter(present).map((entry) => (mode === 'changes' ? changesBox(entry) : { ...version(entry) })),
+    boxes,
     arrows: comparison.arrows.filter(present).map((entry) => ({ ...version(entry), id: entry.key })),
     walkthroughs: [],
   };
+}
+
+const rectOf = (box) => ({ x: box.x, y: box.y, ...boxSize(box) });
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// The union laid out once: the changes document, every box placed by §15's layout. A removed box
+// whose position overlaps a box of the proposed document gives its position up first, so the
+// layout places it clear instead of one box hiding the other; the proposed document's positions
+// stay as they are.
+export function layoutComparison(comparison) {
+  const union = modeDocument(comparison, 'changes');
+  const removed = new Set(comparison.boxes.filter((entry) => entry.state === 'removed').map((entry) => entry.key));
+  const proposed = union.boxes.filter((box) => !removed.has(box.id) && hasPosition(box)).map(rectOf);
+  for (const box of union.boxes) {
+    if (removed.has(box.id) && hasPosition(box) && proposed.some((rect) => overlaps(rectOf(box), rect))) {
+      delete box.x;
+      delete box.y;
+    }
+  }
+  return layoutDiagram(union);
+}
+
+// The mark a box or arrow entry is drawn with: its state, in the changes mode only, never `same`.
+export function markOf(entry, mode) {
+  return mode === 'changes' && entry !== undefined && entry.state !== 'same' ? entry.state : null;
+}
+
+export const MARK_NAMES = { added: 'Added', removed: 'Removed', changed: 'Changed' };
+
+// What a card says about the box (`type` 'box') or arrow ('arrow') keyed `key` in `mode`: nothing
+// unmarked, `Added` or `Removed`, else one `was → now` line per edit operation naming it.
+export function changeLines(comparison, mode, type, key) {
+  const entries = type === 'box' ? comparison.boxes : comparison.arrows;
+  const mark = markOf(entries.find((entry) => entry.key === key), mode);
+  if (mark === null) {
+    return [];
+  }
+  if (mark !== 'changed') {
+    return [MARK_NAMES[mark]];
+  }
+  const groupLabel = (id, side) => (id === null ? 'none' : comparison.groups.find((group) => group.key === id)?.[side]?.label ?? id);
+  const named = (text) => (text === '' ? 'no label' : text);
+  const words = type === 'box'
+    ? {
+      'rename-box': (op) => `Renamed: ${op.was} → ${op.now}`,
+      'change-kind': (op) => `Kind: ${op.was} → ${op.now}`,
+      'move-box': (op) => `Group: ${groupLabel(op.was, 'current')} → ${groupLabel(op.now, 'proposed')}`,
+    }
+    : { 'relabel-arrow': (op) => `Label: ${named(op.was)} → ${named(op.now)}` };
+  return comparison.ops.filter((op) => op.id === key && Object.hasOwn(words, op.op)).map((op) => words[op.op](op));
 }

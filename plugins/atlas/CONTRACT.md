@@ -1825,8 +1825,10 @@ is keyed by its id. A group carries no state; where both documents hold it, its 
 is used.
 
 **Positions.** A box takes the proposed document's `x` and `y` when it gives them, else the
-current document's, else none. The union is laid out once by §15's layout, so a box keeps its
-place in every mode.
+current document's, else none. A `removed` box whose rectangle then overlaps a positioned box of
+the proposed document gives its position up, so a box the proposal puts where a removed one stood
+never hides it. The union is laid out once by §15's layout, which places every box left without a
+position clear of the positioned ones, so a box keeps its place in every mode.
 
 **Modes.** A comparison is drawn in one of three modes, each on the union's positions:
 
@@ -1837,17 +1839,22 @@ place in every mode.
 | `to-be` | The proposed document's boxes, arrows and groups, unmarked: every entry but the `removed` ones, each in its proposed version. |
 
 An entry outside a mode is not drawn, and a group frame is computed in each mode from the boxes
-it draws, so a frame may change size between modes while no box moves. The viewer opens on
-`changes`; switching mode moves no box and keeps the pan and zoom. A box's card lists the
-`files` of the version the mode draws, so a box in either document opens its code (§10).
+it draws, so a frame may change size between modes while no box moves. A box moved to another
+group stands at its place in the union in every mode, so in the `as-is` mode its current group's
+frame stretches to hold it and can overlap the frame of the group it moves to. A box is sized from
+the label the mode draws, so a renamed box keeps its top-left corner and changes width between
+the `as-is` mode and the others. The viewer opens on `changes`; switching mode moves no box and
+keeps the pan and zoom. A box's card lists the `files` of the version the mode draws, so a box
+in either document opens its code (§10).
 
 **Marks**, in the `changes` mode only: an added box or arrow takes the addition colour and a `+`
 glyph, a removed one the deletion colour, a `−` glyph and reduced opacity, and a changed one an
-amber colour and a `~` glyph — on a box its outline and a badge, on an arrow its line, its head
-and a glyph before its label. Fills, kind colours, the dashed `inferred` arrow, the walkthrough
-highlight and dim and the selection outline are unchanged, and the selection outline wins over
-a mark. A legend shows the three glyph and colour pairs. A changed element's card lists each of
-its operations as `was → now`; an added or removed one's card says so.
+amber colour and a `~` glyph — on a box a second outline drawn outside its own and a badge, on an
+arrow its line, its head and a glyph before its label. Fills, kind colours and a box's own
+outline, the dashed `inferred` arrow, the walkthrough highlight and dim and the selection outline
+are unchanged, and the selection outline wins over a mark. A legend shows the three glyph and
+colour pairs. A changed element's card lists each of its operations as `was → now`; an added or
+removed one's card says so.
 
 **Read-only.** A comparison offers no edit control, no save, no notes and no walkthrough: the
 viewer draws no caption, and the keys that step a walkthrough or edit do nothing. Comparing more
@@ -1874,11 +1881,12 @@ The styles:
 | State | `<style>` |
 |---|---|
 | `added` | `stroke:#2e7d32,stroke-width:3px` |
-| `removed` | `stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5` |
+| `removed` | `stroke:#c62828,stroke-width:3px,stroke-opacity:0.5` |
 | `changed` | `stroke:#b26a00,stroke-width:3px` |
 
+No style sets a dash pattern, so an `inferred` arrow keeps §17's dashed link whatever its state.
 These statements are indented two spaces. After the block come one blank line and one closing
-line: `Added: green. Removed: red, dashed. Changed: amber.` when the documents have at least one
+line: `Added: green. Removed: red, faded. Changed: amber.` when the documents have at least one
 operation between them, else `No changes.` The file holds no `sequenceDiagram`, uses `\n` line
 ends and ends with one trailing newline. The same two documents always compile to the same
 text.
@@ -1896,13 +1904,13 @@ flowchart TB
   b1 --> b3
   classDef added stroke:#2e7d32,stroke-width:3px
   class b3 added
-  classDef removed stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5
+  classDef removed stroke:#c62828,stroke-width:3px,stroke-opacity:0.5
   class b2 removed
   linkStyle 1 stroke:#2e7d32,stroke-width:3px
-  linkStyle 0 stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5
+  linkStyle 0 stroke:#c62828,stroke-width:3px,stroke-opacity:0.5
 ```
 
-Added: green. Removed: red, dashed. Changed: amber.
+Added: green. Removed: red, faded. Changed: amber.
 ````
 
 ## §19 Open questions

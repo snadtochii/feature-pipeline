@@ -196,10 +196,10 @@ export function compileMermaid(document) {
 const MARKS = ['added', 'removed', 'changed'];
 const MARK_STYLES = {
   added: 'stroke:#2e7d32,stroke-width:3px',
-  removed: 'stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5',
+  removed: 'stroke:#c62828,stroke-width:3px,stroke-opacity:0.5',
   changed: 'stroke:#b26a00,stroke-width:3px',
 };
-const MARK_LEGEND = 'Added: green. Removed: red, dashed. Changed: amber.';
+const MARK_LEGEND = 'Added: green. Removed: red, faded. Changed: amber.';
 const NO_CHANGES = 'No changes.';
 
 // `comparison` is what `compareDiagrams` returned and `changes` its changes document, both plain

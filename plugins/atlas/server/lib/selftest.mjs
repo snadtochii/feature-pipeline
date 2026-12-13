@@ -623,7 +623,7 @@ const MERMAID_COMPARISON_OPS = [
   { op: 'add-arrow', id: 'nb', from: 'n', to: 'b', label: '' },
 ];
 
-const COMPARISON_LEGEND = 'Added: green. Removed: red, dashed. Changed: amber.';
+const COMPARISON_LEGEND = 'Added: green. Removed: red, faded. Changed: amber.';
 
 const COMPARISON_MERMAID = [
   '```mermaid',
@@ -642,12 +642,12 @@ const COMPARISON_MERMAID = [
   '  b4 --> b2',
   '  classDef added stroke:#2e7d32,stroke-width:3px',
   '  class b4,b5 added',
-  '  classDef removed stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5',
+  '  classDef removed stroke:#c62828,stroke-width:3px,stroke-opacity:0.5',
   '  class b3 removed',
   '  classDef changed stroke:#b26a00,stroke-width:3px',
   '  class b1 changed',
   '  linkStyle 3,4 stroke:#2e7d32,stroke-width:3px',
-  '  linkStyle 1,2 stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5',
+  '  linkStyle 1,2 stroke:#c62828,stroke-width:3px,stroke-opacity:0.5',
   '```',
   '',
   COMPARISON_LEGEND,
@@ -1414,6 +1414,72 @@ const CASES = [
     const empty = compareDiagrams(diagramOf({}), diagramOf({}));
     assertEqual(empty, { ops: [], groups: [], boxes: [], arrows: [] }, 'two empty documents');
     assertEqual(modeDocument(empty, 'changes'), diagramOf({}), 'the changes document of two empty documents');
+  }],
+  ['diagram compare: the union is laid out once and every mode draws each box at its place there', async () => {
+    const { MODES, compareDiagrams, layoutComparison, modeDocument } = await loadDiagramCompare();
+    const { current, proposed } = comparisonPair();
+    const comparison = compareDiagrams(current, proposed);
+    const before = JSON.stringify(comparison);
+    const union = layoutComparison(comparison);
+    assertEqual(union.boxes.map(({ id }) => id), ['a', 'b', 'c', 'r', 'm', 'n'], 'the laid-out union holds every box in union order');
+    assert(union.boxes.every((box) => Number.isFinite(box.x) && Number.isFinite(box.y)), 'a box of the laid-out union has no position');
+    assertEqual(union.boxes.filter(({ id }) => ['a', 'm'].includes(id)).map(({ id, x, y }) => [id, x, y]), [['a', 10, 20], ['m', 5, 5]], 'the proposed positions stand');
+    const place = new Map(union.boxes.map(({ id, x, y }) => [id, [x, y]]));
+    for (const mode of MODES) {
+      const drawn = modeDocument(comparison, mode, union);
+      assert(drawn.boxes.every(({ id, x, y }) => place.get(id)[0] === x && place.get(id)[1] === y), `the ${mode} mode moved a box from its place in the union`);
+      assertEqual(drawn.boxes.map(({ id }) => id), modeDocument(comparison, mode).boxes.map(({ id }) => id), `the ${mode} mode with the union draws the boxes it draws without`);
+    }
+    assert(JSON.stringify(comparison) === before, 'laying the comparison out changed it');
+  }],
+  ['diagram compare: a removed box standing where a proposed box stands is placed clear of it', async () => {
+    const { compareDiagrams, layoutComparison } = await loadDiagramCompare();
+    const { boxSize } = await loadDiagramModel();
+    const current = diagramOf({ boxes: [diagramBox('a', { x: 0, y: 0 }), diagramBox('r', { x: 200, y: 0 })] });
+    const replaced = diagramOf({ boxes: [diagramBox('a', { x: 0, y: 0 }), diagramBox('n', { x: 200, y: 0 })] });
+    const rectOf = (box) => ({ x: box.x, y: box.y, ...boxSize(box) });
+    const overlap = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+    const union = layoutComparison(compareDiagrams(current, replaced));
+    const at = new Map(union.boxes.map((box) => [box.id, box]));
+    assertEqual([at.get('a').x, at.get('a').y, at.get('n').x, at.get('n').y], [0, 0, 200, 0], 'the proposed positions stand');
+    assert(!overlap(rectOf(at.get('r')), rectOf(at.get('n'))) && !overlap(rectOf(at.get('r')), rectOf(at.get('a'))), `a removed box is drawn on a proposed one: ${JSON.stringify(union.boxes)}`);
+    const moved = diagramOf({ boxes: [diagramBox('a', { x: 200, y: 0 })] });
+    const ontoRemoved = layoutComparison(compareDiagrams(current, moved));
+    const r = ontoRemoved.boxes.find((box) => box.id === 'r');
+    assert(!overlap(rectOf(r), rectOf(ontoRemoved.boxes.find((box) => box.id === 'a'))), 'a removed box is drawn under a box the proposal moved onto it');
+    const apart = layoutComparison(compareDiagrams(current, diagramOf({ boxes: [diagramBox('a', { x: 0, y: 0 }), diagramBox('n', { x: 600, y: 0 })] })));
+    assertEqual(apart.boxes.map(({ id, x, y }) => [id, x, y]), [['a', 0, 0], ['r', 200, 0], ['n', 600, 0]], 'a removed box clear of every proposed box keeps its current position');
+  }],
+  ['diagram compare: marks in the changes mode only, and what a card says about a mark', async () => {
+    const { MODES, changeLines, compareDiagrams, markOf } = await loadDiagramCompare();
+    const { current, proposed } = comparisonPair();
+    const comparison = compareDiagrams(current, proposed);
+    const marks = (mode, entries) => entries.map((entry) => [entry.key, markOf(entry, mode)]);
+    assertEqual(
+      marks('changes', [...comparison.boxes, ...comparison.arrows]),
+      [['a', 'changed'], ['b', 'changed'], ['c', 'changed'], ['r', 'removed'], ['m', null], ['n', 'added'], ['ab', null], ['rc', 'removed'], ['w~was', 'removed'], ['l', 'changed'], ['na', 'added'], ['w', 'added']],
+      'changes: each entry marked with its state, a same one unmarked',
+    );
+    for (const mode of MODES.filter((name) => name !== 'changes')) {
+      assert([...comparison.boxes, ...comparison.arrows].every((entry) => markOf(entry, mode) === null), `the ${mode} mode marks an entry`);
+    }
+    assert(markOf(undefined, 'changes') === null, 'an entry the comparison does not hold is marked');
+    const lines = (type, key, mode = 'changes') => changeLines(comparison, mode, type, key);
+    assertEqual(lines('box', 'a'), ['Renamed: A → Alpha'], 'a renamed box');
+    assertEqual(lines('box', 'b'), ['Group: Old → Group one'], 'a moved box names each group by its label in its own document');
+    assertEqual(lines('box', 'c'), ['Kind: module → store'], 'a kind change');
+    assertEqual([lines('box', 'r'), lines('box', 'n'), lines('arrow', 'w~was'), lines('arrow', 'w')], [['Removed'], ['Added'], ['Removed'], ['Added']], 'removed and added entries');
+    assertEqual(lines('arrow', 'l'), ['Label: was → now'], 'a relabelled arrow');
+    assertEqual([lines('box', 'm'), lines('arrow', 'ab'), lines('box', 'a', 'as-is'), lines('arrow', 'l', 'to-be')], [[], [], [], []], 'no line for a same entry or outside the changes mode');
+    const ungrouped = compareDiagrams(
+      diagramOf({ boxes: [diagramBox('a')], arrows: [diagramArrow('aa', 'a', 'a', { label: 'x' })] }),
+      diagramOf({ groups: [{ id: 'g', label: 'G' }], boxes: [diagramBox('a', { label: 'B', group: 'g', kind: 'store' })], arrows: [diagramArrow('aa', 'a', 'a')] }),
+    );
+    assertEqual(
+      [changeLines(ungrouped, 'changes', 'box', 'a'), changeLines(ungrouped, 'changes', 'arrow', 'aa')],
+      [['Renamed: A → B', 'Kind: module → store', 'Group: none → G'], ['Label: x → no label']],
+      'a box with several edits lists each in operation order, no group reads none, an empty label reads no label',
+    );
   }],
   ['viewer rounds: writes run one at a time, each carrying the session as it stands at its turn', async () => {
     let release;
@@ -2868,6 +2934,13 @@ const CASES = [
       ['```mermaid', 'flowchart TB', '  b1["A"]', '  b2["B"]', '  classDef added stroke:#2e7d32,stroke-width:3px', '  class b2 added', '```', '', COMPARISON_LEGEND, ''].join('\n'),
       'no arrow in the union: no linkStyle',
     );
+    const inferred = diagramOf({ boxes: [diagramBox('a'), diagramBox('b')], arrows: [diagramArrow('ab', 'a', 'b', { basis: 'inferred' })] });
+    assertEqual(
+      compile(inferred, diagramOf({ boxes: [diagramBox('a'), diagramBox('b')] })),
+      ['```mermaid', 'flowchart TB', '  b1["A"]', '  b2["B"]', '  b1 -.-> b2', '  linkStyle 0 stroke:#c62828,stroke-width:3px,stroke-opacity:0.5', '```', '', COMPARISON_LEGEND, ''].join('\n'),
+      'a removed inferred arrow: still dashed by its basis, its mark a colour and an opacity',
+    );
+    assert(!compiled.includes('dasharray'), 'a mark style sets a dash pattern, which would hide an inferred arrow\'s basis');
   }],
   ['mermaid: identical documents compile with no class and say so', async () => {
     const { compareDiagrams, modeDocument } = await loadDiagramCompare();

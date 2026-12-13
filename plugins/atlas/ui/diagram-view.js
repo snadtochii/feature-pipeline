@@ -11,13 +11,14 @@
 // nodes, the open card and the keys that drive them; what a press on the canvas means is
 // ./diagram-gestures.js, and the rename field is ./diagram-rename.js. Leaving the tab goes through
 // the callbacks createDiagramView takes. A payload carrying `against` is a comparison, drawn
-// read-only: ./diagram-compare.js reads the proposed document against the current one, the union
-// is laid out once, and the as-is, changes and to-be modes are drawn on those same positions, so
-// a mode switch moves no box. The changes mode marks each added, removed and changed box and
-// arrow with an outline colour and a glyph, explained by a legend, and its cards list what changed.
+// read-only: ./diagram-compare.js reads the proposed document against the current one, lays the
+// union out once, and gives the as-is, changes and to-be documents on those same positions, so a
+// mode switch moves no box. The changes mode marks each added, removed and changed box with a
+// second outline outside its own and a glyph, and each such arrow with a line colour and a glyph,
+// explained by a legend, and its cards list what changed.
 
-import { KINDS, arrowGeometry, boxLabel, boxSize, diagramBounds, fitTransform, groupFrames, layoutDiagram } from './diagram.js';
-import { MODES, compareDiagrams, modeDocument } from './diagram-compare.js';
+import { KINDS, arrowGeometry, boxLabel, boxSize, diagramBounds, fitTransform, groupFrames } from './diagram.js';
+import { MARK_NAMES, MODES, changeLines, compareDiagrams, layoutComparison, markOf, modeDocument } from './diagram-compare.js';
 import { addBox, connect, createIds, createSaver, freeze, groupAt, relabelArrow, relayout, removeArrow, removeBox, renameBox, setGroup, setKind } from './diagram-edit.js';
 import { createGestures } from './diagram-gestures.js';
 import { createRenameField } from './diagram-rename.js';
@@ -89,9 +90,8 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     // The run's diagram: null without one, { doc: { file, root, document, against? } } once read,
     // { error }.
     result: null,
-    // A comparison's state, or null: { comparison, union, positions, entries, mode } — the union
-    // laid out once as the changes document, each box key's position in it, each entry by key
-    // ({ box, arrow }), and the mode drawn.
+    // A comparison's state, or null: { comparison, union, entries, mode } — the union laid out
+    // once as the changes document, each entry by key ({ box, arrow }), and the mode drawn.
     compare: null,
     send: null, // the save setEditable was given: document → promise, or null
     editable: false, // edits are made and saved: a save was given, and no 409 has turned them off
@@ -269,70 +269,38 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
 
   const MODE_NAMES = { 'as-is': 'As-is', changes: 'Changes', 'to-be': 'To-be' };
   const MARK_GLYPHS = { added: '+', removed: '−', changed: '~' };
-  const MARK_NAMES = { added: 'Added', removed: 'Removed', changed: 'Changed' };
+  // How far outside a marked box its mark outline runs, so the box keeps its kind's own outline.
+  const MARK_RING = 4;
 
   // Reads the proposed document against the current one and lays the union out once; `mode` is
   // the one drawn first.
   function setComparison(current, proposed, mode) {
     const comparison = compareDiagrams(current, proposed);
-    const union = layoutDiagram(modeDocument(comparison, 'changes'));
-    const positions = new Map(union.boxes.map((box) => [box.id, { x: box.x, y: box.y }]));
     const entries = {
       box: new Map(comparison.boxes.map((entry) => [entry.key, entry])),
       arrow: new Map(comparison.arrows.map((entry) => [entry.key, entry])),
     };
-    state.compare = { comparison, union, positions, entries, mode };
+    state.compare = { comparison, union: layoutComparison(comparison), entries, mode };
     state.doc = compareDocument();
   }
 
   const noChanges = () => state.compare.comparison.ops.length === 0;
 
-  // The state a box or an arrow is marked with: only in the changes mode, and never `same`.
-  function markOf(type, key) {
-    if (state.compare === null || state.compare.mode !== 'changes') {
-      return null;
-    }
-    const mark = state.compare.entries[type].get(key)?.state;
-    return mark === undefined || mark === 'same' ? null : mark;
-  }
+  // The mark a box or an arrow is drawn with, or null.
+  const drawnMark = (type, key) => (state.compare === null ? null : markOf(state.compare.entries[type].get(key), state.compare.mode));
 
   // The card rows saying what changed on a box or an arrow, in the changes mode.
   function changeRows(type, key) {
-    const mark = markOf(type, key);
-    if (mark === null) {
+    const shown = drawnMark(type, key);
+    if (shown === null) {
       return [];
     }
-    const row = (text) => html('div', `d-card-change cmp-${mark}`, text);
-    if (mark !== 'changed') {
-      return [row(MARK_NAMES[mark])];
-    }
-    const { comparison } = state.compare;
-    const groupLabel = (id, side) => {
-      if (id === null) {
-        return 'none';
-      }
-      return comparison.groups.find((group) => group.key === id)?.[side]?.label ?? id;
-    };
-    const named = (text) => (text === '' ? 'no label' : text);
-    const words = {
-      'rename-box': (op) => `Renamed: ${op.was} → ${op.now}`,
-      'change-kind': (op) => `Kind: ${op.was} → ${op.now}`,
-      'move-box': (op) => `Group: ${groupLabel(op.was, 'current')} → ${groupLabel(op.now, 'proposed')}`,
-      'relabel-arrow': (op) => `Label: ${named(op.was)} → ${named(op.now)}`,
-    };
-    const own = type === 'box' ? (op) => op.op !== 'relabel-arrow' : (op) => op.op === 'relabel-arrow';
-    return comparison.ops.filter((op) => op.id === key && words[op.op] !== undefined && own(op)).map((op) => row(words[op.op](op)));
+    const { comparison, mode } = state.compare;
+    return changeLines(comparison, mode, type, key).map((text) => html('div', `d-card-change cmp-${shown}`, text));
   }
 
   // The mode's document, every box at its place in the union.
-  function compareDocument() {
-    const { comparison, positions, mode } = state.compare;
-    const doc = modeDocument(comparison, mode);
-    for (const box of doc.boxes) {
-      Object.assign(box, positions.get(box.id));
-    }
-    return doc;
-  }
+  const compareDocument = () => modeDocument(state.compare.comparison, state.compare.mode, state.compare.union);
 
   // The toolbar's comparison controls: the mode switch, disabled when there is nothing to switch
   // between, and the legend, which says "No changes" when the documents compare equal.
@@ -428,7 +396,7 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     const arrows = new Map();
     for (const shape of arrowShapes(laid).filter(({ id }) => byId.has(id))) {
       const arrow = byId.get(shape.id);
-      const mark = markOf('arrow', shape.id);
+      const mark = drawnMark('arrow', shape.id);
       const classes = ['d-arrow', ...(arrow.basis === undefined ? [] : [`basis-${arrow.basis}`]), ...(mark === null ? [] : [`cmp-${mark}`])];
       const node = svg('g', { class: classes.join(' ') }, layer);
       node.dataset.id = shape.id;
@@ -461,9 +429,13 @@ export function createDiagramView({ nodes, listed, openCode, ended = () => false
     const boxes = new Map();
     for (const box of laid.boxes) {
       const { w, h } = boxSize(box);
-      const mark = markOf('box', box.id);
+      const mark = drawnMark('box', box.id);
       const node = svg('g', { class: `d-box kind-${box.kind}${mark === null ? '' : ` cmp-${mark}`}`, transform: `translate(${box.x} ${box.y})` }, layer);
       node.dataset.id = box.id;
+      if (mark !== null) {
+        const ring = svg('g', { class: 'cmp-ring' }, node);
+        svg('rect', { x: -MARK_RING, y: -MARK_RING, width: w + 2 * MARK_RING, height: h + 2 * MARK_RING, rx: 6 + MARK_RING }, ring);
+      }
       svg('rect', { width: w, height: h, rx: 6 }, node);
       svgText({ class: 'd-box-label', x: w / 2, y: 20 }, boxLabel(box), node);
       svgText({ class: 'd-box-kind', x: w / 2, y: 36 }, box.kind, node);
