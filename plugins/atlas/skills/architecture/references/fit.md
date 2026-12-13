@@ -44,8 +44,8 @@ values [SKILL.md](../SKILL.md) §1 and §3 bound.
      also carries `unit`: the unit the model read that file into, named as Show names it, and
      never the id of a graph module or a new module candidate.
    - `new_files`: a file the feature adds, and what it holds; `unit` too when it is of a kind the
-     graph does not scan. A new file in a folder that does not exist yet, whose unit no site
-     names, starts a new unit.
+     graph does not scan. A unit is new when no site and no new file in an existing folder
+     names it; every file of a new unit is in a folder that does not exist yet.
    - `new_dependencies`: an import the feature adds between two modules that have none today.
      Each end is a graph module id, as §3's print of [SKILL.md](../SKILL.md) §4 step 1 names
      them; a new module candidate, the folder of a `new_files` entry that no module holds; a
@@ -99,9 +99,9 @@ newFiles.forEach((f, i) => {
 const unitIds = new Set(placed.filter((p) => p.unit !== null && !isTest(p.path) && !outside(p.path)).map((p) => p.unit));
 const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && unitOf(f) === null && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
 for (const p of placed) { if (p.unit !== null && (moduleIds.has(p.unit) || candidateIds.has(p.unit))) { problems.push(`unit ${JSON.stringify(p.unit)} of ${p.at}: a graph module or a new module candidate has that id; name the unit the model read differently`); } }
-const siteUnits = new Set(placed.filter((p) => !p.added && p.unit !== null).map((p) => p.unit));
 const dirOf = (path) => path.split("/").slice(0, -1).join("/");
-const newUnit = (p) => p.added && !siteUnits.has(p.unit) && dirOf(p.path) !== "" && !fs.statSync(join(graph.root, dirOf(p.path)), { throwIfNoEntry: false });
+const anchored = new Set(placed.filter((p) => p.unit !== null && (!p.added || dirOf(p.path) === "" || fs.statSync(join(graph.root, dirOf(p.path)), { throwIfNoEntry: false }))).map((p) => p.unit));
+const newUnit = (p) => p.added && !anchored.has(p.unit);
 const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end) && !unitIds.has(end);
 deps.forEach((d, i) => {
   if (!d || typeof d.from !== "string" || typeof d.to !== "string") { problems.push(`new dependency ${i + 1}: needs from and to`); return; }
