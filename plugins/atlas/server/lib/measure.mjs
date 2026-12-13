@@ -1,10 +1,10 @@
 // The measurement rules of the overview data (CONTRACT §14): per listed file its line count,
 // churn over the last six months, summed indentation, in-scope imports and outside specifiers,
 // plus the hotspot table the explorer reads. It reads only the listed files, `tsconfig.json`
-// files at or below the root, and `git` output.
+// files at or below the root, and `git` output, and tests Svelte config files for existence.
 
 import { git, listFiles, readSource } from './files.mjs';
-import { createResolver, isScriptPath } from './imports.mjs';
+import { createResolver } from './imports.mjs';
 import { RunError } from './session.mjs';
 
 const CHURN_WINDOW = '6 months ago';
@@ -87,6 +87,12 @@ function churnCounts(root, targets) {
   return counts;
 }
 
+export function readChurn(root, targets) {
+  const prefix = gitPrefix(root);
+  const churn = prefix === null ? null : hasCommits(root) ? churnCounts(root, targets) : new Map();
+  return { prefix, churn };
+}
+
 function hotspotTable(files) {
   const rows = files
     .filter((file) => file.lines !== null && !/[\t\n]/.test(file.path))
@@ -111,13 +117,12 @@ export function measureScope({ root, scope, ownFiles = [] }) {
     }
   }
   const width = detectWidth(texts.values());
-  const prefix = gitPrefix(root);
   const targets = scope.length > 0 ? scope : ['.'];
-  const churn = prefix === null ? null : hasCommits(root) ? churnCounts(root, targets) : new Map();
+  const { prefix, churn } = readChurn(root, targets);
   const resolver = createResolver(root, paths);
   const files = paths.map((path) => {
     const text = texts.get(path);
-    const links = text !== undefined && isScriptPath(path) ? resolver.resolveImports(path, text) : { imports: [], outside: [] };
+    const links = text !== undefined ? resolver.resolveImports(path, text) : { imports: [], outside: [] };
     return {
       path,
       lines: text === undefined ? null : countLines(text),

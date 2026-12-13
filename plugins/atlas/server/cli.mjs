@@ -5,6 +5,7 @@
 //   cli.mjs annotate --root <abs-dir> [--scope <path>]... [--out <abs-file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <hex>] [--no-open]
 //   cli.mjs wait <url> [--after <n>]
 //   cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
+//   cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 //   cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
 //   cli.mjs diagram --check <file> [--root <dir>]
 //   cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]
@@ -34,7 +35,9 @@
 // `measure` lists and measures the files under the scope paths and writes the measurement
 // document to --out and the hotspot table to --hotspots. `assemble` turns a measurement
 // document, a roles JSON and a deepen explorer's output into the overview document --overview
-// reads. Both print one success document on stdout and their warnings on stderr.
+// reads. `graph` writes the import graph of the files under the scope paths to --out, one edge
+// per import site, and with --depth the graph collapsed to one module per folder at that depth.
+// All three print one success document on stdout and their warnings on stderr.
 //
 // `diagram --check` reads and checks one diagram file, reads each file its arrows cite as
 // evidence under --root to check the cited line is in it, prints one document saying whether its
@@ -56,6 +59,7 @@ import { join, resolve } from 'node:path';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './lib/assemble.mjs';
 import { checkEvidence, diagramRoot, diagramSessionInputs, diagramWriter, diffDiagrams, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
 import { readSource, revision } from './lib/files.mjs';
+import { buildGraph, serialiseGraph } from './lib/graph.mjs';
 import { measureScope } from './lib/measure.mjs';
 import { readOverview } from './lib/overview.mjs';
 import { startServer } from './lib/server.mjs';
@@ -64,6 +68,7 @@ import { TOKEN_PATTERN, parseRunUrl, waitForRound } from './lib/wait.mjs';
 
 const WAIT_USAGE = 'usage: cli.mjs wait <url> [--after <n>]';
 const MEASURE_USAGE = 'usage: cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>';
+const GRAPH_USAGE = 'usage: cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]';
 const ASSEMBLE_USAGE = 'usage: cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>';
 const DIAGRAM_USAGE = [
   'usage: cli.mjs diagram --check <file> [--root <dir>]',
@@ -71,7 +76,7 @@ const DIAGRAM_USAGE = [
 ].join('\n');
 const USAGE = [
   'usage: cli.mjs annotate --root <dir> [--scope <path>]... [--out <file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <hex>] [--no-open]',
-  ...[WAIT_USAGE, MEASURE_USAGE, ASSEMBLE_USAGE, DIAGRAM_USAGE].map((line) => `       ${line.slice('usage: '.length)}`),
+  ...[WAIT_USAGE, MEASURE_USAGE, GRAPH_USAGE, ASSEMBLE_USAGE, DIAGRAM_USAGE].map((line) => `       ${line.slice('usage: '.length)}`),
 ].join('\n');
 
 function writeDoc(doc) {
@@ -322,6 +327,30 @@ function measureCmd(argv) {
   process.exit(0);
 }
 
+function graphCmd(argv) {
+  const values = parseVerb(argv, 'graph', GRAPH_USAGE, {
+    root: { type: 'string' },
+    scope: { type: 'string', multiple: true, default: [] },
+    out: { type: 'string' },
+    depth: { type: 'string' },
+  });
+  const root = fileFlag(values, 'root', 'graph', true);
+  const out = fileFlag(values, 'out', 'graph', true);
+  let depth = null;
+  if (values.depth !== undefined) {
+    depth = Number(values.depth);
+    if (!/^[1-9]\d*$/.test(values.depth) || !Number.isSafeInteger(depth)) {
+      fail(`bad --depth: ${values.depth}`, 2);
+    }
+  }
+  const scope = values.scope.map((raw) => scopePath(root, raw));
+  const { document, warnings, summary } = buildGraph({ root, scope, ownFiles: [out], depth });
+  writeOutput(out, serialiseGraph(document));
+  printWarnings('graph', warnings);
+  writeDoc({ status: 'ok', out, ...summary });
+  process.exit(0);
+}
+
 function assembleCmd(argv) {
   const values = parseVerb(argv, 'assemble', ASSEMBLE_USAGE, {
     measurements: { type: 'string' },
@@ -447,6 +476,10 @@ async function main(argv) {
     }
     if (argv[0] === 'measure') {
       measureCmd(argv);
+      return;
+    }
+    if (argv[0] === 'graph') {
+      graphCmd(argv);
       return;
     }
     if (argv[0] === 'assemble') {

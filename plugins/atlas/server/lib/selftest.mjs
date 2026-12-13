@@ -59,12 +59,18 @@
 // Finish ending it, and its save route: a canonical write served afterwards, a save citing a
 // missing evidence file written, each refusal and a
 // file changed on disk leaving the file as it was, a save after the end, and the 404 without a
-// writer. It checks the overview data: the import scan and its resolution
-// against the listing and tsconfig `paths`, the line count, indent width and indentation, churn
+// writer. It checks the overview data: the import scan with the line of each site, nothing
+// taken inside a template string, nested ones included, and a backtick inside a regular
+// expression opening no template, each entry of the table of file kinds by itself, the sites of
+// Svelte and Astro files, and their resolution against the listing, tsconfig `paths` and the
+// `$lib` rule, the line count, indent width and indentation, churn
 // from dated commits in a temporary repository, the hotspot table, explorer blocks parsed and
-// dropped, roles merged, each notice, and the size limit. Through `cli.mjs` children it checks
+// dropped, roles merged, each notice, and the size limit. It checks the graph file: its nodes,
+// per-site edges and outside sites, its layout and round trip, the test-file rule, the module
+// of a file at each depth, and the fold with its evidence, cycles, fan-in and fan-out. Through
+// `cli.mjs` children it checks
 // the command's own refusals (children that must exit before serving, `wait`'s invocation
-// refusals, each `--overview` refusal leaving `--out` as it was, the `measure` and
+// refusals, each `--overview` refusal leaving `--out` as it was, the `measure`, `graph` and
 // `assemble` refusals writing nothing, `diagram --check` exiting 0, 1 and 2 with the file
 // left as it was and checking evidence under its default and given root, and a diagram
 // session's refusals exiting before binding) and end-to-end runs:
@@ -74,8 +80,8 @@
 // sending a candidate note, a run given `--diagram` listing its linked files, taking a box note,
 // saving an edit, sending its change, locking while the round is out, serving the agent's
 // redraw after the reply, recording the diagram and reopening it on resume — a relative recorded path made absolute and
-// kept out of the listing — with its refusals, and
-// `measure` then `assemble` writing an overview the shape check accepts.
+// kept out of the listing — with its refusals, `graph` writing its graph file with and without
+// `--depth`, and `measure` then `assemble` writing an overview the shape check accepts.
 // Every fixture is a real file in a temp directory, and every expectation is written by hand,
 // never computed by the code under test. Requests go to 127.0.0.1 only. A failing case throws
 // a RunError naming it.
@@ -93,7 +99,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { listFiles, readSource } from './files.mjs';
 import { applyEdits, cleanAnnotation, refuseAnchors } from './annotations.mjs';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './assemble.mjs';
-import { createResolver, parseJsonc, scanSpecifiers } from './imports.mjs';
+import { buildGraph, collapseGraph, cyclesOf, isTestPath, moduleOf, serialiseGraph } from './graph.mjs';
+import { FILE_KINDS, createResolver, parseJsonc, scanImports } from './imports.mjs';
 import { countLines, detectWidth, indentation, measureScope } from './measure.mjs';
 import { MAX_OVERVIEW_BYTES, checkOverview, readOverview } from './overview.mjs';
 import { startServer } from './server.mjs';
@@ -3724,7 +3731,7 @@ const CASES = [
     assertEqual((await changesAfter(5)).json, { status: 'finished', changes: 1 }, 'a change wait after the end');
     await finished();
   })],
-  ['imports: specifiers scanned from every import form, in order', () => {
+  ['imports: sites scanned from every import form, in order, with their lines', () => {
     const text = [
       "import a from './a';",
       'import {',
@@ -3749,7 +3756,47 @@ const CASES = [
       "const u = 'http://host/*'; import './after-url';",
       'const t = `// not a comment`; import "./after-template";',
     ].join('\r\n');
-    assertEqual(scanSpecifiers(text), ['./a', './bc', './d', './e', './types', './side-effect', './lazy', './g', './hi', './after-url', './after-template'], 'scanned specifiers');
+    assertEqual(scanImports(text), [
+      { line: 1, specifier: './a' },
+      { line: 2, specifier: './bc' },
+      { line: 6, specifier: './d' },
+      { line: 7, specifier: './e' },
+      { line: 8, specifier: './types' },
+      { line: 9, specifier: './side-effect' },
+      { line: 10, specifier: './lazy' },
+      { line: 11, specifier: './g' },
+      { line: 14, specifier: './hi' },
+      { line: 21, specifier: './after-url' },
+      { line: 22, specifier: './after-template' },
+    ], 'scanned sites');
+    assertEqual(scanImports("/* one\n two\n three */\nimport './after-block';"), [{ line: 4, specifier: './after-block' }], 'a multi-line block comment keeps its lines');
+    assertEqual(scanImports("/*\r\n\r\n*/\r\nimport './crlf';"), [{ line: 4, specifier: './crlf' }], 'a CRLF block comment keeps its lines');
+    assertEqual(scanImports("export {\n  a,\n}\nfrom './split';"), [{ line: 1, specifier: './split' }], 'the keyword line wins over the specifier line');
+    assertEqual(scanImports("const a = `import 'x'`;\nconst b = `require('y')`;\nconst c = `${await import('./z')}`;"), [], 'nothing inside a template string');
+    assertEqual(scanImports("const t = `a\nb\nc`;\nimport './after-template';\nconst u = `d\ne`; import './same-line';"), [
+      { line: 4, specifier: './after-template' },
+      { line: 6, specifier: './same-line' },
+    ], 'a template spanning lines keeps its lines');
+    assertEqual(scanImports("import './first'; import './second';\nconst q = '`';\nimport './after-quote';"), [
+      { line: 1, specifier: './first' },
+      { line: 1, specifier: './second' },
+      { line: 3, specifier: './after-quote' },
+    ], 'a match at the start, two sites on one line, a backtick inside a quoted string');
+    assertEqual(scanImports("import './a';\n/* never closed\nimport './b';"), [{ line: 1, specifier: './a' }], 'an unclosed block comment runs to the end');
+    assertEqual(scanImports("import './a';\n`never closed\nimport './b';"), [{ line: 1, specifier: './a' }], 'an unclosed template runs to the end');
+    assertEqual(scanImports("const s = `${flag ? `import a from './a'` : ''}`;\nconst o = `${{ k: `import './b'` }.k}`; import './after-nested';"), [
+      { line: 2, specifier: './after-nested' },
+    ], 'nothing inside a template nested in a substitution, braces included');
+    assertEqual(scanImports("const fence = /^```/;\nexport async function load() {\n  return import('./renderer');\n}\nconst c = require('./config');\nconst msg = `done`;"), [
+      { line: 3, specifier: './renderer' },
+      { line: 5, specifier: './config' },
+    ], 'a backtick inside a regular expression opens no template');
+    assertEqual(scanImports("function f(s) { return /`/.test(s); }\nconst r = /[/`]/;\nimport './after-regex';"), [
+      { line: 3, specifier: './after-regex' },
+    ], 'a regular expression after return and one with a slash in a class');
+    assertEqual(scanImports("const r = a / 2; const t = `x/y`; import './after-division';"), [
+      { line: 1, specifier: './after-division' },
+    ], 'a division is not read as a regular expression');
   }],
   ['imports: relative, extension, index and .js to .ts resolution against the listing', () => withTemp((root) => {
     const resolver = createResolver(root, ['src/a.ts', 'src/b.ts', 'src/dir/index.tsx', 'src/js.ts', 'src/raw.css', 'lib.mjs']);
@@ -3793,6 +3840,120 @@ const CASES = [
     assertEqual(resolver.resolveImports('a.ts', "import '@/b';"), { imports: [], outside: ['@/b'] }, 'no alias read from out of the root');
     assertEqual(resolver.warnings, ['tsconfig tsconfig.json: extends ./cfg/base.json skipped, it resolves outside the root'], 'the skipped extends');
   }))],
+  ['imports: the table of file kinds, each entry picking the script text out of a file by itself', () => {
+    assertEqual(FILE_KINDS.map((kind) => kind.extensions), [['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'], ['.svelte'], ['.astro']], 'the kinds and their extensions');
+    const [scriptKind, svelteKind, astroKind] = FILE_KINDS;
+    const plain = "const s = `<script>`;\r\n// import './x';\nimport './y';";
+    assertEqual(scriptKind.script(plain), plain, 'a script file passes through unchanged');
+
+    const masked = (rows) => [rows.map(([line]) => line).join('\n'), rows.map(([line, kept]) => (kept === true ? line : kept === false ? ' '.repeat(line.length) : kept)).join('\n')];
+    const [svelteText, svelteExpected] = masked([
+      ['<script context="module" lang="ts">', false],
+      ['  export const prerender = true;', true],
+      ["  import { load } from './load';", true],
+      ['</script>', false],
+      ['', true],
+      ['<script lang="ts" data-x="a>b">', false],
+      ['  export let name', true],
+      ["  import Card from './Card.svelte';", true],
+      ['</SCRIPT >', false],
+      ["<!-- <script>import './commented';</script> -->", false],
+      ["<p>It's `x` at http://example.com//path import x from './no'</p>", false],
+      ["<scripted>import './not-a-script';</scripted>", false],
+      ["<Script>import './inline';</script>", `        import './inline';         `],
+      ["<script>import './unclosed';", false],
+    ]);
+    assertEqual(svelteKind.script(svelteText), svelteExpected, 'the Svelte entry keeps its script elements only');
+    assertEqual(svelteKind.script("<script>\r\nimport './a';\r\n</script>\r\n<p>x</p>\r\n"), "        \r\nimport './a';\r\n         \r\n        \r\n", 'the Svelte entry keeps CRLF line ends byte for byte');
+    assertEqual(svelteKind.script('<p>no script</p>\n'), '                \n', 'a Svelte file with no script');
+
+    const [astroText, astroExpected] = masked([
+      ['', true],
+      ['---', false],
+      ["import Layout from '../layouts/Layout.astro';", true],
+      ['const title = "It\'s";', true],
+      ['---', false],
+      ['<Layout title={title}>', false],
+      ["  <p>Don't import './markup';</p>", false],
+      ['  <script>', false],
+      ["    import './client';", true],
+      ['  </script>', false],
+      ['  <script type="module">import \'./inline\';</script>', `${' '.repeat(24)}import './inline';${' '.repeat(9)}`],
+      ['</Layout>', false],
+    ]);
+    assertEqual(astroKind.script(astroText), astroExpected, 'the Astro entry keeps its frontmatter and its script elements');
+    assertEqual(astroKind.script("<script>import './a';</script>\n<p>---</p>"), `        import './a';         \n${' '.repeat(10)}`, 'an Astro file with no frontmatter');
+    assertEqual(astroKind.script("<p>x</p>\n---\nimport './no';\n---\n"), `${' '.repeat(8)}\n   \n${' '.repeat(14)}\n   \n`, 'a fence that is not the first non-blank line opens no frontmatter');
+    assertEqual(astroKind.script("---\nimport './a';\n<script>import './b';</script>"), `   \n${' '.repeat(13)}\n        import './b';         `, 'a frontmatter never closed keeps nothing from it');
+  }],
+  ['imports: one site per import in script, Svelte and Astro files, and edges to Svelte and Astro files', () => withTemp((root) => {
+    const resolver = createResolver(root, ['src/App.svelte', 'src/Button.svelte', 'src/Card.svelte', 'src/client.ts', 'src/layouts/Layout.astro', 'src/load.ts', 'src/main.ts', 'src/pages/index.astro']);
+    const svelte = [
+      '<script context="module">',
+      "  import { load } from './load';",
+      '</script>',
+      '<script lang="ts">',
+      '  export let name',
+      "  import Card from './Card.svelte';",
+      "  import Again from './Card.svelte';",
+      "  import App from './App.svelte';",
+      "  import x from 'svelte/store';",
+      '</script>',
+      "<p>import './no';</p>",
+    ].join('\n');
+    assertEqual(resolver.resolveSites('src/App.svelte', svelte), {
+      edges: [
+        { to: 'src/load.ts', line: 2, specifier: './load' },
+        { to: 'src/Card.svelte', line: 6, specifier: './Card.svelte' },
+        { to: 'src/Card.svelte', line: 7, specifier: './Card.svelte' },
+      ],
+      outside: [{ line: 9, specifier: 'svelte/store' }],
+    }, 'the sites of a Svelte file, on its own lines, a repeat kept and a self-import dropped');
+    assertEqual(resolver.resolveImports('src/App.svelte', svelte), { imports: ['src/load.ts', 'src/Card.svelte'], outside: ['svelte/store'] }, 'the de-duplicated fold of the same sites');
+    const astro = ['---', "import Layout from '../layouts/Layout.astro';", '---', '<Layout>', '  <script>', "    import '../client';", '  </script>', '</Layout>'].join('\n');
+    assertEqual(resolver.resolveSites('src/pages/index.astro', astro), {
+      edges: [
+        { to: 'src/layouts/Layout.astro', line: 2, specifier: '../layouts/Layout.astro' },
+        { to: 'src/client.ts', line: 6, specifier: '../client' },
+      ],
+      outside: [],
+    }, 'the sites of an Astro file');
+    assertEqual(resolver.resolveSites('src/main.ts', "import './Button.svelte';\nimport Layout from './layouts/Layout.astro';\n"), {
+      edges: [
+        { to: 'src/Button.svelte', line: 1, specifier: './Button.svelte' },
+        { to: 'src/layouts/Layout.astro', line: 2, specifier: './layouts/Layout.astro' },
+      ],
+      outside: [],
+    }, 'a script file importing a Svelte and an Astro file');
+    assertEqual(resolver.resolveSites('src/notes.md', "import './load';"), { edges: [], outside: [] }, 'a file of no kind is not scanned');
+  })],
+  ['imports: $lib through a tsconfig alias when one matches, else src/lib of the nearest Svelte project', () => withTemp((dir) => {
+    const root = path.join(dir, 'app');
+    write(dir, 'svelte.config.js', 'export default {};\n');
+    write(root, 'svelte.config.js', 'export default {};\n');
+    write(root, 'apps/web/svelte.config.mjs', 'export default {};\n');
+    write(root, 'aliased/svelte.config.js', 'export default {};\n');
+    write(root, 'aliased/tsconfig.json', '{"compilerOptions": {"paths": {"$lib/*": ["./shared/*"]}}}');
+    write(root, 'plainconf/svelte.config.ts', 'export default {};\n');
+    write(root, 'plainconf/tsconfig.json', '{"compilerOptions": {}}');
+    const resolver = createResolver(root, [
+      'aliased/a.ts', 'aliased/shared/z.ts', 'aliased/src/lib/none.ts', 'aliased/src/lib/z.ts',
+      'apps/web/src/lib/y.ts', 'apps/web/src/routes/r.ts',
+      'plainconf/a.ts', 'plainconf/src/lib/w.ts',
+      'src/lib/index.ts', 'src/lib/x.ts', 'src/routes/page.svelte',
+    ]);
+    assertEqual(resolver.resolveImports('src/routes/page.svelte', "<script>import '$lib/x'; import '$lib'; import '$library/x'; import '$lib/x?raw';</script>"), {
+      imports: ['src/lib/x.ts', 'src/lib/index.ts'],
+      outside: ['$library/x'],
+    }, 'no tsconfig: src/lib of the project holding the Svelte config, which the listing leaves out');
+    assertEqual(resolver.resolveImports('apps/web/src/routes/r.ts', "import '$lib/y';"), { imports: ['apps/web/src/lib/y.ts'], outside: [] }, 'the nearest Svelte project');
+    assertEqual(resolver.resolveImports('aliased/a.ts', "import '$lib/z'; import '$lib/none';"), { imports: ['aliased/shared/z.ts'], outside: ['$lib/none'] }, 'a matching tsconfig alias wins, and finding no listed file stays outside');
+    assertEqual(resolver.resolveImports('plainconf/a.ts', "import '$lib/w';"), { imports: ['plainconf/src/lib/w.ts'], outside: [] }, 'a tsconfig without paths matches no pattern');
+    assertEqual(resolver.warnings, [], 'warnings');
+
+    const bare = createResolver(path.join(root, 'apps/web/src'), ['lib/y.ts', 'routes/r.ts']);
+    assertEqual(bare.resolveImports('routes/r.ts', "import '$lib/y';"), { imports: [], outside: ['$lib/y'] }, 'no Svelte config at or below the root, one above it never consulted');
+  })],
   ['measure: line count, indent width and indentation', () => {
     assertEqual(['', 'a', 'a\n', 'a\n\n', 'a\r\nb'].map(countLines), [0, 1, 1, 2, 2], 'line counts');
     assertEqual(detectWidth(['  a\n    b\n    c\n']), 2, 'a width halved while the half starts half as many lines');
@@ -3843,6 +4004,198 @@ const CASES = [
     const fresh = measureScope({ root: plain, scope: [] }).document;
     assertEqual([fresh.prefix, fresh.files.map((file) => file.churn)], ['', [0, 0]], 'a repository with no commits');
   })],
+  ['graph: file nodes, one edge per import site and the outside sites on a git repository', () => withTemp((root) => {
+    execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+    write(root, 'src/main.ts', "import App from './App.svelte';\nimport './styles.css';\nimport { u } from './util';\nimport React from 'react';\nimport './own';\n");
+    write(root, 'src/App.svelte', "<script>\n  import { u } from './util';\n  import Page from './Page.astro';\n</script>\n<p>hi</p>\n");
+    write(root, 'src/Page.astro', "---\nimport { u } from './util';\n---\n<p>page</p>\n");
+    write(root, 'src/util.ts', 'export const u = 1;\n');
+    write(root, 'src/styles.css', 'body {}\n');
+    write(root, 'src/big.ts', `import './util';\n${'x'.repeat(MAX_BYTES)}`);
+    write(root, 'src/own.js', 'export {};\n');
+    write(root, 'graph.json', '{}\n');
+    write(root, 'README.md', "import './src/util';\n");
+    commitAll(root, 'one', 3);
+    write(root, 'src/util.ts', 'export const u = 2;\n');
+    commitAll(root, 'two', 1);
+    const built = buildGraph({ root, scope: [], ownFiles: [path.join(root, 'src/own.js')] });
+    assertEqual(built.document, {
+      version: 1,
+      root,
+      scope: ['.'],
+      prefix: '',
+      files: [
+        { path: 'src/App.svelte', lines: 5, churn: 1 },
+        { path: 'src/Page.astro', lines: 4, churn: 1 },
+        { path: 'src/big.ts', lines: null, churn: 1 },
+        { path: 'src/main.ts', lines: 5, churn: 1 },
+        { path: 'src/styles.css', lines: 1, churn: 1 },
+        { path: 'src/util.ts', lines: 1, churn: 2 },
+      ],
+      edges: [
+        { from: 'src/App.svelte', to: 'src/util.ts', line: 2, specifier: './util' },
+        { from: 'src/App.svelte', to: 'src/Page.astro', line: 3, specifier: './Page.astro' },
+        { from: 'src/Page.astro', to: 'src/util.ts', line: 2, specifier: './util' },
+        { from: 'src/main.ts', to: 'src/App.svelte', line: 1, specifier: './App.svelte' },
+        { from: 'src/main.ts', to: 'src/styles.css', line: 2, specifier: './styles.css' },
+        { from: 'src/main.ts', to: 'src/util.ts', line: 3, specifier: './util' },
+      ],
+      outside: [
+        { from: 'src/main.ts', line: 4, specifier: 'react' },
+        { from: 'src/main.ts', line: 5, specifier: './own' },
+      ],
+    }, 'the graph document: README, graph.json and the own file are not nodes, the imported stylesheet is, the file over the limit has no line count and no edges');
+    assertEqual(built.warnings, [], 'warnings');
+    assertEqual(built.summary, { files: 6, edges: 6, outside: 2, churn: 'git', depth: null, modules: null, module_edges: null, cycles: null, test_files: null }, 'the summary');
+    throwsRun(() => buildGraph({ root, scope: ['nothing'] }), 1, 'no files under nothing');
+    assertEqual(buildGraph({ root, scope: ['README.md'] }).document.files, [], 'a listing with no file of a scanned kind');
+  })],
+  ['graph: outside git, churn is null', () => withTemp((root) => {
+    write(root, 'a.ts', "import './b';\n");
+    write(root, 'b.ts', '');
+    assert(!isRepository(root), `${root} is inside a git repository, so the walk is not what runs`);
+    const built = buildGraph({ root, scope: [] });
+    assertEqual([built.document.prefix, built.document.files, built.summary.churn], [null, [{ path: 'a.ts', lines: 1, churn: null }, { path: 'b.ts', lines: 0, churn: null }], null], 'the graph outside git');
+    const folded = buildGraph({ root, scope: [], depth: 1 });
+    assertEqual(Object.keys(folded.document), ['version', 'root', 'scope', 'prefix', 'collapsed', 'files', 'edges', 'outside'], 'the document keys with --depth');
+    assertEqual(folded.document.collapsed, {
+      depth: 1,
+      modules: [{ id: '.', files: 2, lines: 1, churn: null, fan_in: 0, fan_out: 0 }],
+      edges: [],
+      cycles: [],
+      left_out: { test_files: 0, outside: 0 },
+    }, 'the collapsed graph of two root files');
+    assertEqual(folded.summary, { files: 2, edges: 1, outside: 0, churn: null, depth: 1, modules: 1, module_edges: 0, cycles: 0, test_files: 0 }, 'the summary with --depth');
+  })],
+  ['graph: the test-file rule and the module of a file at each depth', () => {
+    const tests = ['src/a.test.ts', 'src/a.spec.tsx', 'src/__tests__/a.ts', 'src/__mocks__/m.ts', 'test/x.ts', 'pkg/tests/x.ts', 'e2e/x.ts'];
+    const others = ['src/contest.ts', 'src/latest/x.ts', 'test.ts', 'src/testing/x.ts', 'src/a.tests.ts', 'src/e2e.ts'];
+    assertEqual(tests.filter(isTestPath), tests, 'test files');
+    assertEqual(others.filter(isTestPath), [], 'not test files');
+    const deep = 'src/lib/x/y.ts';
+    assertEqual([moduleOf('a.ts', 1), moduleOf('src/a.ts', 1), moduleOf('src/a.ts', 2), moduleOf(deep, 1), moduleOf(deep, 2), moduleOf(deep, 3), moduleOf(deep, 9)], ['.', 'src', 'src', 'src', 'src/lib', 'src/lib/x', 'src/lib/x'], 'modules by depth');
+  }],
+  ['graph: the fold aggregates edges with their evidence, leaves out test files, and lists cycles, fan-in and fan-out', () => {
+    const file = (path, lines, churn) => ({ path, lines, churn });
+    const edge = (from, to, line) => ({ from, to, line, specifier: 'x' });
+    const files = [
+      file('a/__tests__/t.ts', 9, 9), file('a/one.ts', 10, 1), file('a/two.ts', 5, 2), file('b/x.ts', 3, 0), file('c/y.ts', null, 1),
+      file('d/z.ts', 1, 0), file('e/w.ts', 2, 0), file('f/v.ts', 1, 0), file('lonely/l.ts', 1, 0), file('root.ts', 4, 1),
+    ];
+    const edges = [
+      edge('a/__tests__/t.ts', 'b/x.ts', 1),
+      edge('a/one.ts', 'a/two.ts', 1), edge('a/one.ts', 'b/x.ts', 4), edge('a/one.ts', 'b/x.ts', 2), edge('a/one.ts', 'b/x.ts', 3), edge('a/one.ts', 'b/x.ts', 1),
+      edge('a/two.ts', 'a/one.ts', 1), edge('a/two.ts', 'b/x.ts', 2), edge('a/two.ts', 'b/x.ts', 1), edge('a/two.ts', 'b/x.ts', 2),
+      edge('b/x.ts', 'c/y.ts', 5), edge('b/x.ts', 'c/y.ts', 5),
+      edge('c/y.ts', 'a/one.ts', 1),
+      edge('d/z.ts', 'e/w.ts', 1),
+      edge('e/w.ts', 'd/z.ts', 1), edge('e/w.ts', 'f/v.ts', 2),
+      edge('lonely/l.ts', 'a/__tests__/t.ts', 1),
+      edge('root.ts', 'a/one.ts', 3),
+    ];
+    const outside = [{ from: 'a/__tests__/t.ts', line: 2, specifier: 'vitest' }, { from: 'a/one.ts', line: 9, specifier: 'react' }];
+    assertEqual(collapseGraph({ files, edges, outside }, 1), {
+      depth: 1,
+      modules: [
+        { id: '.', files: 1, lines: 4, churn: 1, fan_in: 0, fan_out: 1 },
+        { id: 'a', files: 2, lines: 15, churn: 3, fan_in: 2, fan_out: 1 },
+        { id: 'b', files: 1, lines: 3, churn: 0, fan_in: 1, fan_out: 1 },
+        { id: 'c', files: 1, lines: 0, churn: 1, fan_in: 1, fan_out: 1 },
+        { id: 'd', files: 1, lines: 1, churn: 0, fan_in: 1, fan_out: 1 },
+        { id: 'e', files: 1, lines: 2, churn: 0, fan_in: 1, fan_out: 2 },
+        { id: 'f', files: 1, lines: 1, churn: 0, fan_in: 1, fan_out: 0 },
+        { id: 'lonely', files: 1, lines: 1, churn: 0, fan_in: 0, fan_out: 0 },
+      ],
+      edges: [
+        { from: '.', to: 'a', count: 1, evidence: [{ file: 'root.ts', line: 3 }] },
+        { from: 'a', to: 'b', count: 7, evidence: [{ file: 'a/one.ts', line: 1 }, { file: 'a/one.ts', line: 2 }, { file: 'a/one.ts', line: 3 }, { file: 'a/one.ts', line: 4 }, { file: 'a/two.ts', line: 1 }] },
+        { from: 'b', to: 'c', count: 2, evidence: [{ file: 'b/x.ts', line: 5 }] },
+        { from: 'c', to: 'a', count: 1, evidence: [{ file: 'c/y.ts', line: 1 }] },
+        { from: 'd', to: 'e', count: 1, evidence: [{ file: 'd/z.ts', line: 1 }] },
+        { from: 'e', to: 'd', count: 1, evidence: [{ file: 'e/w.ts', line: 1 }] },
+        { from: 'e', to: 'f', count: 1, evidence: [{ file: 'e/w.ts', line: 2 }] },
+      ],
+      cycles: [['a', 'b', 'c'], ['d', 'e']],
+      left_out: { test_files: 1, outside: 1 },
+    }, 'the fold at depth 1');
+    assertEqual(collapseGraph({ files: [file('tests/a.ts', 1, null)], edges: [], outside: [{ from: 'tests/a.ts', line: 1, specifier: 'x' }] }, 2), {
+      depth: 2,
+      modules: [],
+      edges: [],
+      cycles: [],
+      left_out: { test_files: 1, outside: 0 },
+    }, 'every file a test file');
+    const ids = Array.from({ length: 20000 }, (_, i) => `m${String(i).padStart(5, '0')}`);
+    const chain = ids.map((id, i) => ({ from: id, to: ids[(i + 1) % ids.length] }));
+    const [ring, ...rest] = cyclesOf(ids, chain);
+    assert(ring.length === ids.length && rest.length === 0 && ring[0] === 'm00000', 'a 20000-module ring is one cycle, found without recursing');
+  }],
+  ['graph: one entry per line, the collapsed part before the file-level lists, and a round trip', () => {
+    const document = {
+      version: 1,
+      root: '/r "q"',
+      scope: ['src', 'lib'],
+      prefix: null,
+      files: [{ path: 'src/a.ts', lines: 2, churn: null }, { path: 'src/é.ts', lines: null, churn: null }],
+      edges: [{ from: 'src/a.ts', to: 'src/é.ts', line: 1, specifier: './é' }],
+      outside: [],
+    };
+    const flat = [
+      '{',
+      '  "version": 1,',
+      '  "root": "/r \\"q\\"",',
+      '  "scope": ["src","lib"],',
+      '  "prefix": null,',
+      '  "files": [',
+      '    {"path":"src/a.ts","lines":2,"churn":null},',
+      '    {"path":"src/é.ts","lines":null,"churn":null}',
+      '  ],',
+      '  "edges": [',
+      '    {"from":"src/a.ts","to":"src/é.ts","line":1,"specifier":"./é"}',
+      '  ],',
+      '  "outside": []',
+      '}',
+      '',
+    ].join('\n');
+    assertEqual(serialiseGraph(document), flat, 'the file-level layout');
+    assertEqual(JSON.parse(flat), document, 'the file-level round trip');
+    const collapsed = {
+      depth: 1,
+      modules: [{ id: 'src', files: 2, lines: 2, churn: null, fan_in: 0, fan_out: 0 }],
+      edges: [],
+      cycles: [],
+      left_out: { test_files: 0, outside: 0 },
+    };
+    const folded = { version: 1, root: '/r "q"', scope: ['src', 'lib'], prefix: null, collapsed, files: document.files, edges: document.edges, outside: document.outside };
+    const expected = [
+      '{',
+      '  "version": 1,',
+      '  "root": "/r \\"q\\"",',
+      '  "scope": ["src","lib"],',
+      '  "prefix": null,',
+      '  "collapsed": {',
+      '    "depth": 1,',
+      '    "modules": [',
+      '      {"id":"src","files":2,"lines":2,"churn":null,"fan_in":0,"fan_out":0}',
+      '    ],',
+      '    "edges": [],',
+      '    "cycles": [],',
+      '    "left_out": {"test_files":0,"outside":0}',
+      '  },',
+      '  "files": [',
+      '    {"path":"src/a.ts","lines":2,"churn":null},',
+      '    {"path":"src/é.ts","lines":null,"churn":null}',
+      '  ],',
+      '  "edges": [',
+      '    {"from":"src/a.ts","to":"src/é.ts","line":1,"specifier":"./é"}',
+      '  ],',
+      '  "outside": []',
+      '}',
+      '',
+    ].join('\n');
+    assertEqual(serialiseGraph(folded), expected, 'the collapsed layout');
+    assertEqual(JSON.parse(expected), folded, 'the collapsed round trip');
+  }],
   ['assemble: explorer blocks parsed, malformed ones dropped with their names', () => {
     const good = [
       'name: split-a',
@@ -4050,6 +4403,104 @@ const CASES = [
     assertErrorDoc(runCli(['assemble', '--measurements', dangling, '--out', out]), 1, 'assembled overview: files[0].imports[0] is not an overview file', 'a measurement with a dangling import');
     assert(fs.readFileSync(out, 'utf8') === kept, 'a refused assemble rewrote --out');
     assertEqual(fs.readdirSync(root), ['a.txt'], 'files under the root after the refusals');
+  })],
+  ['cli: graph writes the graph file, with and without --depth', () => withTemp((dir) => {
+    const root = path.join(dir, 'repo');
+    execFileSync('git', ['init', '-q', root], { stdio: 'ignore' });
+    write(root, 'src/a/one.ts', "import { two } from '../b/two';\nimport x from 'lodash';\n");
+    write(root, 'src/b/two.ts', "import '../a/one';\nexport const two = 2;\n");
+    write(root, 'src/b/two.test.ts', "import { two } from './two';\n");
+    write(root, 'src/main.ts', "import './a/one';\n");
+    commitAll(root, 'one', 1);
+    const out = path.join(dir, 'out', 'graph.json');
+    const flat = runCli(['graph', '--root', root, '--out', out]);
+    assert(flat.status === 0, `graph exited ${flat.status}: ${flat.stdout}`);
+    assertEqual(flat.doc, { status: 'ok', out, files: 4, edges: 4, outside: 1, churn: 'git', depth: null, modules: null, module_edges: null, cycles: null, test_files: null }, 'the graph document without --depth');
+    assertEqual(Object.keys(flat.doc), ['status', 'out', 'files', 'edges', 'outside', 'churn', 'depth', 'modules', 'module_edges', 'cycles', 'test_files'], 'graph document key order');
+    assert(flat.stdout.endsWith('}\n') && !flat.stdout.endsWith('\n\n'), 'the graph document has not one trailing newline');
+    assertEqual(flat.stderr, '', 'graph stderr');
+    assertEqual(fs.readFileSync(out, 'utf8'), [
+      '{',
+      '  "version": 1,',
+      `  "root": ${JSON.stringify(root)},`,
+      '  "scope": ["."],',
+      '  "prefix": "",',
+      '  "files": [',
+      '    {"path":"src/a/one.ts","lines":2,"churn":1},',
+      '    {"path":"src/b/two.test.ts","lines":1,"churn":1},',
+      '    {"path":"src/b/two.ts","lines":2,"churn":1},',
+      '    {"path":"src/main.ts","lines":1,"churn":1}',
+      '  ],',
+      '  "edges": [',
+      '    {"from":"src/a/one.ts","to":"src/b/two.ts","line":1,"specifier":"../b/two"},',
+      '    {"from":"src/b/two.test.ts","to":"src/b/two.ts","line":1,"specifier":"./two"},',
+      '    {"from":"src/b/two.ts","to":"src/a/one.ts","line":1,"specifier":"../a/one"},',
+      '    {"from":"src/main.ts","to":"src/a/one.ts","line":1,"specifier":"./a/one"}',
+      '  ],',
+      '  "outside": [',
+      '    {"from":"src/a/one.ts","line":2,"specifier":"lodash"}',
+      '  ]',
+      '}',
+      '',
+    ].join('\n'), 'the graph file');
+
+    const folded = runCli(['graph', '--root', root, '--depth', '1', '--out', out, '--depth=2']);
+    assert(folded.status === 0, `graph --depth exited ${folded.status}: ${folded.stdout}`);
+    assertEqual(folded.doc, { status: 'ok', out, files: 4, edges: 4, outside: 1, churn: 'git', depth: 2, modules: 3, module_edges: 3, cycles: 1, test_files: 1 }, 'the graph document with --depth, the last one given');
+    assertEqual(JSON.parse(fs.readFileSync(out, 'utf8')).collapsed, {
+      depth: 2,
+      modules: [
+        { id: 'src', files: 1, lines: 1, churn: 1, fan_in: 0, fan_out: 1 },
+        { id: 'src/a', files: 1, lines: 2, churn: 1, fan_in: 2, fan_out: 1 },
+        { id: 'src/b', files: 1, lines: 2, churn: 1, fan_in: 1, fan_out: 1 },
+      ],
+      edges: [
+        { from: 'src', to: 'src/a', count: 1, evidence: [{ file: 'src/main.ts', line: 1 }] },
+        { from: 'src/a', to: 'src/b', count: 1, evidence: [{ file: 'src/a/one.ts', line: 1 }] },
+        { from: 'src/b', to: 'src/a', count: 1, evidence: [{ file: 'src/b/two.ts', line: 1 }] },
+      ],
+      cycles: [['src/a', 'src/b']],
+      left_out: { test_files: 1, outside: 1 },
+    }, 'the collapsed graph at depth 2');
+
+    const inside = path.join(root, 'claudedocs', 'graph.json');
+    assert(runCli(['graph', '--root', root, '--out', inside]).status === 0, 'graph with --out inside the root');
+    const again = runCli(['graph', '--root', root, '--out', path.join(root, 'claudedocs', 'second.json')]);
+    assert(again.status === 0 && again.doc.files === 4, `a second run counted the first graph file: ${again.stdout}`);
+
+    const broken = path.join(dir, 'broken');
+    write(broken, 'tsconfig.json', '{ nope');
+    write(broken, 'a.ts', "import 'pkg';\n");
+    const warned = runCli(['graph', '--root', broken, '--out', path.join(dir, 'broken.json')]);
+    assert(warned.status === 0, `graph over a broken tsconfig exited ${warned.status}: ${warned.stdout}`);
+    assert(/^atlas: graph: tsconfig tsconfig\.json: ignored, it could not be parsed [^\n]*\n$/.test(warned.stderr), `graph stderr over a broken tsconfig: ${JSON.stringify(warned.stderr)}`);
+  })],
+  ['cli: graph refusals write nothing', () => withTemp((dir) => {
+    const root = path.join(dir, 'root');
+    write(root, 'a.ts', "import './b';\n");
+    const out = path.join(dir, 'graph.json');
+    for (const [args, code, fragment] of [
+      [['graph', '--out', out], 2, 'graph needs --root'],
+      [['graph', '--root', root], 2, 'graph needs --out'],
+      [['graph', '--root=', '--out', out], 2, 'bad --root: empty'],
+      [['graph', '--root', root, '--out='], 2, 'bad --out: empty'],
+      [['graph', '--root', root, '--out', out, '--depth', '0'], 2, 'bad --depth: 0'],
+      [['graph', '--root', root, '--out', out, '--depth', '1.5'], 2, 'bad --depth: 1.5'],
+      [['graph', '--root', root, '--out', out, '--depth', 'x'], 2, 'bad --depth: x'],
+      [['graph', '--root', root, '--out', out, '--depth', '99999999999999999999'], 2, 'bad --depth: 99999999999999999999'],
+      [['graph', '--root', root, '--out', out, '--wide'], 2, "'--wide'"],
+      [['graph', 'extra', '--root', root, '--out', out], 2, 'usage: cli.mjs graph'],
+      [['graph', '--root', root, '--scope', '../x', '--out', out], 2, 'is outside'],
+      [['graph', '--root', root, '--scope', 'nothing', '--out', out], 1, 'no files under nothing'],
+    ]) {
+      assertErrorDoc(runCli(args), code, fragment, args.join(' '));
+      assert(!fs.existsSync(out), `${args.join(' ')} wrote an output`);
+    }
+    const kept = '{"kept": true}\n';
+    fs.writeFileSync(out, kept);
+    assertErrorDoc(runCli(['graph', '--root', root, '--out', out, '--depth', '0']), 2, 'bad --depth: 0', 'a refused run over an existing --out');
+    assert(fs.readFileSync(out, 'utf8') === kept, 'a refused graph rewrote --out');
+    assertEqual(fs.readdirSync(root), ['a.ts'], 'files under the root after the refusals');
   })],
   ['cli: diagram --check exits 0, 1 and 2 and leaves the file as it was', () => withTemp((dir) => {
     const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);
