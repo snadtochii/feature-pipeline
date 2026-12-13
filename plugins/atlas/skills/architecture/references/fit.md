@@ -33,19 +33,21 @@ values [SKILL.md](../SKILL.md) §1 and §3 bound.
 
    ```json
    {
-     "sites": [{"path": "src/export/csv.js", "line": 40, "what": "add the new column to the row builder"}],
+     "sites": [{"path": "src/export/csv.js", "line": 40, "what": "add the new column to the row builder"}, {"path": "api/orders.py", "line": 12, "what": "return the new column", "unit": "api"}],
      "new_files": [{"path": "src/export/xlsx.js", "what": "the new format's writer"}],
      "new_dependencies": [{"from": "src/export", "to": "src/format", "why": "the writer formats dates"}]
    }
    ```
 
    - `sites`: an existing file, root-relative, `/`-separated, the line counted from 1, and what
-     the edit there does.
-   - `new_files`: a file the feature adds, and what it holds.
+     the edit there does. A site in a file the graph does not hold — a kind it does not scan —
+     also carries `unit`: the unit the model read that file into, named as Show names it.
+   - `new_files`: a file the feature adds, and what it holds; `unit` too when it is of a kind the
+     graph does not scan.
    - `new_dependencies`: an import the feature adds between two modules that have none today.
      Each end is a graph module id, as §3's print of [SKILL.md](../SKILL.md) §4 step 1 names
-     them; a new module candidate, the folder of a `new_files` entry that no module holds; or,
-     on a run with a scope, a module outside it.
+     them; a new module candidate, the folder of a `new_files` entry that no module holds; a
+     `unit` a site or new file names; or, on a run with a scope, a module outside it.
    - Each list may be empty: `[]`.
 3. **No site found.** The feature cannot be placed in the code: the answer says so and names
    what was searched for, and its first question (§5) asks where the feature would land, with
@@ -76,6 +78,7 @@ for (const m of g.modules) { if ((perModule.get(m.id) || 0) !== m.files) { probl
 const scope = list(graph.scope).filter((s) => s !== ".");
 const outside = (p) => scope.length > 0 && !scope.some((s) => p === s || p.startsWith(`${s}/`));
 const placed = [];
+const unitOf = (x) => (typeof x.unit === "string" && x.unit.trim() !== "" ? x.unit.trim() : null);
 sites.forEach((s, i) => {
   if (!s || !usable(s.path) || !Number.isInteger(s.line) || s.line < 1 || typeof s.what !== "string" || s.what === "") { problems.push(`site ${i + 1}: needs a root-relative path, a line from 1 and what`); return; }
   if (closed(s.path)) { problems.push(`closed file ${s.path}: never a site`); return; }
@@ -83,18 +86,20 @@ sites.forEach((s, i) => {
   if (!st || !st.isFile()) { problems.push(`no file ${s.path}`); return; }
   const text = fs.readFileSync(join(graph.root, s.path), "utf8"), n = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
   if (s.line > n) { problems.push(`line past the end ${s.path}:${s.line} (${n} lines)`); return; }
-  placed.push({ at: `${s.path}:${s.line}`, path: s.path, what: s.what });
+  if (!graphPaths.has(s.path) && !isTest(s.path) && !outside(s.path) && unitOf(s) === null) { problems.push(`site ${s.path}:${s.line}: not in the graph; name the unit the file belongs to in "unit"`); return; }
+  placed.push({ at: `${s.path}:${s.line}`, path: s.path, what: s.what, unit: graphPaths.has(s.path) ? null : unitOf(s) });
 });
 newFiles.forEach((f, i) => {
   if (!f || !usable(f.path) || typeof f.what !== "string" || f.what === "") { problems.push(`new file ${i + 1}: needs a root-relative path and what`); return; }
   if (fs.statSync(join(graph.root, f.path), { throwIfNoEntry: false })) { problems.push(`exists already ${f.path}: list it under sites`); return; }
-  placed.push({ at: `${f.path} (new)`, path: f.path, what: f.what, added: true });
+  placed.push({ at: `${f.path} (new)`, path: f.path, what: f.what, added: true, unit: unitOf(f) });
 });
+const unitIds = new Set(placed.filter((p) => p.unit !== null && !isTest(p.path) && !outside(p.path)).map((p) => p.unit));
 const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
-const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end);
+const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end) && !unitIds.has(end);
 deps.forEach((d, i) => {
   if (!d || typeof d.from !== "string" || typeof d.to !== "string") { problems.push(`new dependency ${i + 1}: needs from and to`); return; }
-  for (const end of [d.from, d.to]) { if (outsideEnd(end) && !(usable(end) && outside(end))) { problems.push(`no such module ${JSON.stringify(end)} in new dependency ${d.from} -> ${d.to}: not a graph module, a new module candidate or a module outside the scope`); } }
+  for (const end of [d.from, d.to]) { if (outsideEnd(end) && !(usable(end) && outside(end))) { problems.push(`no such module ${JSON.stringify(end)} in new dependency ${d.from} -> ${d.to}: not a graph module, a new module candidate, a unit a site names or a module outside the scope`); } }
   if (d.from === d.to) { problems.push(`new dependency ${d.from} -> ${d.to}: both ends are one module`); }
 });
 if (problems.length) { console.log(problems.join("\n")); process.exit(1); }
@@ -103,20 +108,20 @@ for (const p of placed) {
   let where;
   if (isTest(p.path)) { where = "test file"; }
   else if (outside(p.path)) { where = `module ${moduleOf(p.path)} (outside the scope)`; outsidePaths.push(p.path); touched.set(`${moduleOf(p.path)} (outside the scope)`, false); }
+  else if (p.unit !== null) { where = `unit ${p.unit} (read by the model)`; touched.set(`${p.unit} (read by the model)`, false); }
   else if (p.added && !moduleIds.has(moduleOf(p.path))) { where = `new module candidate ${moduleOf(p.path)}`; candidates.add(moduleOf(p.path)); touched.set(`${moduleOf(p.path)} (new)`, false); }
   else if (p.added || graphPaths.has(p.path)) { where = `module ${moduleOf(p.path)}`; touched.set(moduleOf(p.path), true); }
-  else { where = "module - (not in the graph)"; }
   console.log(`site ${p.at} | ${where} | ${p.what}`);
 }
 console.log(`modules touched: ${touched.size} (${[...touched.keys()].join(", ") || "none"})`);
 if (outsidePaths.length) { console.log(`outside the scope: ${outsidePaths.join(", ")}`); }
 if (candidates.size) { console.log(`new module candidates: ${[...candidates].join(", ")}`); }
-const unchecked = (d) => [d.from, d.to].find(outsideEnd);
+const unchecked = (d) => [d.from, d.to].find((end) => outsideEnd(end) || unitIds.has(end));
 const next = new Map(), today = new Set(g.edges.map((e) => `${e.from}\n${e.to}`));
 for (const e of [...g.edges, ...deps.filter((d) => unchecked(d) === undefined)]) { if (!next.has(e.from)) { next.set(e.from, []); } if (!next.get(e.from).includes(e.to)) { next.get(e.from).push(e.to); } }
 for (const d of deps) {
   const out = unchecked(d);
-  if (out !== undefined) { console.log(`new dependency ${d.from} -> ${d.to}: not checked (${out} is outside the scope, and the graph holds none of its imports)`); continue; }
+  if (out !== undefined) { console.log(`new dependency ${d.from} -> ${d.to}: not checked (${out} is ${unitIds.has(out) ? "read by the model" : "outside the scope"}, and the graph holds none of its imports)`); continue; }
   if (today.has(`${d.from}\n${d.to}`)) { console.log(`new dependency ${d.from} -> ${d.to}: exists already`); continue; }
   const cycle = list(g.cycles).find((c) => c.includes(d.from) && c.includes(d.to));
   if (cycle) { console.log(`new dependency ${d.from} -> ${d.to}: inside the existing cycle ${cycle.join(", ")}`); continue; }
@@ -136,8 +141,9 @@ for (const [id, inGraph] of touched) {
 ```
 
 - **Exit 1** → each line names a problem in `sites.json`: a site with no file, a line past the
-  end, a closed file, a new file that already exists, a dependency end that is not a graph
-  module, a new module candidate or a module outside the scope.
+  end, a closed file, a site in a file the graph does not hold with no `unit`, a new file that
+  already exists, a dependency end that is not a graph module, a new module candidate, a unit a
+  site names or a module outside the scope.
   Fix `sites.json` with `Edit` and run the script again, until it exits 0. A line starting
   `rule mismatch:` is not one: the script's test-file and module rules, restated from
   [CONTRACT.md](../../../CONTRACT.md) §16 (Modules, Test files) as [SKILL.md](../SKILL.md) §5's
@@ -146,10 +152,11 @@ for (const [id, inGraph] of touched) {
   date, and stop.
 - **Exit 0** → the lines the verdict is read from:
   - `site <path>:<line> | <where> | <what>`, one per site and new file. `<where>` is the graph
-    module; `test file`, listed and counted in no module; `module - (not in the graph)`, a file
-    of a kind the graph does not scan — read it and name the unit it belongs to in the answer,
-    which says the model placed it; `module <id> (outside the scope)`, which counts as a module
-    touched; or `new module candidate <id>`, a new file in a folder no module holds, which is a
+    module; `test file`, listed and counted in no module; `unit <name> (read by the model)`, a
+    file of a kind the graph does not scan, placed in the unit its `unit` names, which counts as
+    a module touched and which the answer says the model placed; `module <id> (outside the
+    scope)`, which counts as a module touched; or `new module candidate <id>`, a new file in a
+    folder no module holds, which is a
     reason to step up (§4).
   - `modules touched: <n> (<ids>)`.
   - `new dependency <from> -> <to>:` one of
@@ -159,10 +166,11 @@ for (const [id, inGraph] of touched) {
     - `exists already`;
     - `inside the existing cycle` followed by its modules: both ends already sit in one cycle
       of today's graph, which Show reports, so the import makes no new loop;
-    - `not checked (<id> is outside the scope, …)`: the graph holds none of that module's
-      imports, so no cycle through it can be searched. It goes on the "could not establish"
-      list.
-  - `tests into <id>: <n> test files`, per touched graph module: the test files with an import
+    - `not checked (<id> is outside the scope, …)` or `not checked (<id> is read by the model,
+      …)`: the graph holds none of that module's imports, so no cycle through it can be
+      searched. It goes on the "could not establish" list.
+  - `tests into <id>: <n> test files`, per touched graph module — none for a unit the model
+    read, whose tests §5 looks for with `Glob` and `Grep`: the test files with an import
     of one of its files. On a run with a scope it ends `in the scope`: the graph lists only the
     scope's files, so a test file outside it is not counted (§5, No tests).
 
@@ -236,7 +244,9 @@ The answer is printed in the terminal. Nothing is written but `graph.json` and `
   are no tests in that area, so deferring a structural change there is riskier, and the tests
   come first — written before the feature and before any change of structure. When the count
   ends `in the scope`, first `Grep` the repository's test files outside the scope for an import
-  of the module's files; one found → no such line, and the answer names the test file.
+  of the module's files; one found → no such line, and the answer names the test file. A unit
+  the model read gets no count: `Glob` and `Grep` for test files that reach its files, and none
+  found → the same line.
 - **Lookups and hand-offs** — a version, a limit or a price, and a library or service choice,
   follow §10 at every rung.
 
