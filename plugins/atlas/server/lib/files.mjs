@@ -1,4 +1,4 @@
-// File listing and reading for the margin viewer. Git-aware when the root is a
+// File listing and reading for the atlas viewer. Git-aware when the root is a
 // repository: tracked plus untracked-but-not-ignored files, so generated trees
 // stay out of the viewer without any configuration. Falls back to a walk that
 // skips the usual generated directories.

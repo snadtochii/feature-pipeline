@@ -1,4 +1,4 @@
-// margin viewer. One page, no build step. Renders the tree, the code pane, the composer and the
+// atlas viewer. One page, no build step. Renders the tree, the code pane, the composer and the
 // notes with their replies, and switches between the surfaces the run serves — Overview, Diagram
 // and Code; ./rounds.js holds the session and talks to ../server/lib/server.mjs for it,
 // ./overview-view.js renders the Overview tab, ./diagram-view.js the Diagram tab, and this file
@@ -86,7 +86,7 @@ async function api(method, url, body) {
   try {
     res = await fetch(url, {
       method,
-      headers: { 'x-margin-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-atlas-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (cause) {

@@ -1,4 +1,4 @@
-// The outline model for the margin viewer's Overview tab: it turns a checked overview document
+// The outline model for the atlas viewer's Overview tab: it turns a checked overview document
 // (CONTRACT.md §13) into groups of rows, one per folder scope entry, with folder rows above their files,
 // and works out imported-by, candidate membership and bar fractions per file. It also counts
 // notes per file, folder, candidate, box and arrow, for the tree, the outline and the diagram. It touches no DOM, so the

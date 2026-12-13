@@ -1,4 +1,4 @@
-// The edits a human makes to a diagram in margin's Diagram tab (CONTRACT §15), as pure functions
+// The edits a human makes to a diagram in atlas's Diagram tab (CONTRACT §15), as pure functions
 // over a document: each returns a new document, or the very document it was given when the edit
 // does not apply (an unknown id, an empty box label, a self-loop), so a caller can tell a no-op
 // by identity. Removing an arrow, directly or with its box, drops its id from every walkthrough

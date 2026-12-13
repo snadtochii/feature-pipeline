@@ -1,4 +1,4 @@
-// HTTP surface for the margin viewer. Loopback only, and guarded against the two ways a
+// HTTP surface for the atlas viewer. Loopback only, and guarded against the two ways a
 // loopback server still reaches the wider web: a page on another origin posting to it (CSRF,
 // which here would mean planting notes the agent later reads as instructions) and DNS
 // rebinding (a hostname resolving to 127.0.0.1 so a foreign page becomes same-origin and
@@ -236,7 +236,7 @@ export function startServer({ port, token: givenToken, session, files: initialFi
       if (req.method === 'GET' && STATIC[url.pathname]) {
         return await sendStatic(res, STATIC[url.pathname]);
       }
-      if (url.pathname.startsWith('/api/') && req.headers['x-margin-token'] !== token) {
+      if (url.pathname.startsWith('/api/') && req.headers['x-atlas-token'] !== token) {
         return sendJson(res, { error: 'missing or wrong token' }, 403);
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {

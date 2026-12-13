@@ -1,4 +1,4 @@
-# The margin contract
+# The atlas contract
 
 Authoritative surface between `server/cli.mjs`, the `annotate` skill and the human who
 reviews code in the viewer. The contract fixes the verbs, their flags, the stdout and stderr
@@ -31,7 +31,7 @@ node <plugin-root>/server/cli.mjs --self-test
 
 | Part | Meaning |
 |---|---|
-| `<plugin-root>` | The installed `margin` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
+| `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
 | `annotate`, `wait`, `measure`, `assemble`, `diagram` | The five verbs. `wait`, `measure`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file, and `diagram <file>` without `--check` starts a diagram session. |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |
@@ -172,7 +172,7 @@ The notes themselves never appear on stdout; the reader opens `out` (§11).
 saved:
 
 ```text
-margin: http://127.0.0.1:<port>/#<token>
+atlas: http://127.0.0.1:<port>/#<token>
   root:  <root>
   scope: <scope paths joined by ", ", or "."> (<N> files)
   notes: <out>
@@ -187,7 +187,7 @@ A diagram session writes its block once the port is bound, with the number of fi
 (§10):
 
 ```text
-margin: http://127.0.0.1:<port>/#<token>
+atlas: http://127.0.0.1:<port>/#<token>
   root:    <root>
   diagram: <file> (<N> linked files)
 ```
@@ -198,7 +198,7 @@ rest of the block is for the human; a caller may show it but does not parse it. 
 `--self-test` print no stderr block.
 
 `measure` and `assemble` print no stderr block either. On exit 0, after their files are
-written, they print one line per warning, `margin: <verb>: <warning>` — a skipped or
+written, they print one line per warning, `atlas: <verb>: <warning>` — a skipped or
 unparseable `tsconfig.json` for `measure`, a dropped explorer block or a roles field set to
 `null` for `assemble` (§14). The lines are for the human; a caller may show them but does not
 parse them. A refused run prints none. `diagram --check` prints nothing on stderr.
@@ -255,7 +255,7 @@ value. A flag other than `--scope` given twice keeps its last value.
 |---|---|---|
 | `--root <dir>` | see meaning | The directory the scope is resolved against and served from. The flag applies when given, else the resumed file's `root` when it is a string (§5), else the working directory. A relative value resolves against the working directory; the result is absolute. |
 | `--scope <path>` | none | Repeatable. A file or folder, relative to the root (an absolute path inside the root is accepted). Each is normalised to a root-relative path, and the root itself becomes `.`. A path outside the root exits 2; the check compares path text and resolves no symbolic link (§10). With no `--scope`, a resumed file's `scope` applies when it is an array; otherwise the scope is empty and the whole root is listed. |
-| `--out <file>` | `<root>/claudedocs/margin/<stamp>.json` | The notes file. `<stamp>` is the start time in UTC as `YYYY-MM-DDTHH-MM-SS`. A relative value resolves against the working directory. When the file exists, the run is a resume (§5). Missing parent directories are created on the first save. |
+| `--out <file>` | `<root>/claudedocs/atlas/<stamp>.json` | The notes file. `<stamp>` is the start time in UTC as `YYYY-MM-DDTHH-MM-SS`. A relative value resolves against the working directory. When the file exists, the run is a resume (§5). Missing parent directories are created on the first save. |
 | `--overview <file>` | none | An overview document (§13), served at `GET /api/overview` (§8). A relative value resolves against the working directory. The file is read and checked once, when the run starts and before the port is bound; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The file is never listed (§10). It applies on a fresh run and on a resume alike, and the notes file does not record it. |
 | `--diagram <file>` | none | A diagram file (§15), shown on the viewer's Diagram tab and served at `GET /api/diagram` (§8); the human's edits are saved to it as they are made, except while a round is out (`PUT /api/diagram`, §8), each round records its structural changes (§6), and its boxes and arrows take notes (§7). A relative value resolves against the working directory, and its diagram paths are relative to the run's root (§15). The file is read and checked once, when the run starts and before the listing; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The files its boxes link join the listing, and the file itself is never listed (§10). The notes file records its path (§6), and a resume reapplies it unless `--diagram` is given (§5). |
 | `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§16). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
@@ -266,7 +266,7 @@ value. A flag other than `--scope` given twice keeps its last value.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<url>` | required | The run URL: the URL on the stderr block's first line (§2), `http://127.0.0.1:<port>/#<token>`, fragment included. A URL with another host or scheme, no explicit port, a path other than `/`, a query, credentials, or a fragment outside the `--token` class above is refused with exit 2 before any request is made; the refusal does not echo the URL, since it carries the token. The token is sent only in the `x-margin-token` header, and only to that origin. |
+| `<url>` | required | The run URL: the URL on the stderr block's first line (§2), `http://127.0.0.1:<port>/#<token>`, fragment included. A URL with another host or scheme, no explicit port, a path other than `/`, a query, credentials, or a fragment outside the `--token` class above is refused with exit 2 before any request is made; the refusal does not echo the URL, since it carries the token. The token is sent only in the `x-atlas-token` header, and only to that origin. |
 | `--after <n>` | the round count the run started with | The last round the caller has seen, as a whole number of decimal digits. The wait returns at once when the run has sent more rounds than `<n>` or its end has begun, and holds otherwise. The default is `0` on a fresh run and the restored count on a resume (§5), so a first wait on a resumed file does not return for rounds an earlier run sent. |
 
 **`measure`** takes four flags:
@@ -556,9 +556,9 @@ the end has begun, `PUT /api/session`, `PUT /api/diagram` and the four `POST` ro
 `{"error": "the run has ended"}` and apply nothing, a request whose body was still arriving
 included; a `GET /api/wait` answers the end's wait document at once, and a `GET /api/changes`
 its change document. A caller other than the viewer ends the run with
-`curl -s -X POST -H 'x-margin-token: <token>' http://127.0.0.1:<port>/api/finish`, and posts
+`curl -s -X POST -H 'x-atlas-token: <token>' http://127.0.0.1:<port>/api/finish`, and posts
 replies with
-`curl -s -X POST -H 'x-margin-token: <token>' -H 'content-type: application/json' --data-binary @- http://127.0.0.1:<port>/api/reply`,
+`curl -s -X POST -H 'x-atlas-token: <token>' -H 'content-type: application/json' --data-binary @- http://127.0.0.1:<port>/api/reply`,
 the JSON body on standard input from a quoted heredoc, so no shell quoting touches it:
 curl sends the `Host` the guard expects and no `Origin` (§9).
 
@@ -601,7 +601,7 @@ Three guards apply to every request, in this order; the first that fails answers
    foreign page whose hostname resolves to `127.0.0.1` still sends its own hostname.
 2. **Origin.** A request carrying an `Origin` header other than `http://127.0.0.1:<port>` is
    refused with 403. A request without an `Origin` header passes.
-3. **Token.** Every path beginning with `/api/` needs the header `x-margin-token` equal to the
+3. **Token.** Every path beginning with `/api/` needs the header `x-atlas-token` equal to the
    run's token (§4); missing or different, it is refused with 403. The viewer page and its
    assets need no token.
 
@@ -670,19 +670,19 @@ longer exists — removed, or a parent folder replaced by a file — answers 404
    <notes-file>` — the skill's `--resume <notes-file>` argument, as an absolute path — and no
    `--root`, so the recorded root applies (§4, §5); it passes `--scope` only for paths the
    user gave, which then resolve under the recorded root. A fresh overview run also passes
-   `--out <root>/claudedocs/margin/<stamp>.json`, a path that does not exist yet, so the run
+   `--out <root>/claudedocs/atlas/<stamp>.json`, a path that does not exist yet, so the run
    is fresh and its notes file is created there (§5), and `--overview` naming the overview
    file assembled beside it, `<stamp>.overview.json`. A resume passes `--overview` with the
    notes file's sibling — its path with the trailing `.json` replaced by `.overview.json` —
    when that file exists. A run with a diagram passes `--diagram` with the diagram file as an
    absolute path (§4, §15). A fresh run whose diagram the agent draws passes `--out
-   <root>/claudedocs/margin/<stamp>.json` too, with the drawn diagram beside it at
+   <root>/claudedocs/atlas/<stamp>.json` too, with the drawn diagram beside it at
    `<stamp>.diagram.json` — one stamp names the notes file, the overview and the diagram. A
    resume passes `--diagram` only to reopen the notes against another file than the one they
    record (§5). It passes `--port` only when the
    user gave one, so the server otherwise binds a free port, and no `--token`, so the server
    mints the token.
-3. **Read the URL.** It waits, bounded, for the stderr block's first line (§2), `margin:
+3. **Read the URL.** It waits, bounded, for the stderr block's first line (§2), `atlas:
    http://127.0.0.1:<port>/#<token>`. A process that exits before writing it has its error
    document on stdout (§2, §3), which the skill reports; a port that cannot be bound is not
    retried. A process still running when the wait ends has not bound yet — it lists the files

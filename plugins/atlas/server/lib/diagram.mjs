@@ -1,4 +1,4 @@
-// The diagram file for the margin command (CONTRACT §15). `readDiagram` bounds, reads and parses
+// The diagram file for the atlas command (CONTRACT §15). `readDiagram` bounds, reads and parses
 // a file, checks it with the shared model in `ui/diagram.js`, and reports whether its text is
 // already canonical. Every refusal is a `RunError` with exit 1, so `cli.mjs` stays the only
 // place that exits; the model stays free of Node so the viewer can load it too. `linkedFiles`

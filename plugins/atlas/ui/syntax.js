@@ -1,4 +1,4 @@
-// Syntax colouring for the margin viewer: the seam between the page and the vendored
+// Syntax colouring for the atlas viewer: the seam between the page and the vendored
 // highlight.js under ./vendor/, which nothing else imports. highlight.js colours the whole file
 // in one pass and emits nested spans that cross newlines; this module splits that output into
 // lines, reopening every span still open at a line break on the next line, so each line renders

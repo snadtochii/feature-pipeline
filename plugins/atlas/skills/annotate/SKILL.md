@@ -27,7 +27,7 @@ changes. Nothing is edited before the round's confirmation in §3.
 ## Arguments
 
 ```
-/margin:annotate $ARGUMENTS
+/atlas:annotate $ARGUMENTS
 ```
 
 - `path ...` — repo-relative files or folders that make up the scope. None means the whole
@@ -56,7 +56,7 @@ changes. Nothing is edited before the round's confirmation in §3.
     wait.
   - no value, or an empty one → say that `--diagram` takes a diagram file or a topic, and stop.
 
-  A drawn diagram is a throwaway, `<root>/claudedocs/margin/<stamp>.diagram.json` beside the
+  A drawn diagram is a throwaway, `<root>/claudedocs/atlas/<stamp>.diagram.json` beside the
   notes file; §7 offers to keep a copy under `docs/diagrams/`. With `--overview` too, §1a builds
   the overview and then §1b draws, all three files under one stamp; an existing file with
   `--overview` builds the overview and opens the file. On `--resume`, the diagram the notes file
@@ -101,7 +101,7 @@ changes. Nothing is edited before the round's confirmation in §3.
    sibling → the resume runs without an overview, and when `--overview` was given too, one line
    says the notes file has no overview beside it.
 3. **Stderr file.** Create the file the server's stderr goes to with
-   `mktemp "${TMPDIR:-/tmp}/margin.XXXXXX"`, which works with both BSD and GNU `mktemp`. Print
+   `mktemp "${TMPDIR:-/tmp}/atlas.XXXXXX"`, which works with both BSD and GNU `mktemp`. Print
    its path once and write that literal path into every later command — shell variables do not
    survive from one command to the next. `mktemp` fails → report its error and stop; never
    fall back to a fixed path, since the file receives the URL with the run's token.
@@ -155,7 +155,7 @@ changes. Nothing is edited before the round's confirmation in §3.
    `timeout` of 90000 ms, so the command outlasts the loop:
 
    ```bash
-   for i in $(seq 1 300); do grep -q '^margin: http://127.0.0.1:' "<stderr-file>" && { cat "<stderr-file>"; break; }; sleep 0.2; done
+   for i in $(seq 1 300); do grep -q '^atlas: http://127.0.0.1:' "<stderr-file>" && { cat "<stderr-file>"; break; }; sleep 0.2; done
    ```
 
    The server writes its stderr block only after it has bound the port and saved the first
@@ -227,7 +227,7 @@ changes. Nothing is edited before the round's confirmation in §3.
    (`http://127.0.0.1:<port>/#<token>`) and written literally:
 
    ```bash
-   curl -s -w '\n%{http_code}' -X POST -H 'x-margin-token: <token>' http://127.0.0.1:<port>/api/finish
+   curl -s -w '\n%{http_code}' -X POST -H 'x-atlas-token: <token>' http://127.0.0.1:<port>/api/finish
    ```
 
    The last line printed is the status code. `200` (`finished`), `409` (`the run has ended` —
@@ -250,7 +250,7 @@ overview file is written by the server's `assemble` and nothing else: the skill 
 overview JSON itself, and never edits the file `assemble` wrote. Generation runs a deep
 exploration, so it takes minutes; say so once before step 1.
 
-1. **Temp directory.** `mktemp -d "${TMPDIR:-/tmp}/margin-overview.XXXXXX"` → `<tmp>`. Print its
+1. **Temp directory.** `mktemp -d "${TMPDIR:-/tmp}/atlas-overview.XXXXXX"` → `<tmp>`. Print its
    path once and write that literal path into every later command. `mktemp` fails → report its
    error, delete the stderr file and stop.
 2. **Measure** the scope, one `--scope` per path given:
@@ -278,7 +278,7 @@ exploration, so it takes minutes; say so once before step 1.
 5. **Describe and explore**, in **one message with two `Agent` calls**, both in the foreground,
    so they run concurrently; collect both results before going on. Each brief inlines its inputs
    as data, never as a link:
-   - `margin:file-roles` — `<root>` as the repository root, absolute, and the measured paths of
+   - `atlas:file-roles` — `<root>` as the repository root, absolute, and the measured paths of
      step 3, with the instruction to describe exactly those files.
    - `deepen:explorer` — a fresh instance, its brief carrying:
      1. `<root>` as the repository root, absolute, and that the walk is read-only;
@@ -320,12 +320,12 @@ exploration, so it takes minutes; say so once before step 1.
    and diagram — exists yet:
 
    ```bash
-   for i in 1 2 3; do s=$(date -u +%Y-%m-%dT%H-%M-%S); if [ -e "<root>/claudedocs/margin/$s.json" ] || [ -e "<root>/claudedocs/margin/$s.overview.json" ] || [ -e "<root>/claudedocs/margin/$s.diagram.json" ]; then sleep 1; else echo "$s"; break; fi; done
+   for i in 1 2 3; do s=$(date -u +%Y-%m-%dT%H-%M-%S); if [ -e "<root>/claudedocs/atlas/$s.json" ] || [ -e "<root>/claudedocs/atlas/$s.overview.json" ] || [ -e "<root>/claudedocs/atlas/$s.diagram.json" ]; then sleep 1; else echo "$s"; break; fi; done
    ```
 
-   `<notes>` is `<root>/claudedocs/margin/<stamp>.json` and `<overview>` is
-   `<root>/claudedocs/margin/<stamp>.overview.json`, both written literally from here on, and
-   for a draw (§1b) `<diagram>` is `<root>/claudedocs/margin/<stamp>.diagram.json`. No
+   `<notes>` is `<root>/claudedocs/atlas/<stamp>.json` and `<overview>` is
+   `<root>/claudedocs/atlas/<stamp>.overview.json`, both written literally from here on, and
+   for a draw (§1b) `<diagram>` is `<root>/claudedocs/atlas/<stamp>.diagram.json`. No
    stamp printed → report that three stamps in a row were taken, `rm -rf "<tmp>"`, delete the
    stderr file and stop.
 8. **Assemble**, with `--roles` only when step 6 wrote the roles file, and `--explorer` or
@@ -356,8 +356,8 @@ conversation draws: no subagent.
 1. **Stamp.** After §1a, the stamp §1a step 7 minted. Without an overview, mint it with §1a
    step 7's loop, which tests the diagram path too; no stamp printed → report that three stamps
    in a row were taken, delete the stderr file and stop. `<notes>` is
-   `<root>/claudedocs/margin/<stamp>.json` and `<diagram>` is
-   `<root>/claudedocs/margin/<stamp>.diagram.json`, both written literally from here on.
+   `<root>/claudedocs/atlas/<stamp>.json` and `<diagram>` is
+   `<root>/claudedocs/atlas/<stamp>.diagram.json`, both written literally from here on.
 2. **Read the code** in scope with `Read`, `Glob` and `Grep` — enough to name the units the topic
    is about, what each one does, and what calls, starts, reads or writes what.
 3. **Draw** the document by [CONTRACT.md](../../CONTRACT.md) §15 and these rules:
@@ -376,7 +376,7 @@ conversation draws: no subagent.
    - canonical form, as §15's example shows: the top-level keys in the order `groups`, `boxes`,
      `arrows`, `walkthroughs`, each group, box and arrow one compact JSON line with its keys in
      the order of its table, each walkthrough a block with one compact line per step.
-4. **Write** the document to `<diagram>` with `Write`, which creates `claudedocs/margin/` when
+4. **Write** the document to `<diagram>` with `Write`, which creates `claudedocs/atlas/` when
    it does not exist yet.
 5. **Check** it, the linked files first — `--check` checks a path's form, not that the file
    exists:
@@ -407,7 +407,7 @@ conversation draws: no subagent.
 
 **Snapshot.** The skill keeps the round's starting file of its own: the notes file's `baseline`
 moves to the sent document at Send, and a revert in §4 needs the file the human started the
-round from. `mktemp -d "${TMPDIR:-/tmp}/margin-diagram.XXXXXX"` → `<snap>`; print its path once
+round from. `mktemp -d "${TMPDIR:-/tmp}/atlas-diagram.XXXXXX"` → `<snap>`; print its path once
 and write that literal path into every later command. `mktemp` fails → report its error, delete
 the stderr file, apply the overview cleanup (§1a) and the diagram cleanup below, and stop. Then,
 before the server starts, write `<snap>/start.diagram.json` — on a fresh run with `""` for the
@@ -458,8 +458,8 @@ shape; [CONTRACT.md](../../CONTRACT.md) §6 and §7 define every field:
   "status": "finished | cancelled | interrupted | draft",
   "root": "/abs/repo",
   "scope": ["src/features/orders"],
-  "out": "/abs/repo/claudedocs/margin/2026-10-11T09-14-41.json",
-  "diagram": "/abs/repo/claudedocs/margin/2026-10-11T09-14-41.diagram.json",
+  "out": "/abs/repo/claudedocs/atlas/2026-10-11T09-14-41.json",
+  "diagram": "/abs/repo/claudedocs/atlas/2026-10-11T09-14-41.diagram.json",
   "baseline": { "groups": [], "boxes": [], "arrows": [], "walkthroughs": [] },
   "revision": { "head": "<sha>", "dirty": true },
   "createdAt": "2026-10-11T09:14:41.512Z",
@@ -927,9 +927,9 @@ request sits on one line. Post it with `<port>` and `<token>` written literally;
 heredoc expands nothing, and `--data-binary @-` sends its bytes unchanged:
 
 ```bash
-curl -s -w '\n%{http_code}' -X POST -H 'x-margin-token: <token>' -H 'content-type: application/json' --data-binary @- http://127.0.0.1:<port>/api/reply <<'MARGIN_REPLY'
+curl -s -w '\n%{http_code}' -X POST -H 'x-atlas-token: <token>' -H 'content-type: application/json' --data-binary @- http://127.0.0.1:<port>/api/reply <<'ATLAS_REPLY'
 {"round": 2, "replies": [{"id": "<id>", "body": "done: split the types into a-types.ts — src/a.ts, src/a-types.ts"}], "overall": "<one or two sentences>"}
-MARGIN_REPLY
+ATLAS_REPLY
 ```
 
 The delimiter cannot occur inside the request, since every newline in it is escaped. The last
@@ -1007,7 +1007,7 @@ Reached from §1 step 8 (a wait reporting the end), step 9 (Finish from chat) or
    `rounds` and `annotations` from the result document; when the run used an overview, the
    notes file and the overview file beside it; when it had a diagram, the diagram file; the per-round list; the tickets created; the
    deepen runs offered, when there are any, whose commands are in the chat; the rounds whose
-   replies were printed in chat only, from this conversation; and the unsent notes, with `/margin:annotate --resume <out>` to send them in a later run.
+   replies were printed in chat only, from this conversation; and the unsent notes, with `/atlas:annotate --resume <out>` to send them in a later run.
    Unsent notes are not acted on. Then step 5.
 5. **Keep the diagram**, only for a throwaway — one §1b drew, or on a resume a `<diagram>` that
    is the notes path with `.json` replaced by `.diagram.json`; a diagram opened from another

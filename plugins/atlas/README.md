@@ -1,6 +1,6 @@
-# margin
+# atlas
 
-Notes in the margin of code the agent wrote. A viewer in the browser — file tree, line numbers,
+Notes on code the agent wrote. A viewer in the browser — file tree, line numbers,
 light syntax colouring from a vendored highlight.js, nothing else; the code itself is never
 edited there — where you pin remarks to a line range, a file, a folder or the
 whole scope, to a deepening candidate in an overview of the area, or to a box or arrow of a
@@ -20,20 +20,20 @@ Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (se
 ## Install
 
 ```bash
-/plugin install margin@<github-user>-feature
+/plugin install atlas@<github-user>-feature
 /reload-plugins
 ```
 
 ## Use
 
 ```
-/margin:annotate src/features/orders            # one folder
-/margin:annotate src/a.ts src/b.ts              # named files
-/margin:annotate                                # whole repository (small repos)
-/margin:annotate --overview src/features/orders # with an overview: measurements, file roles, candidates
-/margin:annotate --diagram docs/diagrams/inbox.diagram.json                       # open a diagram
-/margin:annotate --diagram "how the inbox flows" apps/web/src/features/inbox      # the agent draws one
-/margin:annotate --resume claudedocs/margin/2026-10-11T14-05-33.json   # same root and scope as before
+/atlas:annotate src/features/orders            # one folder
+/atlas:annotate src/a.ts src/b.ts              # named files
+/atlas:annotate                                # whole repository (small repos)
+/atlas:annotate --overview src/features/orders # with an overview: measurements, file roles, candidates
+/atlas:annotate --diagram docs/diagrams/inbox.diagram.json                       # open a diagram
+/atlas:annotate --diagram "how the inbox flows" apps/web/src/features/inbox      # the agent draws one
+/atlas:annotate --resume claudedocs/atlas/2026-10-11T14-05-33.json   # same root and scope as before
 ```
 
 The viewer opens at the URL the server prints, `http://127.0.0.1:<port>/#<token>` — a free
@@ -42,7 +42,7 @@ printed, since `localhost:<port>` is refused with 421, and keep its `#fragment`,
 token. Click a line number to annotate it, shift-click
 to extend the range; the `+` on a tree row annotates that file or folder; *+ general note* is
 for the scope as a whole; *Overall direction* is the framing the agent reads first. Each note
-is a `change` or a `question`. Notes save as you go to `claudedocs/margin/<timestamp>.json`,
+is a `change` or a `question`. Notes save as you go to `claudedocs/atlas/<timestamp>.json`,
 or back into the file a `--resume` names. Send hands the round's notes to the agent: they
 lock, the viewer shows that the agent is working, and its replies appear under each note
 while the tree and the open file refresh. The reply action on a sent note starts a follow-up
@@ -62,11 +62,11 @@ skill summarizes every round's actions, the tickets it created and the deepen ru
 
 With `--overview`, the skill analyzes the scope before the viewer opens. The server's `measure`
 counts each file's lines, its commits over the last six months, its indentation and its
-imports; the read-only `margin:file-roles` agent labels each file's kind, role, exports and the
+imports; the read-only `atlas:file-roles` agent labels each file's kind, role, exports and the
 other kinds of code it mixes in; and `deepen:explorer` proposes deepening candidates — clusters
 of files that a deeper module would make cheaper to change next. The two agents run at the same
 time. The server's `assemble` combines the three into
-`claudedocs/margin/<timestamp>.overview.json`, beside the notes file, and the viewer gains an
+`claudedocs/atlas/<timestamp>.overview.json`, beside the notes file, and the viewer gains an
 Overview tab: the files with their measurements and roles, and a card per candidate that takes
 a note like a file does. Generation finishes before the viewer opens and takes minutes.
 `--resume` reopens the overview beside the notes file, and a run that leaves no notes file
@@ -94,7 +94,7 @@ the agent keeps it, reverts it when it contradicts the code, or redraws the file
 note on a box or arrow is a correction it makes by redrawing. Its reply answers the notes and
 names what it kept, reverted and redrew.
 
-A drawn diagram is a throwaway, `claudedocs/margin/<timestamp>.diagram.json`, beside the notes
+A drawn diagram is a throwaway, `claudedocs/atlas/<timestamp>.diagram.json`, beside the notes
 file, and a run that leaves no notes file removes it. When the review ends the skill offers to
 keep a copy under `docs/diagrams/<name>.diagram.json`, or at a path you name; it never commits
 it. `--resume` reopens the diagram the notes file records.
@@ -102,7 +102,7 @@ it. `--resume` reopens the diagram the notes file records.
 ## Standalone
 
 ```bash
-node plugins/margin/server/cli.mjs annotate --root /path/to/repo --scope src/features/orders
+node plugins/atlas/server/cli.mjs annotate --root /path/to/repo --scope src/features/orders
 ```
 
 Prints the viewer URL on stderr once the port is bound — a free port unless `--port` is
@@ -110,10 +110,10 @@ given. Open that exact URL: its `#fragment` is the per-run token
 every API call must carry, so a page on another origin cannot plant notes or read source
 (`--token` fixes it in advance). The server keeps serving across rounds and exits on Finish,
 Cancel or a signal, printing one JSON document with the notes file path.
-`node plugins/margin/server/cli.mjs wait <url> --after <n>` blocks until a round after `<n>`
-is sent or the run ends. `node plugins/margin/server/cli.mjs diagram --check <file>` checks a
+`node plugins/atlas/server/cli.mjs wait <url> --after <n>` blocks until a round after `<n>`
+is sent or the run ends. `node plugins/atlas/server/cli.mjs diagram --check <file>` checks a
 diagram file and says whether it is in canonical form, and
-`node plugins/margin/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
+`node plugins/atlas/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
 for editing, saving each edit back to the file, so a committed diagram's changes show in
 `git diff` line by line. [CONTRACT.md](CONTRACT.md) specifies the flags, the output
 documents, the routes — replies and Finish included — and the exit codes.
@@ -186,7 +186,7 @@ To update:
 4. Put back the header comment at the top of each `.js` file, with the new version and
    language list.
 5. Update the version, the language list, the hashes and `dist.integrity` in this section.
-6. Run `node plugins/margin/server/cli.mjs --self-test`.
+6. Run `node plugins/atlas/server/cli.mjs --self-test`.
 
 ## Not yet
 
