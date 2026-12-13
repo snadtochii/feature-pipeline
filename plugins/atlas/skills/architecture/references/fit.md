@@ -41,9 +41,11 @@ values [SKILL.md](../SKILL.md) §1 and §3 bound.
 
    - `sites`: an existing file, root-relative, `/`-separated, the line counted from 1, and what
      the edit there does. A site in a file the graph does not hold — a kind it does not scan —
-     also carries `unit`: the unit the model read that file into, named as Show names it.
+     also carries `unit`: the unit the model read that file into, named as Show names it, and
+     never the id of a graph module or a new module candidate.
    - `new_files`: a file the feature adds, and what it holds; `unit` too when it is of a kind the
-     graph does not scan.
+     graph does not scan. A new file in a folder that does not exist yet, whose unit no site
+     names, starts a new unit.
    - `new_dependencies`: an import the feature adds between two modules that have none today.
      Each end is a graph module id, as §3's print of [SKILL.md](../SKILL.md) §4 step 1 names
      them; a new module candidate, the folder of a `new_files` entry that no module holds; a
@@ -95,7 +97,11 @@ newFiles.forEach((f, i) => {
   placed.push({ at: `${f.path} (new)`, path: f.path, what: f.what, added: true, unit: unitOf(f) });
 });
 const unitIds = new Set(placed.filter((p) => p.unit !== null && !isTest(p.path) && !outside(p.path)).map((p) => p.unit));
-const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
+const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && unitOf(f) === null && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
+for (const p of placed) { if (p.unit !== null && (moduleIds.has(p.unit) || candidateIds.has(p.unit))) { problems.push(`unit ${JSON.stringify(p.unit)} of ${p.at}: a graph module or a new module candidate has that id; name the unit the model read differently`); } }
+const siteUnits = new Set(placed.filter((p) => !p.added && p.unit !== null).map((p) => p.unit));
+const dirOf = (path) => path.split("/").slice(0, -1).join("/");
+const newUnit = (p) => p.added && !siteUnits.has(p.unit) && dirOf(p.path) !== "" && !fs.statSync(join(graph.root, dirOf(p.path)), { throwIfNoEntry: false });
 const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end) && !unitIds.has(end);
 deps.forEach((d, i) => {
   if (!d || typeof d.from !== "string" || typeof d.to !== "string") { problems.push(`new dependency ${i + 1}: needs from and to`); return; }
@@ -108,6 +114,7 @@ for (const p of placed) {
   let where;
   if (isTest(p.path)) { where = "test file"; }
   else if (outside(p.path)) { where = `module ${moduleOf(p.path)} (outside the scope)`; outsidePaths.push(p.path); touched.set(`${moduleOf(p.path)} (outside the scope)`, false); }
+  else if (p.unit !== null && newUnit(p)) { where = `new module candidate ${p.unit} (read by the model)`; candidates.add(p.unit); touched.set(`${p.unit} (new)`, false); }
   else if (p.unit !== null) { where = `unit ${p.unit} (read by the model)`; touched.set(`${p.unit} (read by the model)`, false); }
   else if (p.added && !moduleIds.has(moduleOf(p.path))) { where = `new module candidate ${moduleOf(p.path)}`; candidates.add(moduleOf(p.path)); touched.set(`${moduleOf(p.path)} (new)`, false); }
   else if (p.added || graphPaths.has(p.path)) { where = `module ${moduleOf(p.path)}`; touched.set(moduleOf(p.path), true); }
@@ -141,9 +148,10 @@ for (const [id, inGraph] of touched) {
 ```
 
 - **Exit 1** → each line names a problem in `sites.json`: a site with no file, a line past the
-  end, a closed file, a site in a file the graph does not hold with no `unit`, a new file that
-  already exists, a dependency end that is not a graph module, a new module candidate, a unit a
-  site names or a module outside the scope.
+  end, a closed file, a site in a file the graph does not hold with no `unit`, a `unit` that is
+  the id of a graph module or a new module candidate, a new file that already exists, a
+  dependency end that is not a graph module, a new module candidate, a unit a site names or a
+  module outside the scope.
   Fix `sites.json` with `Edit` and run the script again, until it exits 0. A line starting
   `rule mismatch:` is not one: the script's test-file and module rules, restated from
   [CONTRACT.md](../../../CONTRACT.md) §16 (Modules, Test files) as [SKILL.md](../SKILL.md) §5's
@@ -156,8 +164,8 @@ for (const [id, inGraph] of touched) {
     file of a kind the graph does not scan, placed in the unit its `unit` names, which counts as
     a module touched and which the answer says the model placed; `module <id> (outside the
     scope)`, which counts as a module touched; or `new module candidate <id>`, a new file in a
-    folder no module holds, which is a
-    reason to step up (§4).
+    folder no module holds, which is a reason to step up (§4) — `new module candidate <unit>
+    (read by the model)` for a new file that starts a new unit.
   - `modules touched: <n> (<ids>)`.
   - `new dependency <from> -> <to>:` one of
     - `no cycle`, or `closes the cycle` followed by the modules it would join into a loop. Each
