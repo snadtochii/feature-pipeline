@@ -11,7 +11,8 @@ in [CONTRACT.md](../CONTRACT.md) §15; this file says how a skill uses them.
 
 Every box lists the root-relative files it stands for. A box for a person, a concept or a
 system outside the repository may list none. A box that stands for a folder lists the files in
-it that the answer is about, not the folder.
+it that the answer is about, not the folder. A box in a design from nothing lists none, because
+its files do not exist yet ([proposal.md](proposal.md) §3a).
 
 ## §2 Every arrow states its basis
 
