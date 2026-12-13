@@ -2484,7 +2484,7 @@ const CASES = [
           ],
         },
         { name: 'Ticking', steps: [{ arrows: ['tick'], text: 'One tick.' }, { arrows: [], text: 'Then rest.' }] },
-        { name: 'Idle', steps: [{ arrows: [], text: 'Nothing.' }] },
+        { name: 'Idle: the end', steps: [{ arrows: [], text: 'Nothing.' }, { arrows: [], text: 'Still nothing.' }] },
       ],
     }));
     assertEqual(compileMermaid(doc), [
@@ -2529,9 +2529,14 @@ const CASES = [
       '  Note over b1: Then rest.',
       '```',
       '',
-      'Scenario: Idle',
+      'Scenario: Idle: the end',
       '',
-      'No arrow to draw.',
+      '```mermaid',
+      'sequenceDiagram',
+      '  participant w as Idle#58; the #101;nd',
+      '  Note over w: Nothing.',
+      '  Note over w: Still nothing.',
+      '```',
       '',
     ].join('\n'), 'participants by first appearance, messages, notes over each step\'s declared span and a walkthrough with no arrow');
   }],

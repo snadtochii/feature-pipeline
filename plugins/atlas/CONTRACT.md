@@ -1582,8 +1582,7 @@ the layout of the file it was read from.
 holds, joined by one blank line: a fenced block opened by a line of three backticks and
 `mermaid` and closed by a line of three backticks, holding the flowchart; then, for each
 walkthrough in document order, the line `Scenario: <name>` and a fenced `mermaid` block holding
-its sequence — or, for a walkthrough none of whose steps names an arrow, the line
-`No arrow to draw.` in place of the block.
+its sequence.
 
 **Ids.** Mermaid ids are minted by document order and never taken from the document, since a
 document id may be a Mermaid keyword or hold characters Mermaid reads as syntax: the n-th box
@@ -1621,7 +1620,9 @@ order: one message per arrow in the step's order, `b<i>->>b<j>: <label>`, or
 `Note over b<i>,b<j>: <text>`, with `b<i>` and `b<j>` the first and the last declared
 participant the step's arrows touch, or `Note over b<i>: <text>` when they touch one box. A step
 with no arrow puts its note over the walkthrough's first and last participant, or over its one
-participant.
+participant. A walkthrough none of whose steps names an arrow touches no box: its one
+participant is `participant w as <name>`, the walkthrough's name escaped as a sequence text, and
+each step's note is `Note over w: <text>`.
 
 **Escaping.** Every label, message and note goes through one table, character by character,
 so a character an entity produces is never escaped again:

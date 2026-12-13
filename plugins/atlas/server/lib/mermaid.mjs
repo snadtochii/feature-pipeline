@@ -6,6 +6,8 @@
 const FENCE = '```';
 const LINE_BREAK = '<br/>';
 const BLANK = '#160;';
+const SCENARIO_PARTICIPANT = 'w';
+
 const NODE_SHAPES = {
   module: ['[', ']'],
   process: ['(', ')'],
@@ -162,7 +164,11 @@ function noteSpan(step, participants, index) {
 function sequence(walkthrough, index) {
   const participants = participantsOf(walkthrough, index);
   if (participants.length === 0) {
-    return null;
+    return [
+      'sequenceDiagram',
+      `  participant ${SCENARIO_PARTICIPANT} as ${escapeSequence(walkthrough.name)}`,
+      ...walkthrough.steps.map((step) => `  Note over ${SCENARIO_PARTICIPANT}: ${escapeSequence(step.text)}`),
+    ];
   }
   const lines = ['sequenceDiagram', ...participants.map((id) => participantLine(id, index))];
   for (const step of walkthrough.steps) {
@@ -180,8 +186,7 @@ export function compileMermaid(document) {
   const index = indexDocument(document);
   const blocks = [fenced(flowchart(document, index))];
   for (const walkthrough of document.walkthroughs) {
-    const lines = sequence(walkthrough, index);
-    blocks.push(scenarioLine(walkthrough.name), lines === null ? 'No arrow to draw.' : fenced(lines));
+    blocks.push(scenarioLine(walkthrough.name), fenced(sequence(walkthrough, index)));
   }
   return `${blocks.join('\n\n')}\n`;
 }
