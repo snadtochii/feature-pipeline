@@ -1733,7 +1733,11 @@ What this contract leaves undecided, each as a question.
   so a file the human creates between rounds is listed only once the agent next replies, and a
   run whose agent never replies keeps its start-time listing. Should a Send recompute it too?
 - **No renderer checks the projection.** The self-test proves §17's rules against hand-written
-  text, not that a Mermaid renderer accepts it. Three constructs rest on practice rather than on
-  Mermaid's syntax pages: a subgraph id with a quoted label (`subgraph g1["…"]`), an entity
-  standing for one letter of a word (`#101;nd`), and `#160;` as a blank message. Should a
-  render pass check them, and should the compiler change if one fails?
+  text, not that a Mermaid renderer accepts it. Three constructs Mermaid's syntax pages do not
+  show are accepted by its normative grammars on the `develop` branch of `mermaid-js/mermaid`: a
+  subgraph id with a quoted label (`subgraph g1["…"]`), by the `Subgraph` rule's
+  `[ SQS text SQE ]` with `text` a `STR`, in `packages/diagram-flowchart/grammar/flowchart.ebnf`;
+  and an entity standing for one letter of a word (`#101;nd`) and `#160;` as a blank message, by
+  `TXT` and `restOfLine` taking `#\w+;` as opaque text, in
+  `packages/diagram-sequence/grammar/sequence.ebnf`. Should a render pass check the compiled text
+  against a renderer, and should the compiler change if one fails?
