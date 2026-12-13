@@ -188,10 +188,10 @@ evidence allows and names the reason for each step up:
   including doing nothing, consequences including the negative ones, how it will be confirmed,
   open questions — and the skill offers to keep it with the two diagrams.
 
-At rung 2 the read-only `atlas:design-critic` agent reads the write-up and the feature text,
-and nothing else, and answers five questions: whether every boundary is a real seam, the
-simplest design that meets the stated requirements, the requirements assumed but unstated, one
-failure traced end to end, and the one thing to change. Its answer is shown beside the
+At rung 2 the read-only `atlas:design-critic` agent reads the write-up, and nothing else, and
+answers five questions: whether every boundary is a real seam, the simplest design that meets
+the requirements the write-up states under drivers and non-goals, the requirements assumed but
+unstated, one failure traced end to end, and the one thing to change. Its answer is shown beside the
 proposal in its own words, never merged into it.
 
 At every rung, each suggestion names what justifies it or is dropped, and what would be nice
