@@ -43,9 +43,10 @@ script and its own units. This file fixes the rules only.
   - ends `.pem`, `.key`, `.p12` or `.pfx`, or starts `id_` with no extension, as a private key
     does;
   - is `.npmrc`, `.netrc`, `.pypirc`, `.pgpass` or `.git-credentials`;
-  - or contains `secret`, `credential` or `token`.
+  - or contains `secret` or `credential`.
 
-  A closed file is never opened.
+  A closed file is never opened, and a content search never prints its lines: a search over a
+  folder lists the matching files first, and reads lines only from those that are not closed.
 - An example env file (`.env.example`, `.env.sample`) can hold a real value, so it is never
   opened with `Read` either. Where it is the only source of a fact, its variable names are
   taken with `grep -oE '^(export +)?[A-Za-z_][A-Za-z0-9_]*=' "<file>"`, which prints no value.
