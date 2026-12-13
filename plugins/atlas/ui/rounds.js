@@ -1,4 +1,4 @@
-// Round and session orchestration for the margin viewer: the notes file as the viewer holds it,
+// Round and session orchestration for the atlas viewer: the notes file as the viewer holds it,
 // the write queue that keeps it current through PUT /api/session, the merge of the server's copy
 // after every change, the change-wait loop, and the Send, Finish and Cancel lifecycle. It mirrors
 // the server's round rules — what a Send sends, the diagram's structural changes since the round's

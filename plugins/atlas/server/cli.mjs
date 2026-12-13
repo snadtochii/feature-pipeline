@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// margin annotation server: `cli.mjs`.
+// atlas annotation server: `cli.mjs`.
 //
 // Usage:
 //   cli.mjs annotate --root <abs-dir> [--scope <path>]... [--out <abs-file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <hex>] [--no-open]

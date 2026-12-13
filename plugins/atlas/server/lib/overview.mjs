@@ -1,4 +1,4 @@
-// The overview document for the margin command (CONTRACT §13): one JSON object describing a
+// The overview document for the atlas command (CONTRACT §13): one JSON object describing a
 // run's files and its refactoring candidates, read once when a run starts and served to the
 // viewer. `checkOverview` is the single definition of a valid document and returns a copy that
 // holds only the checked fields; `readOverview` bounds, reads and parses a file, then checks it.

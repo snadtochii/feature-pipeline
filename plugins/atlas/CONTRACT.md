@@ -1,4 +1,4 @@
-# The margin contract
+# The atlas contract
 
 Authoritative surface between `server/cli.mjs`, the `annotate` skill and the human who
 reviews code in the viewer. The contract fixes the verbs, their flags, the stdout and stderr
@@ -31,7 +31,7 @@ node <plugin-root>/server/cli.mjs --self-test
 
 | Part | Meaning |
 |---|---|
-| `<plugin-root>` | The installed `margin` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
+| `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
 | `annotate`, `wait`, `measure`, `assemble`, `diagram` | The five verbs. `wait`, `measure`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has two forms: `diagram --check <file>` checks the file, and `diagram <file>` without `--check` starts a diagram session. |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |

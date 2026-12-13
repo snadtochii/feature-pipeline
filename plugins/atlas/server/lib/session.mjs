@@ -1,4 +1,4 @@
-// Session rules for the margin command: where a scope path may point, how a notes file is
+// Session rules for the atlas command: where a scope path may point, how a notes file is
 // resumed, how a run's session is built and saved, what a Send does to it (the round model),
 // and what the end of a run does with the notes file. A run spans rounds: each Send stamps
 // every unsent note with the new round number and records the round, and the run ends once,

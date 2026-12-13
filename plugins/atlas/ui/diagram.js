@@ -1,4 +1,4 @@
-// The diagram model for margin (CONTRACT.md §15): the single definition of a valid diagram
+// The diagram model for atlas (CONTRACT.md §15): the single definition of a valid diagram
 // document, its canonical text, and its layered layout. `checkDiagram` returns a copy rebuilt
 // from the known keys in canonical order, or throws a `DiagramViolation` naming the first
 // violation by its location; `serializeDiagram` writes a checked document in canonical form.

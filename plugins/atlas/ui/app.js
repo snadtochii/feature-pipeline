@@ -1,4 +1,4 @@
-// margin viewer. One page, no build step. Renders the tree, the code pane, the composer and the
+// atlas viewer. One page, no build step. Renders the tree, the code pane, the composer and the
 // notes with their replies, and switches between the surfaces the run serves — Overview, Diagram
 // and Code; ./rounds.js holds the session and talks to ../server/lib/server.mjs for it,
 // ./overview-view.js renders the Overview tab, ./diagram-view.js the Diagram tab, and this file

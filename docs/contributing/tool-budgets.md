@@ -1,6 +1,6 @@
 # Tool budgets
 
-Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify`, `margin` and `guild` plugins with the `margin` agent's budget, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify`, `margin` and `guild` sections name their paths in full.
+Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify`, `atlas` and `guild` plugins with the `atlas` agent's budget, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify`, `atlas` and `guild` sections name their paths in full.
 
 ## Skills
 
@@ -59,9 +59,9 @@ The `verify` plugin ships three skills and no agents, under `plugins/verify/skil
 | `run` (headless acceptance-criteria verification) | Read, Write, Glob, Grep, Bash + pipeline MCP tools (`pipeline_get_ticket`, `pipeline_get_artifact`, for a server-native ticket's criteria) — `Bash` runs `echo "$HOME"`, the installed driver and `git check-ignore` and nothing else; `Write` writes the run directory's entry and step files and each evidence home's `report.json`; no `Edit` — it never changes code, tickets, the feature map or config. The pipeline tools are dual-listed by hand: `scripts/check-tool-parity.sh` walks only `plugins/feature` |
 | `map-check` (feature-map drift report) | Read, Glob, Grep — read-only: it writes nothing, runs no command and asks nothing |
 
-## margin plugin
+## atlas plugin
 
-The `margin` plugin ships one skill and one agent, under `plugins/atlas/skills/` and `plugins/atlas/agents/`.
+The `atlas` plugin ships one skill and one agent, under `plugins/atlas/skills/` and `plugins/atlas/agents/`.
 
 | Skill | Typical budget |
 |---|---|
