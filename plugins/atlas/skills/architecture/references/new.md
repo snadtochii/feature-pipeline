@@ -21,15 +21,19 @@ when the human accepts them.
 Runs after [SKILL.md](../SKILL.md) §1 steps 1–3 and before step 4, so nothing has been written
 when it stops.
 
-1. List the first source files in one command. `<paths>` is each scope path in double quotes,
-   or `"<root>"` with no scope; they passed [SKILL.md](../SKILL.md) §1 step 3. The folders
-   named after `-prune` are skipped, never walked, and at most four names are printed:
+1. List the first source files of the repository in one command. `<paths>` is each scope path
+   in double quotes, and nothing with no scope; they passed [SKILL.md](../SKILL.md) §1 step 3.
+   The whole of `<root>` is walked whatever the scope, and each scope path besides, so a scope
+   folder that the prune list names is still walked. The folders named after `-prune` are
+   skipped below the start points, never walked; dotfiles and `*.config.*` files are not
+   listed; at most twenty names are printed:
 
    ```bash
-   find <paths> \( -name .git -o -name node_modules -o -name claudedocs -o -name docs -o -name dist -o -name build -o -name out -o -name target -o -name vendor -o -name venv -o -name .venv \) -prune -o -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.svelte' -o -name '*.astro' -o -name '*.vue' -o -name '*.py' -o -name '*.go' -o -name '*.rs' -o -name '*.java' -o -name '*.kt' -o -name '*.rb' -o -name '*.php' -o -name '*.cs' -o -name '*.swift' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' \) -print 2>/dev/null | head -4
+   find "<root>" <paths> -mindepth 1 \( -name .git -o -name node_modules -o -name claudedocs -o -name docs -o -name dist -o -name build -o -name out -o -name target -o -name vendor -o -name venv -o -name .venv \) -prune -o -type f ! -name '.*' ! -name '*.config.*' \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.svelte' -o -name '*.astro' -o -name '*.vue' -o -name '*.py' -o -name '*.go' -o -name '*.rs' -o -name '*.java' -o -name '*.kt' -o -name '*.scala' -o -name '*.clj' -o -name '*.rb' -o -name '*.php' -o -name '*.cs' -o -name '*.fs' -o -name '*.swift' -o -name '*.m' -o -name '*.mm' -o -name '*.dart' -o -name '*.ex' -o -name '*.exs' -o -name '*.erl' -o -name '*.hs' -o -name '*.ml' -o -name '*.lua' -o -name '*.zig' -o -name '*.sh' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.h' -o -name '*.hh' -o -name '*.hpp' \) -print 2>/dev/null | head -20
    ```
 
-   A scope path that does not exist yet prints nothing.
+   A scope path that does not exist yet adds nothing, and the rest of the repository is still
+   walked. A language whose extension is not in the list reads as no source.
 2. Drop the description file from what it printed. What is left is source. Manifests, READMEs
    and configuration files are not source.
 3. **Source found** → say in one line that the repository already has source, naming up to
@@ -95,8 +99,9 @@ No question is asked after this point.
 - A technology the owner already runs (§2, §3) is preferred over a new one. Each new one is
   counted and justified in `## Decision` — the need it meets, and why nothing already run meets
   it.
-- A library or service is a need, by [questions.md](../../../references/questions.md) §1: the
-  need stated, the `stack-first` line where that skill is listed, no library or service named.
+- A library or service New would add is a need, by
+  [questions.md](../../../references/questions.md) §1: the need stated, the `stack-first` line
+  where that skill is listed, no library or service to add named.
 
 ## §5 Boundaries and shapes
 
