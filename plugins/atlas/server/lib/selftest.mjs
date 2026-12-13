@@ -59,8 +59,9 @@
 // Finish ending it, and its save route: a canonical write served afterwards, a save citing a
 // missing evidence file written, each refusal and a
 // file changed on disk leaving the file as it was, a save after the end, and the 404 without a
-// writer. It checks the overview data: the import scan with the line of each site and nothing
-// taken inside a template string, each entry of the table of file kinds by itself, the sites of
+// writer. It checks the overview data: the import scan with the line of each site, nothing
+// taken inside a template string, nested ones included, and a backtick inside a regular
+// expression opening no template, each entry of the table of file kinds by itself, the sites of
 // Svelte and Astro files, and their resolution against the listing, tsconfig `paths` and the
 // `$lib` rule, the line count, indent width and indentation, churn
 // from dated commits in a temporary repository, the hotspot table, explorer blocks parsed and
@@ -3783,6 +3784,19 @@ const CASES = [
     ], 'a match at the start, two sites on one line, a backtick inside a quoted string');
     assertEqual(scanImports("import './a';\n/* never closed\nimport './b';"), [{ line: 1, specifier: './a' }], 'an unclosed block comment runs to the end');
     assertEqual(scanImports("import './a';\n`never closed\nimport './b';"), [{ line: 1, specifier: './a' }], 'an unclosed template runs to the end');
+    assertEqual(scanImports("const s = `${flag ? `import a from './a'` : ''}`;\nconst o = `${{ k: `import './b'` }.k}`; import './after-nested';"), [
+      { line: 2, specifier: './after-nested' },
+    ], 'nothing inside a template nested in a substitution, braces included');
+    assertEqual(scanImports("const fence = /^```/;\nexport async function load() {\n  return import('./renderer');\n}\nconst c = require('./config');\nconst msg = `done`;"), [
+      { line: 3, specifier: './renderer' },
+      { line: 5, specifier: './config' },
+    ], 'a backtick inside a regular expression opens no template');
+    assertEqual(scanImports("function f(s) { return /`/.test(s); }\nconst r = /[/`]/;\nimport './after-regex';"), [
+      { line: 3, specifier: './after-regex' },
+    ], 'a regular expression after return and one with a slash in a class');
+    assertEqual(scanImports("const r = a / 2; const t = `x/y`; import './after-division';"), [
+      { line: 1, specifier: './after-division' },
+    ], 'a division is not read as a regular expression');
   }],
   ['imports: relative, extension, index and .js to .ts resolution against the listing', () => withTemp((root) => {
     const resolver = createResolver(root, ['src/a.ts', 'src/b.ts', 'src/dir/index.tsx', 'src/js.ts', 'src/raw.css', 'lib.mjs']);

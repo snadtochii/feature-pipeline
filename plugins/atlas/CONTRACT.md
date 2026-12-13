@@ -889,7 +889,10 @@ over every form with the line of each site, past comments inside an import, with
 imports ignored and comment markers inside strings kept, a multi-line block comment, a CRLF
 text and a template spanning lines keeping the lines after them, an import whose specifier
 follows on a later line taking its keyword's line, two sites on one line, nothing taken inside
-a template string, `${…}` included, and an unclosed comment or template running to the end;
+a template string, `${…}` included, nor inside a template nested in a substitution, braces
+included, an unclosed comment or template running to the end, a backtick inside a regular
+expression opening no template, a regular expression after `return` and one with a `/` in a
+class, and a division not read as one;
 each entry of the table of file kinds by itself — a script file passed through unchanged, a
 Svelte file keeping its module and instance blocks and blanking its markup, a commented-out and
 an unclosed script tag and a `>` inside a quoted attribute, with CRLF kept byte for byte, and an
@@ -1135,8 +1138,14 @@ line breaks kept, so a site keeps its line in the file. Every other file has emp
 and `outside`.
 
 The scan is a heuristic over the script text, not a parser. It first removes `//` and `/* */`
-comments and the whole of every `` ` `` template string, `${…}` included, keeping their line
-breaks and skipping over `'` and `"` strings, which end at the end of their line; then it takes
+comments and the whole of every `` ` `` template string, `${…}` included and a template nested
+in a `${…}` with it, keeping their line breaks and skipping over `'` and `"` strings, which end
+at the end of their line, and over regular-expression literals. A `/` that opens no comment
+starts a regular expression when the script before it, whitespace aside, is empty or ends in
+one of `(` `,` `=` `:` `[` `!` `&` `|` `?` `{` `}` `;` `+` `-` `*` `%` `>` `~` `^` or in the
+keyword `return`, `typeof`, `case`, `do`, `else`, `in`, `of`, `new`, `delete`, `void`, `throw`,
+`instanceof`, `yield` or `await`; the literal runs to the next `/` outside a `[…]` class on the
+same line, and a `/` with none on its line is division. Then it takes
 the string literal of `import … from`, `export … from`, a bare `import '<x>'`, `import('<x>')`
 and `require('<x>')` wherever they appear, so `import type` counts and an import inside a
 comment or a template string does not. An `import … from` or `export … from` never runs past

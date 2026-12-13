@@ -176,13 +176,88 @@ function isRelativeSpecifier(spec) {
 
 const QUOTES = new Set(["'", '"', '`']);
 
+const REGEX_AFTER_CHARS = new Set('(,=:[!&|?{};+-*%>~^');
+const REGEX_AFTER_WORDS = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|instanceof|yield|await)$/;
+
 function stringEnd(text, start) {
   const quote = text[start];
+  if (quote === '`') {
+    return templateEnd(text, start);
+  }
   let i = start + 1;
-  while (i < text.length && text[i] !== quote && (quote === '`' || text[i] !== '\n')) {
+  while (i < text.length && text[i] !== quote && text[i] !== '\n') {
     i += text[i] === '\\' ? 2 : 1;
   }
   return Math.min(i + 1, text.length);
+}
+
+function templateEnd(text, start) {
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+    } else if (text[i] === '`') {
+      return i + 1;
+    } else if (text.startsWith('${', i)) {
+      i = substitutionEnd(text, i + 2);
+    } else {
+      i += 1;
+    }
+  }
+  return text.length;
+}
+
+function substitutionEnd(text, start) {
+  let depth = 0;
+  let i = start;
+  while (i < text.length) {
+    if (QUOTES.has(text[i])) {
+      i = stringEnd(text, i);
+    } else if (text[i] === '{') {
+      depth += 1;
+      i += 1;
+    } else if (text[i] === '}') {
+      if (depth === 0) {
+        return i + 1;
+      }
+      depth -= 1;
+      i += 1;
+    } else {
+      i += 1;
+    }
+  }
+  return text.length;
+}
+
+function regexCanStart(code) {
+  let end = code.length;
+  while (end > 0 && /\s/.test(code[end - 1])) {
+    end -= 1;
+  }
+  if (end === 0 || REGEX_AFTER_CHARS.has(code[end - 1])) {
+    return true;
+  }
+  return REGEX_AFTER_WORDS.test(code.slice(Math.max(0, end - 11), end));
+}
+
+function regexEnd(text, start) {
+  let inClass = false;
+  for (let i = start + 1; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '\n' || c === '\r') {
+      return -1;
+    }
+    if (c === '\\') {
+      i += 1;
+    } else if (c === '[') {
+      inClass = true;
+    } else if (c === ']') {
+      inClass = false;
+    } else if (c === '/' && !inClass) {
+      return i + 1;
+    }
+  }
+  return -1;
 }
 
 function lineBreaksOf(text) {
@@ -207,8 +282,14 @@ function withoutComments(text, { blankTemplates = false } = {}) {
       out += ` ${lineBreaksOf(text.slice(i, end))}`;
       i = end;
     } else {
-      out += text[i];
-      i += 1;
+      const regex = text[i] === '/' && regexCanStart(out) ? regexEnd(text, i) : -1;
+      if (regex === -1) {
+        out += text[i];
+        i += 1;
+      } else {
+        out += text.slice(i, regex);
+        i = regex;
+      }
     }
   }
   return out;
