@@ -14,7 +14,8 @@
 //   GET  /                    the viewer
 //   GET  /api/session         { session, files, changes }
 //   GET  /api/overview        the overview document; 404 when the run has none
-//   GET  /api/diagram         { file, root, document, baseline? }; 404 when the run has none
+//   GET  /api/diagram         { file, root, document, baseline?, against? }; 404 when the run
+//                             has none; `against` marks a read-only comparison
 //   PUT  /api/diagram         { document } -> checked and written to the diagram file:
 //                             { ok, savedAt }; 400 refused, 409 changed on disk or a round out,
 //                             all writing nothing; 404 without a writer
@@ -72,6 +73,7 @@ const STATIC = {
   '/diagram-gestures.js': ['diagram-gestures.js', 'text/javascript; charset=utf-8'],
   '/diagram-rename.js': ['diagram-rename.js', 'text/javascript; charset=utf-8'],
   '/diagram-diff.js': ['diagram-diff.js', 'text/javascript; charset=utf-8'],
+  '/diagram-compare.js': ['diagram-compare.js', 'text/javascript; charset=utf-8'],
   '/diagram-view.js': ['diagram-view.js', 'text/javascript; charset=utf-8'],
   '/vendor/highlight.min.js': ['vendor/highlight.min.js', 'text/javascript; charset=utf-8'],
   '/vendor/dockerfile.min.js': ['vendor/dockerfile.min.js', 'text/javascript; charset=utf-8'],

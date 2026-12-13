@@ -21,14 +21,21 @@
 // refusals and size limit; arrow geometry (a lone arrow straight between box borders, parallel and
 // opposite arrows spread apart, nested self-loops), the round changes between two documents by
 // id (each op, layout — an arrow's basis, evidence and count included — never listed, a removed
-// box taking its arrows, the order, inputs untouched), the bounds and the fit transform, a
+// box taking its arrows, the order, inputs untouched), the comparison of a proposed document
+// with the current one (the union in order, a state per box and arrow read from the operations,
+// a rewired arrow as two entries, differences no operation lists never a change, identical and
+// empty documents, the document each of the three modes draws with its positions, and inputs
+// untouched), the bounds and the fit transform, a
 // diagram session's listing of linked regular files only, and `diagram --check`'s evidence on
 // disk (each refusal, the first failing entry reported, an arrow without evidence reading
 // nothing). It checks the Mermaid projection: the flowchart's node shape per kind, a subgraph per
 // group with members, labelled, unlabelled and dashed inferred edges, each walkthrough's sequence
 // with its participants by first appearance, messages and notes, a walkthrough with no arrow, the
 // escaping of every text position with the `end` rule in sequence text, minted ids, and the same
-// document compiling to the same text. It checks the viewer's diagram edits:
+// document compiling to the same text; and a comparison's projection: the union as one flowchart
+// with union ids, a class line per box state and a link style per arrow state by edge index, no
+// line for a state nothing has, the closing line, and identical documents compiling with no
+// class and `No changes.`. It checks the viewer's diagram edits:
 // each edit checked and its input untouched, an arrow's basis, evidence and count kept, removals cleaning walkthrough steps, ids, the group
 // a dropped box lands in, the layouts, the positions an edit writes, and the save ordering with its failures. It checks
 // the diagram canvas's gestures over a fake canvas: what a click and a double-click report, a
@@ -63,7 +70,8 @@
 // Finish ending it, and its save route: a canonical write served afterwards, a save citing a
 // missing evidence file written, each refusal and a
 // file changed on disk leaving the file as it was, a save after the end, and the 404 without a
-// writer. It checks the overview data: the import scan with the line of each site, nothing
+// writer; and a comparison's server: both documents served under their keys, its save answering
+// 404, and a file only the current document links read. It checks the overview data: the import scan with the line of each site, nothing
 // taken inside a template string, nested ones included, and a backtick inside a regular
 // expression opening no template, each entry of the table of file kinds by itself, the sites of
 // Svelte and Astro files, and their resolution against the listing, tsconfig `paths` and the
@@ -77,8 +85,13 @@
 // refusals, each `--overview` refusal leaving `--out` as it was, the `measure`, `graph` and
 // `assemble` refusals writing nothing, `diagram --check` exiting 0, 1 and 2 with the file
 // left as it was and checking evidence under its default and given root, the `diagram
-// --mermaid` refusals writing nothing and leaving an existing --out as it was, and a diagram
-// session's refusals exiting before binding) and end-to-end runs: `diagram --mermaid` writing
+// --mermaid` refusals writing nothing and leaving an existing --out as it was — --out naming
+// --against and a failed check of either file among them —, and a diagram
+// session's and a comparison session's refusals exiting before binding, a failed check naming
+// the file that failed) and end-to-end runs: a comparison session's stderr block naming both
+// files, its listing of the files either document links, its save answering 404 and its
+// document on Finish and on SIGTERM with nothing written, `diagram --mermaid --against` writing
+// the comparison byte for byte and listing its operations, `diagram --mermaid` writing
 // the compiled fragment byte for byte, from canonical and non-canonical text alike,
 // a diagram session's stderr block, root default and override, a save writing the canonical
 // text, and its document on Finish and on SIGTERM with nothing else written, a submit, a `wait` child, finish,
@@ -108,7 +121,7 @@ import { assembleOverview, readMeasurement, readOptional, serialiseOverview } fr
 import { buildGraph, collapseGraph, cyclesOf, isTestPath, moduleOf, serialiseGraph } from './graph.mjs';
 import { FILE_KINDS, createResolver, parseJsonc, scanImports } from './imports.mjs';
 import { countLines, detectWidth, indentation, measureScope } from './measure.mjs';
-import { compileMermaid } from './mermaid.mjs';
+import { compileComparison, compileMermaid } from './mermaid.mjs';
 import { MAX_OVERVIEW_BYTES, checkOverview, readOverview } from './overview.mjs';
 import { startServer } from './server.mjs';
 import { RunError, createSession, finishRun, postReplies, readStored, restoreSession, roundOut, saveSession, scopePath, sendRound, writeAtomic } from './session.mjs';
@@ -262,8 +275,10 @@ function withServer(fn, { overview = null, diagram = null, save: saves = false }
 // A diagram session's server on port 0 over a temp root holding `a.txt`, as `cli.mjs diagram
 // <file>` wires it: no notes session, the given listing, and `finished` settling with the
 // diagram session document. With `save`, the diagram file holds `text` (the document's
-// canonical text by default) and the server saves to it as the session's writer does.
-function withDiagramServer(fn, { document, files, save = false, text }) {
+// canonical text by default) and the server saves to it as the session's writer does. With
+// `against`, a current document, the run is a comparison: the payload carries it under
+// `against`, named as `current.diagram.json` under the root.
+function withDiagramServer(fn, { document, files, save = false, text, against }) {
   return withTemp(async (root) => {
     write(root, 'a.txt', 'a\n');
     const file = path.join(root, 'd.diagram.json');
@@ -284,7 +299,7 @@ function withDiagramServer(fn, { document, files, save = false, text }) {
       readSource: (p) => readSource(root, p),
       relist: () => files,
       onEnd: (status) => ({ status, file }),
-      diagram: { file, root, document },
+      diagram: { file, root, document, ...(against ? { against: { file: path.join(root, 'current.diagram.json'), document: against } } : {}) },
       saveDiagram,
     });
     try {
@@ -550,6 +565,7 @@ const loadDiagramModel = () => import('../../ui/diagram.js');
 const loadDiagramReader = () => import('./diagram.mjs');
 const loadDiagramEdit = () => import('../../ui/diagram-edit.js');
 const loadDiagramDiff = () => import('../../ui/diagram-diff.js');
+const loadDiagramCompare = () => import('../../ui/diagram-compare.js');
 const loadDiagramGestures = () => import('../../ui/diagram-gestures.js');
 
 const tick =() => new Promise((resolve) => setImmediate(resolve));
@@ -559,6 +575,84 @@ const tick =() => new Promise((resolve) => setImmediate(resolve));
 const diagramBox = (id, extra = {}) => ({ id, label: id.toUpperCase(), kind: 'module', files: [], ...extra });
 const diagramArrow = (id, from, to, extra = {}) => ({ id, from, to, label: '', why: '', ...extra });
 const diagramOf = (parts) => ({ groups: [], boxes: [], arrows: [], walkthroughs: [], ...parts });
+
+// A current and a proposed document with every state on boxes and arrows: `r` removed with its
+// arrow, `n` added with an arrow to `a`, `a` renamed, `b` moved out of a group only the current
+// document has, `c` given another kind, `w` rewired and relabelled, `l` relabelled, `ab` and `m`
+// the same; positions on both sides, one side, and neither.
+function comparisonPair() {
+  return {
+    current: diagramOf({
+      groups: [{ id: 'g1', label: 'G1' }, { id: 'old', label: 'Old' }],
+      boxes: [diagramBox('a', { group: 'g1', x: 0, y: 0 }), diagramBox('b', { group: 'old', x: 100, y: 0 }), diagramBox('c'), diagramBox('r'), diagramBox('m')],
+      arrows: [diagramArrow('ab', 'a', 'b', { label: 'calls' }), diagramArrow('rc', 'r', 'c'), diagramArrow('w', 'a', 'c', { label: 'wire' }), diagramArrow('l', 'c', 'm', { label: 'was' })],
+    }),
+    proposed: diagramOf({
+      groups: [{ id: 'g1', label: 'Group one' }, { id: 'new', label: 'New' }],
+      boxes: [diagramBox('n', { group: 'new' }), diagramBox('a', { label: 'Alpha', group: 'g1', x: 10, y: 20 }), diagramBox('b', { group: 'g1' }), diagramBox('c', { kind: 'store' }), diagramBox('m', { x: 5, y: 5 })],
+      arrows: [diagramArrow('na', 'n', 'a', { label: 'uses' }), diagramArrow('ab', 'a', 'b', { label: 'calls' }), diagramArrow('w', 'a', 'm', { label: 'rewired' }), diagramArrow('l', 'c', 'm', { label: 'now' })],
+    }),
+  };
+}
+
+// A pair for a comparison's Mermaid: every state on boxes and none `changed` on arrows, a rewired
+// arrow, a removed box inside a group only the current document has, and a label needing escapes.
+function mermaidComparisonPair() {
+  return {
+    current: diagramOf({
+      groups: [{ id: 'g', label: 'Old [group]' }],
+      boxes: [diagramBox('a', { label: 'A "one"; two', group: 'g' }), diagramBox('b'), diagramBox('r', { group: 'g' })],
+      arrows: [diagramArrow('ab', 'a', 'b', { label: 'calls' }), diagramArrow('rb', 'r', 'b'), diagramArrow('w', 'a', 'b', { label: 'x' })],
+    }),
+    proposed: diagramOf({
+      boxes: [diagramBox('a', { label: 'A "one"; two', kind: 'store' }), diagramBox('b'), diagramBox('n'), diagramBox('m')],
+      arrows: [diagramArrow('ab', 'a', 'b', { label: 'calls' }), diagramArrow('w', 'a', 'n', { label: 'x' }), diagramArrow('nb', 'n', 'b')],
+    }),
+  };
+}
+
+const MERMAID_COMPARISON_OPS = [
+  { op: 'remove-box', id: 'r', label: 'R' },
+  { op: 'add-box', id: 'n', label: 'N', kind: 'module', group: null },
+  { op: 'add-box', id: 'm', label: 'M', kind: 'module', group: null },
+  { op: 'change-kind', id: 'a', was: 'module', now: 'store' },
+  { op: 'move-box', id: 'a', was: 'g', now: null },
+  { op: 'remove-arrow', id: 'rb', from: 'r', to: 'b', label: '' },
+  { op: 'remove-arrow', id: 'w', from: 'a', to: 'b', label: 'x' },
+  { op: 'add-arrow', id: 'w', from: 'a', to: 'n', label: 'x' },
+  { op: 'add-arrow', id: 'nb', from: 'n', to: 'b', label: '' },
+];
+
+const COMPARISON_LEGEND = 'Added: green. Removed: red, dashed. Changed: amber.';
+
+const COMPARISON_MERMAID = [
+  '```mermaid',
+  'flowchart TB',
+  '  b1[("A #quot;one#quot;#59; two")]',
+  '  b2["B"]',
+  '  b4["N"]',
+  '  b5["M"]',
+  '  subgraph g1["Old #91;group#93;"]',
+  '    b3["R"]',
+  '  end',
+  '  b1 -->|"calls"| b2',
+  '  b3 --> b2',
+  '  b1 -->|"x"| b2',
+  '  b1 -->|"x"| b4',
+  '  b4 --> b2',
+  '  classDef added stroke:#2e7d32,stroke-width:3px',
+  '  class b4,b5 added',
+  '  classDef removed stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5',
+  '  class b3 removed',
+  '  classDef changed stroke:#b26a00,stroke-width:3px',
+  '  class b1 changed',
+  '  linkStyle 3,4 stroke:#2e7d32,stroke-width:3px',
+  '  linkStyle 1,2 stroke:#c62828,stroke-width:3px,stroke-dasharray:5 5',
+  '```',
+  '',
+  COMPARISON_LEGEND,
+  '',
+].join('\n');
 
 function fakeCanvas() {
   const listeners = new Map();
@@ -1170,6 +1264,156 @@ const CASES = [
     const mixedText = JSON.stringify(mixed);
     diffDiagrams(base, mixed);
     assert(JSON.stringify(base) === frozen && JSON.stringify(mixed) === mixedText, 'the diff changed its inputs');
+  }],
+  ['diagram compare: the union in order, a state per box and arrow read from the operations', async () => {
+    const { compareDiagrams } = await loadDiagramCompare();
+    const { diffDiagrams } = await loadDiagramDiff();
+    const { current, proposed } = comparisonPair();
+    const before = JSON.stringify([current, proposed]);
+    const comparison = compareDiagrams(current, proposed);
+    const ops = [
+      { op: 'remove-box', id: 'r', label: 'R' },
+      { op: 'add-box', id: 'n', label: 'N', kind: 'module', group: 'new' },
+      { op: 'rename-box', id: 'a', was: 'A', now: 'Alpha' },
+      { op: 'move-box', id: 'b', was: 'old', now: 'g1' },
+      { op: 'change-kind', id: 'c', was: 'module', now: 'store' },
+      { op: 'remove-arrow', id: 'rc', from: 'r', to: 'c', label: '' },
+      { op: 'remove-arrow', id: 'w', from: 'a', to: 'c', label: 'wire' },
+      { op: 'add-arrow', id: 'na', from: 'n', to: 'a', label: 'uses' },
+      { op: 'add-arrow', id: 'w', from: 'a', to: 'm', label: 'rewired' },
+      { op: 'relabel-arrow', id: 'l', was: 'was', now: 'now' },
+    ];
+    assertEqual(comparison.ops, ops, 'the operations');
+    assertEqual(diffDiagrams(current, proposed), ops, 'the operations are the round changes');
+    assertEqual(
+      comparison.boxes.map(({ key, state }) => [key, state]),
+      [['a', 'changed'], ['b', 'changed'], ['c', 'changed'], ['r', 'removed'], ['m', 'same'], ['n', 'added']],
+      'box states: current order first, a rename, a move and a kind change each changed, proposed-only last',
+    );
+    assertEqual(
+      comparison.arrows.map(({ key, state }) => [key, state]),
+      [['ab', 'same'], ['rc', 'removed'], ['w~was', 'removed'], ['l', 'changed'], ['na', 'added'], ['w', 'added']],
+      'arrow states: a removed box taking its arrow, a rewired arrow as two entries, a relabel changed',
+    );
+    assertEqual(
+      comparison.arrows.filter(({ key }) => key.startsWith('w')).map(({ key, current: was, proposed: now }) => [key, (was ?? now).from, (was ?? now).to, (was ?? now).label]),
+      [['w~was', 'a', 'c', 'wire'], ['w', 'a', 'm', 'rewired']],
+      'a rewired and relabelled arrow: current ends removed, proposed ends added, no relabel',
+    );
+    assertEqual(
+      comparison.groups.map(({ key, current: was, proposed: now }) => [key, was?.label ?? null, now?.label ?? null]),
+      [['g1', 'G1', 'Group one'], ['old', 'Old', null], ['new', null, 'New']],
+      'the union groups',
+    );
+    const [a] = comparison.boxes;
+    assert(a.current === current.boxes[0] && a.proposed === proposed.boxes[1], 'an entry holds the boxes of both documents');
+    assert(comparison.boxes.at(-1).current === null && comparison.boxes[3].proposed === null, 'an added box has no current version and a removed one no proposed');
+    assert(JSON.stringify([current, proposed]) === before, 'the comparison changed its inputs');
+  }],
+  ['diagram compare: the document each mode draws', async () => {
+    const { MODES, compareDiagrams, modeDocument } = await loadDiagramCompare();
+    const { current, proposed } = comparisonPair();
+    const comparison = compareDiagrams(current, proposed);
+    const before = JSON.stringify(comparison);
+    const arrow = (id, from, to, label) => diagramArrow(id, from, to, { label });
+    assertEqual(MODES, ['as-is', 'changes', 'to-be'], 'the modes');
+    assertEqual(
+      modeDocument(comparison, 'as-is'),
+      {
+        groups: [{ id: 'g1', label: 'G1' }, { id: 'old', label: 'Old' }],
+        boxes: [diagramBox('a', { group: 'g1', x: 0, y: 0 }), diagramBox('b', { group: 'old', x: 100, y: 0 }), diagramBox('c'), diagramBox('r'), diagramBox('m')],
+        arrows: [arrow('ab', 'a', 'b', 'calls'), arrow('rc', 'r', 'c', ''), arrow('w~was', 'a', 'c', 'wire'), arrow('l', 'c', 'm', 'was')],
+        walkthroughs: [],
+      },
+      'as-is: the current versions, a group only the current document has, a rewired arrow under its ~was key',
+    );
+    assertEqual(
+      modeDocument(comparison, 'changes'),
+      {
+        groups: [{ id: 'g1', label: 'Group one' }, { id: 'old', label: 'Old' }, { id: 'new', label: 'New' }],
+        boxes: [
+          diagramBox('a', { label: 'Alpha', group: 'g1', x: 10, y: 20 }),
+          diagramBox('b', { group: 'g1', x: 100, y: 0 }),
+          diagramBox('c', { kind: 'store' }),
+          diagramBox('r'),
+          diagramBox('m', { x: 5, y: 5 }),
+          diagramBox('n', { group: 'new' }),
+        ],
+        arrows: [
+          arrow('ab', 'a', 'b', 'calls'),
+          arrow('rc', 'r', 'c', ''),
+          arrow('w~was', 'a', 'c', 'wire'),
+          arrow('l', 'c', 'm', 'now'),
+          arrow('na', 'n', 'a', 'uses'),
+          arrow('w', 'a', 'm', 'rewired'),
+        ],
+        walkthroughs: [],
+      },
+      'changes: the union, proposed versions, the proposed position winning, the current one filling in, neither giving none',
+    );
+    assertEqual(
+      modeDocument(comparison, 'to-be'),
+      {
+        groups: [{ id: 'g1', label: 'Group one' }, { id: 'new', label: 'New' }],
+        boxes: [
+          diagramBox('a', { label: 'Alpha', group: 'g1', x: 10, y: 20 }),
+          diagramBox('b', { group: 'g1' }),
+          diagramBox('c', { kind: 'store' }),
+          diagramBox('m', { x: 5, y: 5 }),
+          diagramBox('n', { group: 'new' }),
+        ],
+        arrows: [arrow('ab', 'a', 'b', 'calls'), arrow('l', 'c', 'm', 'now'), arrow('na', 'n', 'a', 'uses'), arrow('w', 'a', 'm', 'rewired')],
+        walkthroughs: [],
+      },
+      'to-be: the proposed versions only',
+    );
+    const drawn = modeDocument(comparison, 'changes');
+    Object.assign(drawn.boxes[0], { x: 999, label: 'moved' });
+    drawn.arrows[0].label = 'edited';
+    drawn.groups[0].label = 'edited';
+    assert(JSON.stringify(comparison) === before && JSON.stringify(comparisonPair()) === JSON.stringify({ current, proposed }), 'a mode document shares an object with the comparison or its inputs');
+    let refused = false;
+    try {
+      modeDocument(comparison, 'both');
+    } catch {
+      refused = true;
+    }
+    assert(refused, 'an unknown mode was accepted');
+  }],
+  ['diagram compare: what no operation lists is no change, and identical documents compare as no changes', async () => {
+    const { MODES, compareDiagrams, modeDocument } = await loadDiagramCompare();
+    const current = diagramOf({
+      groups: [{ id: 'g', label: 'G' }],
+      boxes: [diagramBox('a', { group: 'g', files: ['a.js'] }), diagramBox('b', { x: 0, y: 0 })],
+      arrows: [diagramArrow('s', 'a', 'a', { label: 'self' }), diagramArrow('p1', 'a', 'b'), diagramArrow('p2', 'a', 'b', { why: 'one', basis: 'asserted' })],
+    });
+    const proposed = diagramOf({
+      groups: [{ id: 'g', label: 'Renamed group' }],
+      boxes: [diagramBox('a', { group: 'g', files: ['b.js'], x: 40, y: 40 }), diagramBox('b')],
+      arrows: [
+        diagramArrow('s', 'a', 'a', { label: 'self' }),
+        diagramArrow('p1', 'a', 'b', { basis: 'derived', evidence: [{ file: 'a.js', line: 1 }], count: 2 }),
+        diagramArrow('p2', 'a', 'b', { why: 'two', basis: 'inferred' }),
+      ],
+      walkthroughs: [{ name: 'Tour', steps: [{ arrows: ['s'], text: 'A calls itself.' }] }],
+    });
+    const differing = compareDiagrams(current, proposed);
+    assertEqual(differing.ops, [], 'files, why, basis, evidence, count, positions, a group label and walkthroughs list no operation');
+    assertEqual(
+      [...differing.boxes, ...differing.arrows].map(({ key, state }) => [key, state]),
+      [['a', 'same'], ['b', 'same'], ['s', 'same'], ['p1', 'same'], ['p2', 'same']],
+      'every state same, a self-loop and parallel arrows included',
+    );
+    assertEqual(modeDocument(differing, 'changes').boxes.map(({ id, x, y }) => [id, x, y]), [['a', 40, 40], ['b', 0, 0]], 'positions of boxes no operation names');
+    const identical = compareDiagrams(current, structuredClone(current));
+    assertEqual(identical.ops, [], 'identical documents: no operation');
+    assert([...identical.boxes, ...identical.arrows].every(({ state }) => state === 'same'), 'identical documents: a state other than same');
+    const [asIs, changes, toBe] = MODES.map((mode) => modeDocument(identical, mode));
+    assertEqual([changes, toBe], [asIs, asIs], 'identical documents: the three modes draw one document');
+    assertEqual(asIs, current, 'identical documents: the document drawn is the document');
+    const empty = compareDiagrams(diagramOf({}), diagramOf({}));
+    assertEqual(empty, { ops: [], groups: [], boxes: [], arrows: [] }, 'two empty documents');
+    assertEqual(modeDocument(empty, 'changes'), diagramOf({}), 'the changes document of two empty documents');
   }],
   ['viewer rounds: writes run one at a time, each carrying the session as it stands at its turn', async () => {
     let release;
@@ -2598,6 +2842,44 @@ const CASES = [
     const scrambled = checkDiagram(JSON.parse(`\n${JSON.stringify(diagramFixture(), null, 3)}\n\n`));
     assertEqual(compileMermaid(scrambled), DIAGRAM_FIXTURE_MERMAID, 'a document read from non-canonical text');
   }],
+  ['mermaid: a comparison compiles to one flowchart with a class per box state and a link style per arrow state', async () => {
+    const { compareDiagrams, modeDocument } = await loadDiagramCompare();
+    const { current, proposed } = mermaidComparisonPair();
+    const before = JSON.stringify([current, proposed]);
+    const comparison = compareDiagrams(current, proposed);
+    assertEqual(comparison.ops, MERMAID_COMPARISON_OPS, 'the operations of the pair');
+    const compiled = compileComparison(comparison, modeDocument(comparison, 'changes'));
+    assertEqual(compiled, COMPARISON_MERMAID, 'the comparison compiled: union ids, the rewired arrow as two edges, no line for a state no arrow has');
+    assertEqual(compileComparison(comparison, modeDocument(comparison, 'changes')), compiled, 'two compiles of one comparison');
+    assert(JSON.stringify([current, proposed]) === before, 'compiling a comparison changed its documents');
+    const compile = (was, now) => {
+      const pair = compareDiagrams(was, now);
+      return compileComparison(pair, modeDocument(pair, 'changes'));
+    };
+    const two = diagramOf({ boxes: [diagramBox('a'), diagramBox('b')], arrows: [diagramArrow('ab', 'a', 'b', { label: 'x' })] });
+    const relabelled = diagramOf({ boxes: [diagramBox('a'), diagramBox('b')], arrows: [diagramArrow('ab', 'a', 'b', { label: 'y' })] });
+    assertEqual(
+      compile(two, relabelled),
+      ['```mermaid', 'flowchart TB', '  b1["A"]', '  b2["B"]', '  b1 -->|"y"| b2', '  linkStyle 0 stroke:#b26a00,stroke-width:3px', '```', '', COMPARISON_LEGEND, ''].join('\n'),
+      'only an arrow changed: no classDef',
+    );
+    assertEqual(
+      compile(diagramOf({ boxes: [diagramBox('a')] }), diagramOf({ boxes: [diagramBox('a'), diagramBox('b')] })),
+      ['```mermaid', 'flowchart TB', '  b1["A"]', '  b2["B"]', '  classDef added stroke:#2e7d32,stroke-width:3px', '  class b2 added', '```', '', COMPARISON_LEGEND, ''].join('\n'),
+      'no arrow in the union: no linkStyle',
+    );
+  }],
+  ['mermaid: identical documents compile with no class and say so', async () => {
+    const { compareDiagrams, modeDocument } = await loadDiagramCompare();
+    const { checkDiagram } = await loadDiagramModel();
+    const document = checkDiagram(diagramFixture());
+    const comparison = compareDiagrams(document, structuredClone(document));
+    assertEqual(
+      compileComparison(comparison, modeDocument(comparison, 'changes')),
+      ['```mermaid', 'flowchart TB', '  b2{{"annotate skill"}}', '  subgraph g1["Server"]', '    b1("cli.mjs")', '  end', '  b2 -->|"starts"| b1', '```', '', 'No changes.', ''].join('\n'),
+      'identical documents: the flowchart, no walkthrough, no class or link style, and the closing line',
+    );
+  }],
   ['diagram session: the server serves the diagram with no notes session, and Finish ends it', async () => {
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramOf({ boxes: [diagramBox('a', { files: ['a.txt', 'gone.txt'] })] }));
@@ -2628,11 +2910,31 @@ const CASES = [
     await withServer(async ({ port, host }) => {
       const none = await request(port, { target: '/api/diagram', headers: { host, 'x-atlas-token': TOKEN } });
       assertEqual([none.status, none.json], [404, { error: 'no diagram' }], 'the diagram route on a run without one');
-      for (const asset of ['/diagram.js', '/diagram-edit.js', '/diagram-gestures.js', '/diagram-rename.js', '/diagram-diff.js', '/diagram-view.js']) {
+      for (const asset of ['/diagram.js', '/diagram-edit.js', '/diagram-gestures.js', '/diagram-rename.js', '/diagram-diff.js', '/diagram-compare.js', '/diagram-view.js']) {
         const res = await request(port, { target: asset, headers: { host } });
         assert(res.status === 200 && res.type === 'text/javascript; charset=utf-8', `${asset} got ${res.status} ${res.type}`);
       }
     });
+  }],
+  ['diagram session: a comparison serves both documents, refuses a save and reads a file only the current one links', async () => {
+    const document = diagramOf({ boxes: [diagramBox('a', { files: ['a.txt'] })] });
+    const current = diagramOf({ boxes: [diagramBox('a', { files: ['b.txt'] })] });
+    await withDiagramServer(async ({ port, host, root, file, finished }) => {
+      write(root, 'b.txt', 'b\n');
+      const headers = { host, 'x-atlas-token': TOKEN };
+      const served = await request(port, { target: '/api/diagram', headers });
+      const against = { file: path.join(root, 'current.diagram.json'), document: current };
+      assertEqual([served.status, served.json], [200, { file, root, document, against }], 'the served comparison');
+      assertEqual(Object.keys(served.json), ['file', 'root', 'document', 'against'], 'the comparison payload key order');
+      const save = await request(port, { method: 'PUT', target: '/api/diagram', headers, body: { document: current } });
+      assertEqual([save.status, save.json], [404, { error: 'not found' }], 'a save in a comparison');
+      const read = await request(port, { target: '/api/file?path=b.txt', headers });
+      assertEqual([read.status, read.json], [200, { path: 'b.txt', text: 'b\n' }], 'a file only the current document links');
+      const finish = await request(port, { method: 'POST', target: '/api/finish', headers });
+      assertEqual([finish.status, finish.json], [200, { ok: true, status: 'finished' }], 'Finish in a comparison');
+      assertEqual(await finished(), { status: 'finished', file }, 'the end of a comparison');
+      assertEqual(fs.readdirSync(root).sort(), ['a.txt', 'b.txt'], 'files under the root after a comparison');
+    }, { document, files: ['a.txt', 'b.txt'], against: current });
   }],
   ['diagram edit: each operation returns a new checked document and leaves its input as it was', async () => {
     const { checkDiagram } = await loadDiagramModel();
@@ -4833,6 +5135,32 @@ const CASES = [
     assertEqual(fs.readdirSync(dir).sort(), ['good.diagram.json', 'new', 'pretty.diagram.json', 'pretty.mermaid.md'], 'files after diagram --mermaid');
     assertEqual(fs.readdirSync(path.join(dir, 'new')), ['good.mermaid.md'], 'files beside the written --out');
   })],
+  ['cli: diagram --mermaid --against writes the comparison to --out and lists the operations', () => withTemp((dir) => {
+    const { current, proposed } = mermaidComparisonPair();
+    const proposedText = JSON.stringify(proposed);
+    const currentText = `${JSON.stringify(current, null, 2)}\n`;
+    const file = write(dir, 'proposed.diagram.json', proposedText);
+    const against = write(dir, 'docs/current.diagram.json', currentText);
+    const out = path.join(dir, 'out', 'compare.mermaid.md');
+    const expected = { status: 'ok', file, against, out, groups: 1, boxes: 5, arrows: 5, changes: MERMAID_COMPARISON_OPS };
+    for (const args of [['diagram', '--mermaid', file, '--against', against, '--out', out], ['diagram', '--against', against, file, '--out', out, '--mermaid', '--root', dir]]) {
+      const res = runCli(args);
+      assert(res.status === 0, `${args.join(' ')} exited ${res.status}: ${res.stdout}`);
+      assertEqual(res.doc, expected, `the comparison document for ${args.join(' ')}`);
+      assertEqual(Object.keys(res.doc), ['status', 'file', 'against', 'out', 'groups', 'boxes', 'arrows', 'changes'], 'the comparison document key order');
+      assertEqual(res.stderr, '', 'diagram --mermaid --against stderr');
+      assert(fs.readFileSync(out, 'utf8') === COMPARISON_MERMAID, `the compiled comparison of ${args.join(' ')}: ${fs.readFileSync(out, 'utf8')}`);
+    }
+    assert(fs.readFileSync(file, 'utf8') === proposedText && fs.readFileSync(against, 'utf8') === currentText, 'diagram --mermaid --against changed a diagram file');
+    const copy = write(dir, 'copy.diagram.json', proposedText);
+    const same = path.join(dir, 'same.mermaid.md');
+    const res = runCli(['diagram', '--mermaid', file, '--against', copy, '--out', same]);
+    assert(res.status === 0, `a comparison of identical documents exited ${res.status}: ${res.stdout}`);
+    assertEqual(res.doc, { status: 'ok', file, against: copy, out: same, groups: 0, boxes: 4, arrows: 3, changes: [] }, 'the document for identical documents');
+    assert(fs.readFileSync(same, 'utf8').endsWith('```\n\nNo changes.\n'), `identical documents compiled without "No changes.": ${fs.readFileSync(same, 'utf8')}`);
+    assertEqual(fs.readdirSync(dir).sort(), ['copy.diagram.json', 'docs', 'out', 'proposed.diagram.json', 'same.mermaid.md'], 'files after diagram --mermaid --against');
+    assertEqual(fs.readdirSync(path.join(dir, 'out')), ['compare.mermaid.md'], 'files beside the written comparison');
+  })],
   ['cli: diagram --mermaid refusals write nothing', () => withTemp((dir) => {
     const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);
     const unknown = diagramFixture();
@@ -4844,8 +5172,11 @@ const CASES = [
     const missing = path.join(dir, 'missing.diagram.json');
     const linked = path.join(dir, 'linked.diagram.json');
     fs.symlinkSync(good, linked);
+    const other = write(dir, 'other.diagram.json', DIAGRAM_FIXTURE_TEXT);
+    const otherLink = path.join(dir, 'other-link.diagram.json');
+    fs.symlinkSync(other, otherLink);
     const out = path.join(dir, 'out.mermaid.md');
-    const noFlag = '--mermaid takes no flag but --root and --out';
+    const noFlag = '--mermaid takes no flag but --root, --out and --against';
     for (const [args, code, fragment] of [
       [['diagram', '--check', '--mermaid', good, '--out', out], 2, '--check and --mermaid are exclusive'],
       [['diagram', '--mermaid', good, '--out', out, '--port', '0'], 2, noFlag],
@@ -4865,6 +5196,19 @@ const CASES = [
       [['diagram', '--mermaid', refused, '--out', out], 1, `diagram ${refused}: arrows[0] has unknown key weight`],
       [['diagram', '--mermaid', missing, '--out', out], 1, `diagram ${missing}: not found`],
       [['diagram', '--mermaid', '--root', dir, cited, '--out', out], 1, `diagram ${cited}: arrows[0].evidence[0].file src/a.js is not found under ${dir}`],
+      [['diagram', '--mermaid', good, '--against', other, '--out', other], 2, 'bad --out: same file as --against'],
+      [['diagram', '--mermaid', good, '--against', other, '--out', otherLink], 2, 'bad --out: same file as --against'],
+      [['diagram', '--mermaid', good, '--against', otherLink, '--out', other], 2, 'bad --out: same file as --against'],
+      [['diagram', '--mermaid', good, '--against', good, '--out', out], 2, 'bad --against: same file as <file>'],
+      [['diagram', '--mermaid', good, '--against', linked, '--out', out], 2, 'bad --against: same file as <file>'],
+      [['diagram', '--mermaid', good, '--against=', '--out', out], 2, 'bad --against: empty'],
+      [['diagram', '--mermaid', good, '--against', other], 2, 'diagram needs --out'],
+      [['diagram', '--mermaid', good, '--against', other, '--out', out, '--no-open'], 2, noFlag],
+      [['diagram', '--mermaid', refused, '--against', other, '--out', out], 1, `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', '--mermaid', good, '--against', refused, '--out', out], 1, `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', '--mermaid', good, '--against', missing, '--out', out], 1, `diagram ${missing}: not found`],
+      [['diagram', '--mermaid', missing, '--against', other, '--out', out], 1, `diagram ${missing}: not found`],
+      [['diagram', '--mermaid', '--root', dir, good, '--against', cited, '--out', out], 1, `diagram ${cited}: arrows[0].evidence[0].file src/a.js is not found under ${dir}`],
     ]) {
       const res = runCli(args);
       assertErrorDoc(res, code, fragment, JSON.stringify(args));
@@ -4884,7 +5228,12 @@ const CASES = [
     assert(fs.readFileSync(out, 'utf8') === kept, 'a refused diagram --mermaid rewrote --out');
     assert(fs.readFileSync(good, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'a refused diagram --mermaid changed the diagram file');
     assert(fs.lstatSync(linked).isSymbolicLink(), 'a refused diagram --mermaid replaced the link to the diagram file');
-    assertEqual(fs.readdirSync(dir).sort(), ['cited.diagram.json', 'folder', 'good.diagram.json', 'linked.diagram.json', 'out.mermaid.md', 'refused.diagram.json'], 'files after the diagram --mermaid refusals');
+    assert(fs.readFileSync(other, 'utf8') === DIAGRAM_FIXTURE_TEXT && fs.lstatSync(otherLink).isSymbolicLink(), 'a refused comparison wrote over --against or its link');
+    assertEqual(
+      fs.readdirSync(dir).sort(),
+      ['cited.diagram.json', 'folder', 'good.diagram.json', 'linked.diagram.json', 'other-link.diagram.json', 'other.diagram.json', 'out.mermaid.md', 'refused.diagram.json'],
+      'files after the diagram --mermaid refusals',
+    );
   })],
   ['cli: a diagram session serves the file under its root and prints one document when it ends', () => withTemp(async (dir) => {
     const repo = path.join(dir, 'repo');
@@ -4944,6 +5293,69 @@ const CASES = [
     assert(fs.readFileSync(loose, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'a diagram session with no save changed the diagram file');
     assertEqual(fs.readdirSync(plain), ['x.diagram.json'], 'files beside a diagram no save touched');
   })],
+  ['cli: a comparison session names both files, lists the union and writes nothing', () => withTemp(async (dir) => {
+    const repo = path.join(dir, 'repo');
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+      write(repo, name, `${name}\n`);
+    }
+    execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' });
+    const proposed = diagramOf({ boxes: [diagramBox('a', { files: ['a.txt', 'docs/current.diagram.json'] }), diagramBox('n', { files: ['c.txt'] })] });
+    const current = diagramOf({ boxes: [diagramBox('a', { files: ['b.txt', 'docs/proposed.diagram.json', 'gone.txt'] })] });
+    const proposedText = JSON.stringify(proposed);
+    const currentText = JSON.stringify(current);
+    const file = write(repo, 'docs/proposed.diagram.json', proposedText);
+    const against = write(repo, 'docs/current.diagram.json', currentText);
+    const sessionArgs = (target, other, ...flags) => ['diagram', target, '--against', other, '--port', '0', '--token', TOKEN, '--no-open', ...flags];
+    const server = spawnCli(sessionArgs(file, against));
+    try {
+      const url = await serverUrl(server);
+      const port = Number(new URL(url).port);
+      const headers = { host: `127.0.0.1:${port}`, 'x-atlas-token': TOKEN };
+      assertEqual(server.stderr(), `atlas: ${url}\n  root:    ${repo}\n  diagram: ${file} (3 linked files)\n  against: ${against}\n`, 'the comparison session stderr block');
+      const served = await request(port, { target: '/api/diagram', headers });
+      assertEqual(served.json, { file, root: repo, document: proposed, against: { file: against, document: current } }, 'the served comparison');
+      assertEqual((await request(port, { headers })).json.files, ['a.txt', 'b.txt', 'c.txt'], 'the comparison listing: the union, neither diagram file');
+      const save = await request(port, { method: 'PUT', target: '/api/diagram', headers, body: { document: proposed } });
+      assertEqual([save.status, save.json], [404, { error: 'not found' }], 'a save in a comparison session');
+      const finish = await request(port, { method: 'POST', target: '/api/finish', headers });
+      assertEqual(finish.json, { ok: true, status: 'finished' }, 'finish reply');
+      const exit = await server.exited();
+      assert(exit.code === 0, `the comparison session exited ${exit.code ?? exit.signal}: ${exit.stdout}`);
+      assertEqual(JSON.parse(exit.stdout), { status: 'finished', file, against }, 'the comparison session document');
+      assertEqual(Object.keys(JSON.parse(exit.stdout)), ['status', 'file', 'against'], 'the comparison session document key order');
+    } finally {
+      server.child.kill('SIGKILL');
+    }
+    assert(fs.readFileSync(file, 'utf8') === proposedText && fs.readFileSync(against, 'utf8') === currentText, 'a comparison session rewrote a diagram file');
+    assertEqual(fs.readdirSync(path.join(repo, 'docs')).sort(), ['current.diagram.json', 'proposed.diagram.json'], 'files beside the compared diagrams');
+
+    const plain = path.join(dir, 'plain');
+    write(plain, 'x.txt', 'x\n');
+    const loose = write(plain, 'p.diagram.json', JSON.stringify(diagramOf({ boxes: [diagramBox('a', { files: ['x.txt'] })] })));
+    const elsewhere = write(dir, 'other/c.diagram.json', JSON.stringify(diagramOf({ boxes: [diagramBox('a', { files: ['y.txt'] })] })));
+    write(path.join(dir, 'other'), 'y.txt', 'y\n');
+    assert(!isRepository(plain), `${plain} is inside a git repository`);
+    for (const [args, root, count] of [[sessionArgs(loose, elsewhere), plain, 1], [sessionArgs(loose, elsewhere, '--root', dir), dir, 0]]) {
+      const run = spawnCli(args);
+      try {
+        const url = await serverUrl(run);
+        assertEqual(run.stderr(), `atlas: ${url}\n  root:    ${root}\n  diagram: ${loose} (${count} linked files)\n  against: ${elsewhere}\n`, `the stderr block of ${args.join(' ')}`);
+        run.child.kill('SIGTERM');
+        const exit = await run.exited();
+        assert(exit.code === 0, `${args.join(' ')} exited ${exit.code ?? exit.signal} on SIGTERM: ${exit.stdout}`);
+        assertEqual(JSON.parse(exit.stdout), { status: 'interrupted', file: loose, against: elsewhere }, `the document of ${args.join(' ')} on SIGTERM`);
+      } finally {
+        run.child.kill('SIGKILL');
+      }
+    }
+    assertEqual(
+      [fs.readFileSync(loose, 'utf8'), fs.readFileSync(elsewhere, 'utf8')],
+      [JSON.stringify(diagramOf({ boxes: [diagramBox('a', { files: ['x.txt'] })] })), JSON.stringify(diagramOf({ boxes: [diagramBox('a', { files: ['y.txt'] })] }))],
+      'the compared files outside a repository after their sessions',
+    );
+    assertEqual(fs.readdirSync(plain).sort(), ['p.diagram.json', 'x.txt'], 'files beside a compared diagram outside a repository');
+    assertEqual(fs.readdirSync(path.join(dir, 'other')).sort(), ['c.diagram.json', 'y.txt'], 'files beside the current diagram outside a repository');
+  })],
   ['cli: diagram session refusals exit before binding a port', () => withTemp((dir) => {
     const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);
     const unknown = diagramFixture();
@@ -4953,7 +5365,30 @@ const CASES = [
     assertErrorDoc(invalid, 1, `diagram ${refused}: arrows[0] has unknown key weight`, 'a diagram session on a refused file');
     assertEqual(invalid.stderr, '', 'stderr of a refused diagram session');
     assertErrorDoc(runCli(['diagram', good, '--root', good, '--port', '0', '--no-open']), 1, `root ${good} is not a directory`, '--root naming a file');
+    const other = write(dir, 'other.diagram.json', DIAGRAM_FIXTURE_TEXT);
+    const linked = path.join(dir, 'linked.diagram.json');
+    fs.symlinkSync(good, linked);
+    const missing = path.join(dir, 'missing.diagram.json');
     for (const [args, fragment] of [
+      [['diagram', refused, '--against', good, '--port', '0', '--no-open'], `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', good, '--against', refused, '--port', '0', '--no-open'], `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', refused, '--against', missing, '--port', '0', '--no-open'], `diagram ${refused}: arrows[0] has unknown key weight`],
+      [['diagram', good, '--against', missing, '--port', '0', '--no-open'], `diagram ${missing}: not found`],
+      [['diagram', missing, '--against', good, '--port', '0', '--no-open'], `diagram ${missing}: not found`],
+    ]) {
+      const res = runCli(args);
+      assertErrorDoc(res, 1, fragment, JSON.stringify(args));
+      assertEqual(res.stderr, '', `stderr of ${JSON.stringify(args)}`);
+    }
+    for (const [args, fragment] of [
+      [['diagram', '--check', good, '--against', other], '--check takes no flag but --root'],
+      [['diagram', good, '--against=', '--no-open'], 'bad --against: empty'],
+      [['diagram', good, '--against', good, '--no-open'], 'bad --against: same file as <file>'],
+      [['diagram', good, '--against', path.relative(process.cwd(), good), '--no-open'], 'bad --against: same file as <file>'],
+      [['diagram', good, '--against', linked, '--no-open'], 'bad --against: same file as <file>'],
+      [['diagram', linked, '--against', good, '--no-open'], 'bad --against: same file as <file>'],
+      [['diagram', '--mermaid', good, '--out', 'x', '--against', other, '--port', '0'], '--mermaid takes no flag but --root, --out and --against'],
+      [['diagram', '--mermaid', good, '--out', 'x', '--against', good], 'bad --against: same file as <file>'],
       [['diagram', '--check', '--port', '0', good], '--check takes no flag but --root'],
       [['diagram', '--check', '--root', dir, '--no-open', good], '--check takes no flag but --root'],
       [['diagram', '--check', '--token', TOKEN, good], '--check takes no flag but --root'],
@@ -4965,12 +5400,13 @@ const CASES = [
       [['diagram', good, '--scope', 'x', '--no-open'], "'--scope'"],
       [['diagram', good, '--out', 'x', '--no-open'], '--out belongs to --mermaid'],
       [['diagram', '--check', '--mermaid', good], '--check and --mermaid are exclusive'],
-      [['diagram', '--mermaid', good, '--out', 'x', '--no-open'], '--mermaid takes no flag but --root and --out'],
+      [['diagram', '--mermaid', good, '--out', 'x', '--no-open'], '--mermaid takes no flag but --root, --out and --against'],
     ]) {
       assertErrorDoc(runCli(args), 2, fragment, JSON.stringify(args));
     }
     assert(fs.readFileSync(good, 'utf8') === DIAGRAM_FIXTURE_TEXT, 'a refused diagram session changed the file');
-    assertEqual(fs.readdirSync(dir).sort(), ['good.diagram.json', 'refused.diagram.json'], 'files after the diagram session refusals');
+    assert(fs.readFileSync(other, 'utf8') === DIAGRAM_FIXTURE_TEXT && fs.lstatSync(linked).isSymbolicLink(), 'a refused comparison session changed a file');
+    assertEqual(fs.readdirSync(dir).sort(), ['good.diagram.json', 'linked.diagram.json', 'other.diagram.json', 'refused.diagram.json'], 'files after the diagram session refusals');
   })],
   ['cli: --explorer-unavailable gives its reason as the candidates notice; its refusals write nothing', () => withTemp((dir) => {
     const root = path.join(dir, 'repo');

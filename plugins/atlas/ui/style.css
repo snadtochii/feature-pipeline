@@ -21,6 +21,7 @@
   --tok-regexp: #c2185b;
   --tok-addition: #1a7f37;
   --tok-deletion: #cf222e;
+  --cmp-changed: #b26a00;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --d-frame: #f2f4f7;
@@ -67,6 +68,7 @@
     --tok-regexp: #f38ba8;
     --tok-addition: #7ee787;
     --tok-deletion: #ff7b72;
+    --cmp-changed: #e3a33b;
     --d-frame: #141920;
     --d-frame-edge: #2a313b;
     --d-arrow: #7d8696;
@@ -320,6 +322,24 @@ kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }
 .kind-process > rect { stroke-dasharray: 6 3; }
 .kind-concept > rect { stroke-dasharray: 2 3; }
 .kind-actor > rect { rx: 18px; }
+/* A comparison's marks in the changes mode: an outline colour and a glyph per state, a removed
+   element faded. Fills, kind colours and dash patterns stay as they are, and these rules come
+   before the walkthrough and selection rules, which win over them. */
+.cmp-added { --cmp: var(--tok-addition); }
+.cmp-removed { --cmp: var(--tok-deletion); }
+.cmp-changed { --cmp: var(--cmp-changed); }
+.d-box:is(.cmp-added, .cmp-removed, .cmp-changed) > rect { stroke: var(--cmp); stroke-width: 2.5; }
+.d-box.cmp-removed, .d-arrow.cmp-removed { opacity: .55; }
+.d-arrow:is(.cmp-added, .cmp-removed, .cmp-changed) .d-line { stroke: var(--cmp); stroke-width: 2.5; }
+.d-arrow.cmp-added .d-line { marker-end: url(#d-head-added); }
+.d-arrow.cmp-removed .d-line { marker-end: url(#d-head-removed); }
+.d-arrow.cmp-changed .d-line { marker-end: url(#d-head-changed); }
+.d-arrow:is(.cmp-added, .cmp-removed, .cmp-changed) .d-label-bg { stroke: var(--cmp); }
+.d-head-added path { fill: var(--tok-addition); }
+.d-head-removed path { fill: var(--tok-deletion); }
+.d-head-changed path { fill: var(--cmp-changed); }
+.cmp-badge { fill: var(--cmp); font: 700 14px var(--mono); text-anchor: middle; pointer-events: none; }
+.cmp-glyph { fill: var(--cmp); font-weight: 700; }
 .d-world.dim .d-box:not(.hl), .d-world.dim .d-arrow:not(.hl) { opacity: .25; }
 .d-world.dim .d-frame { opacity: .5; }
 .d-arrow.hl .d-line { stroke: var(--accent); stroke-width: 2.5; marker-end: url(#d-head-hl); }
@@ -337,6 +357,15 @@ kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }
 .d-toolbar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 6px; pointer-events: none; }
 .d-toolbar > * { pointer-events: auto; }
 .d-toolbar > button { flex: none; white-space: nowrap; }
+/* A comparison's mode switch: one segmented control, the pressed mode filled. */
+.d-modes { flex: none; display: flex; white-space: nowrap; }
+.d-modes button { border-radius: 0; margin-left: -1px; }
+.d-modes button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.d-modes button:last-child { border-radius: 0 6px 6px 0; }
+.d-modes button[aria-pressed="true"] { position: relative; background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.d-legend { flex: none; display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 8px; font-size: 12px; white-space: nowrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.d-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.d-legend-glyph { width: 16px; height: 16px; font: 700 12px/12px var(--mono); text-align: center; color: var(--cmp); border: 2px solid var(--cmp); border-radius: 4px; }
 /* The save bar keeps its height whether it is empty or holds a message, so no state moves the
    toolbar. */
 .d-save { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; font-size: 12px; pointer-events: none; }
@@ -358,6 +387,7 @@ kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }
 .d-card-ends { margin-bottom: 6px; font-size: 12px; overflow-wrap: anywhere; }
 .d-card-why { margin-bottom: 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .d-card-basis { margin-bottom: 4px; font-size: 12px; }
+.d-card-change { margin-bottom: 6px; padding-left: 6px; font-size: 12px; border-left: 3px solid var(--cmp); overflow-wrap: anywhere; }
 .d-card-evidence { margin-bottom: 8px; }
 .d-card-cite { min-width: 0; font: 11.5px var(--mono); overflow-wrap: anywhere; }
 .d-caption { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; font-size: 12px; }
@@ -384,6 +414,7 @@ kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }
   .d-caption { gap: 6px; padding: 0 6px; }
   .d-toolbar { flex-wrap: wrap; }
   .d-save { flex-basis: 100%; }
+  .d-legend { flex-basis: 100%; }
   .d-card { top: 72px; max-height: calc(100% - 136px); }
   .d-walk { max-width: 8em; }
 }
