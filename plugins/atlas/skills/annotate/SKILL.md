@@ -27,7 +27,7 @@ changes. Nothing is edited before the round's confirmation in §3.
 ## Arguments
 
 ```
-/margin:annotate $ARGUMENTS
+/atlas:annotate $ARGUMENTS
 ```
 
 - `path ...` — repo-relative files or folders that make up the scope. None means the whole
@@ -278,7 +278,7 @@ exploration, so it takes minutes; say so once before step 1.
 5. **Describe and explore**, in **one message with two `Agent` calls**, both in the foreground,
    so they run concurrently; collect both results before going on. Each brief inlines its inputs
    as data, never as a link:
-   - `margin:file-roles` — `<root>` as the repository root, absolute, and the measured paths of
+   - `atlas:file-roles` — `<root>` as the repository root, absolute, and the measured paths of
      step 3, with the instruction to describe exactly those files.
    - `deepen:explorer` — a fresh instance, its brief carrying:
      1. `<root>` as the repository root, absolute, and that the walk is read-only;
@@ -1007,7 +1007,7 @@ Reached from §1 step 8 (a wait reporting the end), step 9 (Finish from chat) or
    `rounds` and `annotations` from the result document; when the run used an overview, the
    notes file and the overview file beside it; when it had a diagram, the diagram file; the per-round list; the tickets created; the
    deepen runs offered, when there are any, whose commands are in the chat; the rounds whose
-   replies were printed in chat only, from this conversation; and the unsent notes, with `/margin:annotate --resume <out>` to send them in a later run.
+   replies were printed in chat only, from this conversation; and the unsent notes, with `/atlas:annotate --resume <out>` to send them in a later run.
    Unsent notes are not acted on. Then step 5.
 5. **Keep the diagram**, only for a throwaway — one §1b drew, or on a resume a `<diagram>` that
    is the notes path with `.json` replaced by `.diagram.json`; a diagram opened from another

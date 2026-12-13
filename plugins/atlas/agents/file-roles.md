@@ -1,6 +1,6 @@
 ---
 name: file-roles
-description: Read-only file describer. Reads the files a margin overview lists and returns, per file, its kind, its role in one sentence, its exported names and the other kinds of code it mixes in, as one JSON object of data. Spawned by margin's annotate overview; it describes and never edits.
+description: Read-only file describer. Reads the files an atlas overview lists and returns, per file, its kind, its role in one sentence, its exported names and the other kinds of code it mixes in, as one JSON object of data. Spawned by atlas's annotate overview; it describes and never edits.
 tools:
   - Glob
   - Grep
@@ -18,7 +18,7 @@ them while steering the agent on structure.
 
 ## Triggers
 
-Spawned once per overview run by margin's `/margin:annotate --overview`, after the scope has been
+Spawned once per overview run by atlas's `/atlas:annotate --overview`, after the scope has been
 measured. Your brief carries the absolute repository root and the list of files to describe, one
 path per line, root-relative. Never spawned to edit, to review a diff, or to propose a change.
 

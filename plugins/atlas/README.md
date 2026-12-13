@@ -20,20 +20,20 @@ Node 22+ built-ins only; the viewer ships one vendored library, highlight.js (se
 ## Install
 
 ```bash
-/plugin install margin@<github-user>-feature
+/plugin install atlas@<github-user>-feature
 /reload-plugins
 ```
 
 ## Use
 
 ```
-/margin:annotate src/features/orders            # one folder
-/margin:annotate src/a.ts src/b.ts              # named files
-/margin:annotate                                # whole repository (small repos)
-/margin:annotate --overview src/features/orders # with an overview: measurements, file roles, candidates
-/margin:annotate --diagram docs/diagrams/inbox.diagram.json                       # open a diagram
-/margin:annotate --diagram "how the inbox flows" apps/web/src/features/inbox      # the agent draws one
-/margin:annotate --resume claudedocs/margin/2026-10-11T14-05-33.json   # same root and scope as before
+/atlas:annotate src/features/orders            # one folder
+/atlas:annotate src/a.ts src/b.ts              # named files
+/atlas:annotate                                # whole repository (small repos)
+/atlas:annotate --overview src/features/orders # with an overview: measurements, file roles, candidates
+/atlas:annotate --diagram docs/diagrams/inbox.diagram.json                       # open a diagram
+/atlas:annotate --diagram "how the inbox flows" apps/web/src/features/inbox      # the agent draws one
+/atlas:annotate --resume claudedocs/margin/2026-10-11T14-05-33.json   # same root and scope as before
 ```
 
 The viewer opens at the URL the server prints, `http://127.0.0.1:<port>/#<token>` — a free
@@ -62,7 +62,7 @@ skill summarizes every round's actions, the tickets it created and the deepen ru
 
 With `--overview`, the skill analyzes the scope before the viewer opens. The server's `measure`
 counts each file's lines, its commits over the last six months, its indentation and its
-imports; the read-only `margin:file-roles` agent labels each file's kind, role, exports and the
+imports; the read-only `atlas:file-roles` agent labels each file's kind, role, exports and the
 other kinds of code it mixes in; and `deepen:explorer` proposes deepening candidates — clusters
 of files that a deeper module would make cheaper to change next. The two agents run at the same
 time. The server's `assemble` combines the three into

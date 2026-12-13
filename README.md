@@ -19,7 +19,7 @@ Three stages turn a plan into shipped code, under `/flow` each from a fresh cont
 /plugin install stack-first@<github-user>-feature        # optional: the dependency-guard plugin
 /plugin install tidy-loop@<github-user>-feature          # optional: the structure-only refactoring loops
 /plugin install deepen@<github-user>-feature             # optional: the deep-module refactor loop
-/plugin install margin@<github-user>-feature             # optional: the code-annotation viewer
+/plugin install atlas@<github-user>-feature              # optional: the code-annotation viewer
 /plugin install guild@<github-user>-feature              # optional: shared craft skills and rules
 /plugin install server-native@<github-user>-feature      # optional: only for mode: server-native
 /reload-plugins                                          # activate
