@@ -228,7 +228,7 @@ async function load() {
   state.diagram = diagram?.doc?.document ?? null;
   state.baseline = diagram?.doc?.baseline ?? null;
   rounds.setDiagram(state.diagram, state.baseline);
-  if (diagram?.doc) {
+  if (diagram?.doc && !diagram.doc.against) {
     diagramView.setEditable((edited) => api('PUT', '/api/diagram', { document: edited }));
   }
   if (!rounds.standalone) {
@@ -330,7 +330,8 @@ function enterStandalone(diagram) {
   }
   setPanel('hide-notes', el.toggleNotes, false);
   el.finish.title = 'End the diagram session';
-  el.scope.textContent = diagram?.doc ? `${diagram.doc.root} · ${diagram.doc.file}` : '';
+  const against = diagram?.doc?.against ? ` against ${diagram.doc.against.file}` : '';
+  el.scope.textContent = diagram?.doc ? `${diagram.doc.root} · ${diagram.doc.file}${against}` : '';
   showEmpty('Pick a file to read it.');
 }
 

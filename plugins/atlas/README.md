@@ -107,6 +107,12 @@ file, and a run that leaves no notes file removes it. When the review ends the s
 keep a copy under `docs/diagrams/<name>.diagram.json`, or at a path you name; it never commits
 it. `--resume` reopens the diagram the notes file records.
 
+A proposed diagram — a second diagram file sharing box and arrow ids with the current one —
+opens in the Diagram tab against the current one with `cli.mjs diagram <proposed> --against
+<current>` (see [Standalone](#standalone)): read-only, laid out once, in three modes — as-is,
+changes and to-be — with the added, removed and changed boxes and arrows marked in the changes
+mode.
+
 ### Architecture
 
 `/atlas:architecture [path ...]` shows the current module structure of the scope, or of the
@@ -171,7 +177,12 @@ cited line is there, and says whether the file is in canonical form,
 the same checks and writes the diagram compiled to Mermaid as a Markdown fragment, and
 `node plugins/atlas/server/cli.mjs diagram <file> --root <dir>` opens it alone in the viewer
 for editing, saving each edit back to the file, so a committed diagram's changes show in
-`git diff` line by line.
+`git diff` line by line. With `--against <current>`, `<file>` is a proposal read against the
+current diagram: `node plugins/atlas/server/cli.mjs diagram <file> --against <current>` opens
+the comparison read-only in the viewer, listing the files either diagram links, and
+`node plugins/atlas/server/cli.mjs diagram --mermaid <file> --against <current> --out <file>`
+writes it as one Mermaid flowchart with a class per state and prints the operations between
+the two. [CONTRACT.md](CONTRACT.md) §18 specifies the comparison.
 
 ```bash
 node plugins/atlas/server/cli.mjs graph --root /path/to/repo --scope src --out graph.json --depth 2

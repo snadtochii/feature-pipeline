@@ -2,6 +2,8 @@
 // boxes, groups and arrows, then for each walkthrough a `Scenario:` line and one fenced
 // `sequenceDiagram`, as one Markdown fragment. It takes a document `checkDiagram` accepted, reads
 // nothing and imports nothing, and the same document always compiles to the same text.
+// `compileComparison` is a comparison's projection (CONTRACT.md §18): the changes document as one
+// flowchart, a class per box state and a link style per arrow state, then one closing line.
 
 const FENCE = '```';
 const LINE_BREAK = '<br/>';
@@ -189,4 +191,34 @@ export function compileMermaid(document) {
     blocks.push(scenarioLine(walkthrough.name), fenced(sequence(walkthrough, index)));
   }
   return `${blocks.join('\n\n')}\n`;
+}
+
+const MARKS = ['added', 'removed', 'changed'];
+const MARK_STYLES = {
+  added: 'stroke:#2e7d32,stroke-width:3px',
+  removed: 'stroke:#c62828,stroke-width:3px,stroke-opacity:0.5',
+  changed: 'stroke:#b26a00,stroke-width:3px',
+};
+const MARK_LEGEND = 'Added: green. Removed: red, faded. Changed: amber.';
+const NO_CHANGES = 'No changes.';
+
+// `comparison` is what `compareDiagrams` returned and `changes` its changes document, both plain
+// objects, so this module still imports nothing.
+export function compileComparison(comparison, changes) {
+  const index = indexDocument(changes);
+  const lines = flowchart(changes, index);
+  const arrowStates = new Map(comparison.arrows.map((entry) => [entry.key, entry.state]));
+  for (const mark of MARKS) {
+    const boxes = comparison.boxes.filter((entry) => entry.state === mark).map((entry) => index.boxIds.get(entry.key));
+    if (boxes.length > 0) {
+      lines.push(`  classDef ${mark} ${MARK_STYLES[mark]}`, `  class ${boxes.join(',')} ${mark}`);
+    }
+  }
+  for (const mark of MARKS) {
+    const links = changes.arrows.flatMap((arrow, i) => (arrowStates.get(arrow.id) === mark ? [i] : []));
+    if (links.length > 0) {
+      lines.push(`  linkStyle ${links.join(',')} ${MARK_STYLES[mark]}`);
+    }
+  }
+  return `${fenced(lines)}\n\n${comparison.ops.length === 0 ? NO_CHANGES : MARK_LEGEND}\n`;
 }

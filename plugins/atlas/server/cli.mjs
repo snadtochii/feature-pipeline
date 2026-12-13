@@ -8,8 +8,9 @@
 //   cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 //   cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
 //   cli.mjs diagram --check <file> [--root <dir>]
-//   cli.mjs diagram --mermaid <file> --out <file> [--root <dir>]
+//   cli.mjs diagram --mermaid <file> --out <file> [--against <file>] [--root <dir>]
 //   cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]
+//   cli.mjs diagram <file> --against <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]
 //   cli.mjs --self-test
 //
 // `annotate` serves a read-only code viewer for the files under the scope paths and collects
@@ -44,11 +45,17 @@
 // evidence under --root to check the cited line is in it, prints one document saying whether its
 // text is canonical with its entry counts, and writes nothing. `diagram --mermaid` runs the same
 // checks, compiles the diagram to Mermaid as one Markdown fragment, writes it to --out and prints
-// one document with its entry counts. `diagram <file>` without either is a diagram session: the
+// one document with its entry counts. With --against, `diagram --mermaid` checks both files under
+// the root of <file>, writes the comparison of <file>, the proposed document, with --against, the
+// current one, as one flowchart marked by state, and lists the operations between them in its
+// document. `diagram <file>` without either is a diagram session: the
 // same viewer with no notes file and no rounds, showing the diagram and the files it links under
 // --root, and saving the human's edits to the diagram file as they are made. It ends on Finish or
-// SIGINT/SIGTERM and writes nothing but the diagram file. Every form defaults --root to the git
-// top level of the file's directory, else that directory.
+// SIGINT/SIGTERM and writes nothing but the diagram file. `diagram <file> --against <file>` is a
+// comparison session: <file> is the proposed document and --against the current one, both read
+// and checked, and the viewer shows the proposal against the current diagram read-only, with the
+// files either links; it writes nothing. Every form defaults --root to the git top level of the
+// file's directory, else that directory.
 //
 // Exit: 0 the run or the diagram session ended (finished, cancelled or interrupted), the wait
 // returned, the files were written or the diagram passed, 1 could not run or the server was
@@ -60,11 +67,11 @@ import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './lib/assemble.mjs';
-import { checkEvidence, diagramRoot, diagramSessionInputs, diagramWriter, diffDiagrams, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
+import { checkEvidence, compareDiagrams, comparisonSessionInputs, diagramRoot, diagramSessionInputs, diagramWriter, diffDiagrams, modeDocument, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
 import { readSource, revision } from './lib/files.mjs';
 import { buildGraph, serialiseGraph } from './lib/graph.mjs';
 import { measureScope } from './lib/measure.mjs';
-import { compileMermaid } from './lib/mermaid.mjs';
+import { compileComparison, compileMermaid } from './lib/mermaid.mjs';
 import { readOverview } from './lib/overview.mjs';
 import { startServer } from './lib/server.mjs';
 import { RunError, createSession, finishRun, postReplies, readStored, saveSession, scopePath, sendRound, writeAtomic } from './lib/session.mjs';
@@ -76,8 +83,9 @@ const GRAPH_USAGE = 'usage: cli.mjs graph --root <dir> [--scope <path>]... --out
 const ASSEMBLE_USAGE = 'usage: cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>';
 const DIAGRAM_USAGE = [
   'usage: cli.mjs diagram --check <file> [--root <dir>]',
-  '       cli.mjs diagram --mermaid <file> --out <file> [--root <dir>]',
+  '       cli.mjs diagram --mermaid <file> --out <file> [--against <file>] [--root <dir>]',
   '       cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]',
+  '       cli.mjs diagram <file> --against <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]',
 ].join('\n');
 const USAGE = [
   'usage: cli.mjs annotate --root <dir> [--scope <path>]... [--out <file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <hex>] [--no-open]',
@@ -415,10 +423,41 @@ async function diagramSession(values, raw) {
   );
 }
 
-function checkedDiagram(file, givenRoot) {
+// A comparison session (CONTRACT §1): <file> and --against are read and checked in that order,
+// the root resolved from <file> and the files either document links listed, all before the port
+// is bound. Read-only: no writer is made, and it writes nothing.
+async function comparisonSession(values, raw, rawAgainst) {
+  const port = checkedPort(values.port ?? '0', values.token);
+  const givenRoot = fileFlag(values, 'root', 'diagram', false);
+  const { document, file, root, files, against } = comparisonSessionInputs(resolve(raw), resolve(rawAgainst), givenRoot);
+  await serve(
+    {
+      port,
+      token: values.token,
+      session: null,
+      files,
+      readSource: (path) => readSource(root, path),
+      relist: () => files,
+      onEnd: (status) => ({ status, file, against: against.file }),
+      diagram: { file, root, document, against },
+      saveDiagram: null,
+    },
+    {
+      noOpen: values['no-open'],
+      announce: (run) => {
+        process.stderr.write(`atlas: ${run.url}\n  root:    ${root}\n  diagram: ${file} (${files.length} linked files)\n  against: ${against.file}\n`);
+      },
+    },
+  );
+}
+
+// The read, the shape check and the evidence check under the root: `root` when a comparison's
+// first file has resolved it, else the root resolved from `file` and --root.
+function checkedDiagram(file, givenRoot, root) {
   const read = readDiagram(file);
-  checkEvidence(file, diagramRoot(realpathSync(file), givenRoot), read.document);
-  return read;
+  const under = root ?? diagramRoot(realpathSync(file), givenRoot);
+  checkEvidence(file, under, read.document);
+  return { ...read, root: under };
 }
 
 // Two existing paths that reach one file: a link, or another spelling on a case-insensitive disk.
@@ -448,8 +487,8 @@ function diagramCheck(values, raw) {
   process.exit(0);
 }
 
-// A non-empty --out, a non-empty --root, --out not naming <file>, then --check's checks, all
-// before the one write.
+// A non-empty --out, a non-empty --root, --out naming neither <file> nor --against, then --check's
+// checks — on <file>, then on --against under the root <file> resolved — all before the one write.
 function diagramMermaid(values, raw) {
   const file = resolve(raw);
   const out = fileFlag(values, 'out', 'diagram', true);
@@ -457,16 +496,33 @@ function diagramMermaid(values, raw) {
   if (out === file || sameFile(out, file)) {
     fail('bad --out: same file as <file>', 2);
   }
-  const { document } = checkedDiagram(file, givenRoot);
-  writeOutput(out, compileMermaid(document));
-  writeDoc({ status: 'ok', file, out, ...entryCounts(document) });
+  if (values.against === undefined) {
+    const { document } = checkedDiagram(file, givenRoot);
+    writeOutput(out, compileMermaid(document));
+    writeDoc({ status: 'ok', file, out, ...entryCounts(document) });
+  } else {
+    comparisonMermaid(file, resolve(values.against), out, givenRoot);
+  }
   process.exit(0);
+}
+
+function comparisonMermaid(file, against, out, givenRoot) {
+  if (out === against || sameFile(out, against)) {
+    fail('bad --out: same file as --against', 2);
+  }
+  const proposed = checkedDiagram(file, givenRoot);
+  const current = checkedDiagram(against, givenRoot, proposed.root);
+  const comparison = compareDiagrams(current.document, proposed.document);
+  const changes = modeDocument(comparison, 'changes');
+  writeOutput(out, compileComparison(comparison, changes));
+  writeDoc({ status: 'ok', file, against, out, groups: changes.groups.length, boxes: changes.boxes.length, arrows: changes.arrows.length, changes: comparison.ops });
 }
 
 // Checks in order: the arguments parse, the positionals are exactly `diagram <file>`, --check
 // and --mermaid are not given together, neither is given with --port, --token or --no-open,
-// --out is not given without --mermaid, and <file> is non-empty. Then the form --check or
-// --mermaid selects, or a diagram session.
+// --check is not given with --against, --out is not given without --mermaid, <file> is
+// non-empty, and --against, when given, is non-empty and names another file than <file>. Then
+// the form --check or --mermaid selects, a comparison session, or a diagram session.
 async function diagramCmd(argv) {
   let parsed;
   try {
@@ -478,6 +534,7 @@ async function diagramCmd(argv) {
         mermaid: { type: 'boolean' },
         root: { type: 'string' },
         out: { type: 'string' },
+        against: { type: 'string' },
         port: { type: 'string' },
         token: { type: 'string' },
         'no-open': { type: 'boolean' },
@@ -494,11 +551,12 @@ async function diagramCmd(argv) {
     fail('--check and --mermaid are exclusive', 2);
   }
   const sessionFlag = SESSION_FLAGS.some((name) => values[name] !== undefined);
-  if (values.check && sessionFlag) {
+  const against = values.against;
+  if (values.check && (sessionFlag || against !== undefined)) {
     fail('--check takes no flag but --root', 2);
   }
   if (values.mermaid && sessionFlag) {
-    fail('--mermaid takes no flag but --root and --out', 2);
+    fail('--mermaid takes no flag but --root, --out and --against', 2);
   }
   if (values.out !== undefined && !values.mermaid) {
     fail('--out belongs to --mermaid', 2);
@@ -506,10 +564,18 @@ async function diagramCmd(argv) {
   if (positionals[1] === '') {
     fail('bad <file>: empty', 2);
   }
+  if (against === '') {
+    fail('bad --against: empty', 2);
+  }
+  if (against !== undefined && (resolve(against) === resolve(positionals[1]) || sameFile(against, positionals[1]))) {
+    fail('bad --against: same file as <file>', 2);
+  }
   if (values.check) {
     diagramCheck(values, positionals[1]);
   } else if (values.mermaid) {
     diagramMermaid(values, positionals[1]);
+  } else if (against !== undefined) {
+    await comparisonSession(values, positionals[1], against);
   } else {
     await diagramSession(values, positionals[1]);
   }

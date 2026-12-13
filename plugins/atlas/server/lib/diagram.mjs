@@ -7,8 +7,9 @@
 // everything a diagram session reads before its port is bound (CONTRACT §1), `checkEvidence`
 // `diagram --check`'s reading of the files arrows cite (CONTRACT §15), `diagramWriter` the save of a diagram session or an `annotate` run and the
 // re-read of a file the agent redrew, and `restoreBaseline` a resumed run's round starting file.
-// `diffDiagrams` is the shared change model a Send records (CONTRACT §6), re-exported so
-// `cli.mjs` hands it to the server without importing `ui/`.
+// `diffDiagrams` is the shared change model a Send records (CONTRACT §6), and `compareDiagrams`
+// and `modeDocument` the comparison a `--against` run projects (CONTRACT §18), re-exported so
+// `cli.mjs` reaches them without importing `ui/`.
 
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -18,6 +19,7 @@ import { countLines } from './measure.mjs';
 import { RunError, writeAtomic } from './session.mjs';
 
 export { diffDiagrams } from '../../ui/diagram-diff.js';
+export { compareDiagrams, modeDocument } from '../../ui/diagram-compare.js';
 
 export const MAX_DIAGRAM_BYTES = 2 * 1024 * 1024;
 
@@ -195,6 +197,19 @@ export function diagramSessionInputs(file, givenRoot) {
   const real = realpathSync(file);
   const root = diagramRoot(real, givenRoot);
   return { document, text, file: real, root, files: linkedFiles(root, document, [real]) };
+}
+
+// A comparison session's inputs (CONTRACT §1): `file`, the proposed document, read and checked
+// before `against`, the current one; one root resolved from `file`; and the listing of the files
+// either document links, with both diagram files left out.
+export function comparisonSessionInputs(file, against, givenRoot) {
+  const { document } = readDiagram(file);
+  const current = readDiagram(against).document;
+  const real = realpathSync(file);
+  const realAgainst = realpathSync(against);
+  const root = diagramRoot(real, givenRoot);
+  const linked = [...document.boxes, ...current.boxes].flatMap((box) => box.files);
+  return { document, file: real, root, files: listPaths(root, linked, [real, realAgainst]), against: { file: realAgainst, document: current } };
 }
 
 function readCited(root, path) {
