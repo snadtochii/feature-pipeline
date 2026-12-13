@@ -125,7 +125,7 @@ function throwsRun(fn, exitCode, fragment) {
 
 // A temp directory under its real path, so containment checks compare like with like.
 async function withTemp(fn) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'margin-selftest-')));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-selftest-')));
   try {
     return await fn(dir);
   } finally {
@@ -193,7 +193,7 @@ function request(port, { method = 'GET', target = '/api/session', headers = {}, 
 function withServer(fn, { overview = null, diagram = null, save: saves = false } = {}) {
   return withTemp(async (root) => {
     write(root, 'a.txt', 'a\n');
-    const out = path.join(root, 'claudedocs', 'margin', 'notes.json');
+    const out = path.join(root, 'claudedocs', 'atlas', 'notes.json');
     const files = listFiles(root, [], [out]);
     assertEqual(files, ['a.txt'], 'fixture listing');
     const diagramFile = path.join(root, 'd.diagram.json');
@@ -293,7 +293,7 @@ const HOTSPOT_HEADER_LINE = 'path\tchurn\tlines\tindentation\tchurn_x_lines\tchu
 function commitAll(root, message, daysAgo) {
   const date = `${Math.floor((Date.now() - daysAgo * DAY_MS) / 1000)} +0000`;
   execFileSync('git', ['add', '-A'], { cwd: root, stdio: 'ignore' });
-  execFileSync('git', ['-c', 'user.name=margin', '-c', 'user.email=margin@example.invalid', 'commit', '-q', '-m', message], {
+  execFileSync('git', ['-c', 'user.name=atlas', '-c', 'user.email=atlas@example.invalid', 'commit', '-q', '-m', message], {
     cwd: root,
     stdio: 'ignore',
     env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
@@ -446,7 +446,7 @@ function spawnCli(args) {
 function serverUrl(run) {
   const found = new Promise((resolve, reject) => {
     const check = () => {
-      const match = /^margin: (\S+)$/m.exec(run.stderr());
+      const match = /^atlas: (\S+)$/m.exec(run.stderr());
       if (match) {
         resolve(match[1]);
       }
@@ -462,7 +462,7 @@ function serverUrl(run) {
 
 // ---- the overview document (lib/overview.mjs) ------------------------------------------------
 
-const OVERVIEW_ROOT = path.join(os.tmpdir(), 'margin-overview-root');
+const OVERVIEW_ROOT = path.join(os.tmpdir(), 'atlas-overview-root');
 
 function overviewFixture(root) {
   return {
@@ -1771,7 +1771,7 @@ const CASES = [
     const others = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\n');
     assert(others.includes('link.txt'), 'git does not list the symlink, so the filter is not what drops it');
     assertEqual(listFiles(root, []), ['a.txt', 'sub/b.txt'], 'git listing');
-    const notes = write(root, 'claudedocs/margin/notes.json', '{}\n');
+    const notes = write(root, 'claudedocs/atlas/notes.json', '{}\n');
     assertEqual(listFiles(root, [], [notes]), ['a.txt', 'sub/b.txt'], 'git listing leaves out the notes file');
   })],
   ['reading: refusals and limits', () => withTemp((root) => withTemp((outside) => {
@@ -2227,7 +2227,7 @@ const CASES = [
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramOf({ boxes: [diagramBox('a', { files: ['a.txt', 'gone.txt'] })] }));
     await withDiagramServer(async ({ port, host, root, file, finished }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const noToken = await request(port, { target: '/api/diagram', headers: { host } });
       assert(noToken.status === 403, `the diagram without the token got ${noToken.status}`);
       const served = await request(port, { target: '/api/diagram', headers });
@@ -2251,7 +2251,7 @@ const CASES = [
       assertEqual(fs.readdirSync(root), ['a.txt'], 'files under the root after a diagram session');
     }, { document, files: ['a.txt'] });
     await withServer(async ({ port, host }) => {
-      const none = await request(port, { target: '/api/diagram', headers: { host, 'x-margin-token': TOKEN } });
+      const none = await request(port, { target: '/api/diagram', headers: { host, 'x-atlas-token': TOKEN } });
       assertEqual([none.status, none.json], [404, { error: 'no diagram' }], 'the diagram route on a run without one');
       for (const asset of ['/diagram.js', '/diagram-edit.js', '/diagram-gestures.js', '/diagram-rename.js', '/diagram-diff.js', '/diagram-view.js']) {
         const res = await request(port, { target: asset, headers: { host } });
@@ -2650,7 +2650,7 @@ const CASES = [
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramFixture());
     await withDiagramServer(async ({ port, host, root, file }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const edited = diagramFixture();
       Object.assign(edited.boxes[1], { label: 'skill', x: 400, y: 84 });
       const noToken = await request(port, { method: 'PUT', target: '/api/diagram', headers: { host }, body: { document: edited } });
@@ -2676,7 +2676,7 @@ const CASES = [
     const { checkDiagram } = await loadDiagramModel();
     const document = checkDiagram(diagramFixture());
     await withDiagramServer(async ({ port, host, root, file, finished }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       fs.chmodSync(file, 0o640);
       const unknown = diagramFixture();
       unknown.boxes[0].w = 1;
@@ -2718,12 +2718,12 @@ const CASES = [
       assertEqual(fs.readdirSync(root), ['a.txt'], 'files under the root after the end');
     }, { document, files: ['a.txt'], save: true });
     await withDiagramServer(async ({ port, host, root }) => {
-      const res = await request(port, { method: 'PUT', target: '/api/diagram', headers: { host, 'x-margin-token': TOKEN }, body: { document: diagramFixture() } });
+      const res = await request(port, { method: 'PUT', target: '/api/diagram', headers: { host, 'x-atlas-token': TOKEN }, body: { document: diagramFixture() } });
       assertEqual([res.status, res.json], [404, { error: 'not found' }], 'a save in a diagram session without a writer');
       assertEqual(fs.readdirSync(root), ['a.txt'], 'files under the root without a writer');
     }, { document, files: ['a.txt'] });
     await withServer(async ({ port, host }) => {
-      const res = await request(port, { method: 'PUT', target: '/api/diagram', headers: { host, 'x-margin-token': TOKEN }, body: { document: diagramFixture() } });
+      const res = await request(port, { method: 'PUT', target: '/api/diagram', headers: { host, 'x-atlas-token': TOKEN }, body: { document: diagramFixture() } });
       assertEqual([res.status, res.json], [404, { error: 'not found' }], 'a save in an annotate run');
     });
   }],
@@ -2731,16 +2731,16 @@ const CASES = [
     await withServer(async ({ port, host }) => {
       const noToken = await request(port, { target: '/api/overview', headers: { host } });
       assert(noToken.status === 403, `the overview without the token got ${noToken.status}`);
-      const served = await request(port, { target: '/api/overview', headers: { host, 'x-margin-token': TOKEN } });
+      const served = await request(port, { target: '/api/overview', headers: { host, 'x-atlas-token': TOKEN } });
       assert(served.status === 200, `the overview with the token got ${served.status}`);
       assertEqual(served.json, expectedOverview(OVERVIEW_ROOT), 'the served overview');
-      const session = await request(port, { headers: { host, 'x-margin-token': TOKEN } });
+      const session = await request(port, { headers: { host, 'x-atlas-token': TOKEN } });
       assertEqual(Object.keys(session.json), ['session', 'files', 'changes'], 'session route keys on an overview run');
     }, { overview: checkOverview(overviewFixture(OVERVIEW_ROOT)) });
     await withServer(async ({ port, host }) => {
       const noToken = await request(port, { target: '/api/overview', headers: { host } });
       assert(noToken.status === 403, `the overview route without the token and without an overview got ${noToken.status}`);
-      const none = await request(port, { target: '/api/overview', headers: { host, 'x-margin-token': TOKEN } });
+      const none = await request(port, { target: '/api/overview', headers: { host, 'x-atlas-token': TOKEN } });
       assert(none.status === 404, `the overview route without an overview got ${none.status}`);
       assertEqual(none.json, { error: 'no overview' }, 'the reply without an overview');
     });
@@ -2748,7 +2748,7 @@ const CASES = [
   ["server: candidate notes against the run's overview", async () => {
     const candidate = (id, name) => ({ id, anchor: { kind: 'candidate', name }, body: id });
     await withServer(async ({ port, host, out, session }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const put = await request(port, { method: 'PUT', target: '/api/session', headers, body: { annotations: [candidate('c1', 'split-parsing')] } });
       assert(put.status === 200, `a known candidate note got ${put.status}`);
       assertEqual(session.annotations.map((a) => a.anchor), [{ kind: 'candidate', name: 'split-parsing' }], 'stored anchors after a known candidate note');
@@ -2769,7 +2769,7 @@ const CASES = [
       assert(file.status === 200, `a listed file on an overview run got ${file.status}`);
     }, { overview: checkOverview(overviewFixture(OVERVIEW_ROOT)) });
     await withServer(async ({ port, host, session }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const refused = await request(port, { method: 'PUT', target: '/api/session', headers, body: { annotations: [candidate('c1', 'split-parsing')] } });
       assert(refused.status === 400, `a candidate note without an overview got ${refused.status}`);
       assertEqual(refused.json, { error: 'entry 0: "split-parsing" is not a candidate of this run\'s overview' }, 'the refusal without an overview');
@@ -2781,7 +2781,7 @@ const CASES = [
     const document = checkDiagram(structuredClone(NOTE_DIAGRAM));
     const note = (id, kind, element, label) => ({ id, anchor: { kind, id: element, ...(label === undefined ? {} : { label }) }, body: id });
     await withServer(async ({ port, host, out, session }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const known = [note('b1', 'box', 'cli', 'forged'), note('a1', 'arrow', 'quiet')];
       const put = await request(port, { method: 'PUT', target: '/api/session', headers, body: { annotations: known } });
       assert(put.status === 200, `known box and arrow notes got ${put.status}`);
@@ -2809,7 +2809,7 @@ const CASES = [
       assertEqual([save.status, save.json], [404, { error: 'not found' }], 'a diagram save on an annotate run');
     }, { diagram: document });
     await withServer(async ({ port, host, session }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const refused = await request(port, { method: 'PUT', target: '/api/session', headers, body: { annotations: [note('b1', 'box', 'cli')] } });
       assertEqual([refused.status, refused.json], [400, { error: 'entry 0: "cli" is not a box of this run\'s diagram' }], 'a box note without a diagram');
       assertEqual(session.annotations, [], 'notes after the refusal without a diagram');
@@ -2817,19 +2817,19 @@ const CASES = [
   }],
   ["listing: the run's overview file is never listed", () => withTemp((root) => withTemp((outside) => {
     write(root, 'a.txt', 'a\n');
-    const notes = write(root, 'claudedocs/margin/notes.json', '{}\n');
-    const overview = write(root, 'claudedocs/margin/notes.overview.json', '{}\n');
+    const notes = write(root, 'claudedocs/atlas/notes.json', '{}\n');
+    const overview = write(root, 'claudedocs/atlas/notes.overview.json', '{}\n');
     const away = write(outside, 'overview.json', '{}\n');
     assert(!isRepository(root), `${root} is inside a git repository, so the walk is not what runs`);
-    assertEqual(listFiles(root, []), ['a.txt', 'claudedocs/margin/notes.json', 'claudedocs/margin/notes.overview.json'], 'walk listing with nothing left out');
+    assertEqual(listFiles(root, []), ['a.txt', 'claudedocs/atlas/notes.json', 'claudedocs/atlas/notes.overview.json'], 'walk listing with nothing left out');
     assertEqual(listFiles(root, [], [notes, overview]), ['a.txt'], 'walk listing leaves out the notes and overview files');
     assertEqual(listFiles(root, ['claudedocs'], [notes, overview]), [], 'walk listing of a scope holding only the run files');
-    assertEqual(listFiles(root, [], [notes, away]), ['a.txt', 'claudedocs/margin/notes.overview.json'], 'walk listing with an overview outside the root');
+    assertEqual(listFiles(root, [], [notes, away]), ['a.txt', 'claudedocs/atlas/notes.overview.json'], 'walk listing with an overview outside the root');
     execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
     assertEqual(listFiles(root, [], [notes, overview]), ['a.txt'], 'git listing leaves out the notes and overview files');
   }))],
   ['guards: host, origin and token', () => withServer(async ({ port, host, ended }) => {
-    const token = { 'x-margin-token': TOKEN };
+    const token = { 'x-atlas-token': TOKEN };
     const foreignHost = await request(port, { headers: { host: `localhost:${port}`, ...token } });
     assert(foreignHost.status === 421, `a foreign Host got ${foreignHost.status}`);
     assertEqual(foreignHost.json, { error: 'wrong host' }, 'foreign Host reply');
@@ -2839,7 +2839,7 @@ const CASES = [
     assert(foreignOrigin.status === 403, `a foreign Origin got ${foreignOrigin.status}`);
     const noToken = await request(port, { headers: { host } });
     assert(noToken.status === 403, `a request without the token got ${noToken.status}`);
-    const wrongToken = await request(port, { headers: { host, 'x-margin-token': 'f'.repeat(32) } });
+    const wrongToken = await request(port, { headers: { host, 'x-atlas-token': 'f'.repeat(32) } });
     assert(wrongToken.status === 403, `a request with a wrong token got ${wrongToken.status}`);
     const writeNoToken = await request(port, { method: 'PUT', headers: { host }, body: { overall: 'planted', annotations: [] } });
     assert(writeNoToken.status === 403, `a write without the token got ${writeNoToken.status}`);
@@ -2872,7 +2872,7 @@ const CASES = [
     await withServer(async ({ port, host, root, out, save, finished }) => {
       save();
       assert(JSON.parse(fs.readFileSync(out, 'utf8')).status === 'draft', 'the first save is not a draft');
-      const reply = await request(port, { method: 'POST', target: '/api/cancel', headers: { host, 'x-margin-token': TOKEN }, body: { overall: '  ', annotations: [] } });
+      const reply = await request(port, { method: 'POST', target: '/api/cancel', headers: { host, 'x-atlas-token': TOKEN }, body: { overall: '  ', annotations: [] } });
       assert(reply.status === 200, `cancel got ${reply.status}`);
       assertEqual(reply.json, { ok: true, status: 'cancelled' }, 'cancel reply');
       const doc = await finished();
@@ -2883,14 +2883,14 @@ const CASES = [
     await withServer(async ({ port, host, root, out, save, finished }) => {
       save();
       const note = { id: 'n1', anchor: { kind: 'scope' }, body: 'keep me' };
-      const reply = await request(port, { method: 'POST', target: '/api/cancel', headers: { host, 'x-margin-token': TOKEN }, body: { overall: '', annotations: [note] } });
+      const reply = await request(port, { method: 'POST', target: '/api/cancel', headers: { host, 'x-atlas-token': TOKEN }, body: { overall: '', annotations: [note] } });
       assert(reply.status === 200, `cancel with a note got ${reply.status}`);
       assertEqual(await finished(), { status: 'cancelled', out, annotations: 1, rounds: 0, root, scope: [] }, 'result document with a note');
       const kept = JSON.parse(fs.readFileSync(out, 'utf8'));
       assert(kept.status === 'cancelled' && kept.annotations.length === 1, `a cancel with a note saved ${JSON.stringify(kept).slice(0, 200)}`);
     });
     await withServer(async ({ port, host, root, out, finished }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const sent = await request(port, { method: 'POST', target: '/api/submit', headers, body: { overall: 'x', annotations: [] } });
       assertEqual(sent.json, { ok: true, round: 1 }, 'a round with only an overall comment');
       const reply = await request(port, { method: 'POST', target: '/api/cancel', headers, body: { overall: ' ', annotations: [] } });
@@ -3091,7 +3091,7 @@ const CASES = [
     const redraw = structuredClone(edited);
     redraw.boxes.push({ id: 'agent', label: 'Agent box', kind: 'agent', files: [] });
     await withServer(async ({ port, host, out, session, diagramFile }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const call = (method, target, body) => request(port, { method, target, headers, body });
       const served = await call('GET', '/api/diagram');
       assertEqual([served.json.document, served.json.baseline], [document, document], 'the document and baseline served at the start');
@@ -3164,7 +3164,7 @@ const CASES = [
     const { removeBox } = await loadDiagramEdit();
     const document = checkDiagram(structuredClone(NOTE_DIAGRAM));
     await withServer(async ({ port, host, out, session }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const call = (method, target, body) => request(port, { method, target, headers, body });
       const onCli = { id: 'b1', anchor: { kind: 'box', id: 'cli' }, body: 'split it' };
       const dropped = { id: 'b2', anchor: { kind: 'box', id: 'cli' }, body: 'or drop it' };
@@ -3201,7 +3201,7 @@ const CASES = [
     }, { diagram: document, save: true });
   }],
   ['rounds: a submit keeps the server alive and sends the next round', () => withServer(async ({ port, host, out, ended }) => {
-    const headers = { host, 'x-margin-token': TOKEN };
+    const headers = { host, 'x-atlas-token': TOKEN };
     const submit = (body) => request(port, { method: 'POST', target: '/api/submit', headers, body });
     const one = { id: 'n1', anchor: { kind: 'scope' }, body: 'one' };
     const two = { id: 'n2', anchor: { kind: 'scope' }, body: 'two' };
@@ -3234,7 +3234,7 @@ const CASES = [
     await within(ended, 'the end of the run');
   })],
   ['finish: ends the run with the result document', () => withServer(async ({ port, host, root, out, finished }) => {
-    const headers = { host, 'x-margin-token': TOKEN };
+    const headers = { host, 'x-atlas-token': TOKEN };
     const sent = await request(port, { method: 'POST', target: '/api/submit', headers, body: { annotations: [{ id: 'n1', anchor: { kind: 'scope' }, body: 'one' }] } });
     assertEqual(sent.json, { ok: true, round: 1 }, 'submit reply');
     const reply = await request(port, { method: 'POST', target: '/api/finish', headers });
@@ -3254,7 +3254,7 @@ const CASES = [
     save();
     fs.rmSync(out);
     fs.mkdirSync(out);
-    const reply = await request(port, { method: 'POST', target: '/api/finish', headers: { host, 'x-margin-token': TOKEN } });
+    const reply = await request(port, { method: 'POST', target: '/api/finish', headers: { host, 'x-atlas-token': TOKEN } });
     assert(reply.status === 500 && typeof reply.json?.error === 'string', `a finish whose save failed got ${reply.status} ${reply.text}`);
     let failed = false;
     try {
@@ -3266,7 +3266,7 @@ const CASES = [
   })],
   ['wait: returns on submit and on finish', async () => {
     await withServer(async ({ port, host, url, out, waiting, finished }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const badAfter = await request(port, { target: '/api/wait?after=x', headers });
       assert(badAfter.status === 400, `a wait with a bad after got ${badAfter.status}`);
       assertEqual(badAfter.json, { error: 'bad after: x' }, 'bad after reply');
@@ -3289,7 +3289,7 @@ const CASES = [
     });
     // The `wait` verb end to end: a child is let go only once the server holds its request.
     await withServer(async ({ port, host, url, out, waiting, finished }) => {
-      const headers = { host, 'x-margin-token': TOKEN };
+      const headers = { host, 'x-atlas-token': TOKEN };
       const onSend = spawnCli(['wait', url]);
       try {
         await until(() => waiting() === 1, 'the wait child held on the server');
@@ -3424,7 +3424,7 @@ const CASES = [
     assertEqual(JSON.stringify({ overallReplies: blocked.overallReplies, annotations: blocked.annotations }), before, 'the session after a reply post whose save failed');
   })],
   ['reply: the reply route appends to sent notes only', () => withServer(async ({ port, host, out, finished }) => {
-    const headers = { host, 'x-margin-token': TOKEN };
+    const headers = { host, 'x-atlas-token': TOKEN };
     const post = (body) => request(port, { method: 'POST', target: '/api/reply', headers, body });
     const stored = () => JSON.parse(fs.readFileSync(out, 'utf8'));
     const shape = (replies) => replies?.map(({ body, round }) => ({ body, round }));
@@ -3486,7 +3486,7 @@ const CASES = [
     assertEqual(shape(stored().overallReplies), [{ body: 'summary', round: 1 }], 'overall replies after the end');
   })],
   ['listing: a reply re-lists; a deleted listed file answers 404', () => withServer(async ({ port, host, root, session }) => {
-    const headers = { host, 'x-margin-token': TOKEN };
+    const headers = { host, 'x-atlas-token': TOKEN };
     const listed = async () => (await request(port, { headers })).json.files;
     const put = (annotations) => request(port, { method: 'PUT', headers, body: { annotations } });
     const post = (body) => request(port, { method: 'POST', target: '/api/reply', headers, body });
@@ -3527,7 +3527,7 @@ const CASES = [
     assertEqual(session.annotations.find((a) => a.id === 'a1')?.anchor, { kind: 'file', path: 'a.txt' }, 'a stored anchor after the re-list');
   })],
   ['changes: a held change wait returns on a reply and on the end', () => withServer(async ({ port, host, watching, finished }) => {
-    const headers = { host, 'x-margin-token': TOKEN };
+    const headers = { host, 'x-atlas-token': TOKEN };
     const changesAfter = (after) => request(port, { target: after === undefined ? '/api/changes' : `/api/changes?after=${after}`, headers });
     const post = (body) => request(port, { method: 'POST', target: '/api/reply', headers, body });
     assert((await request(port, { headers })).json.changes === 0, 'a fresh run does not report 0 changes');
@@ -3819,7 +3819,7 @@ const CASES = [
     const assembled = runCli(['assemble', '--measurements', measurements, '--roles', roles, '--explorer', explorer, '--out', out]);
     assert(assembled.status === 0, `assemble exited ${assembled.status}: ${assembled.stdout}`);
     assertEqual(assembled.doc, { status: 'ok', out, files: 4, candidates: 1, dropped: 1, notices: 0 }, 'the assemble document');
-    assertEqual(assembled.stderr, 'margin: assemble: dropped explorer block "stranger": names other/x.ts, which is not in the scope\n', 'assemble stderr');
+    assertEqual(assembled.stderr, 'atlas: assemble: dropped explorer block "stranger": names other/x.ts, which is not in the scope\n', 'assemble stderr');
     const overview = readOverview(out);
     assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(overview.generatedAt), `generatedAt is not toISOString output: ${overview.generatedAt}`);
     const nulls = { kind: null, role: null, exports: null, mixes: null };
@@ -3927,8 +3927,8 @@ const CASES = [
     try {
       const url = await serverUrl(server);
       const port = Number(new URL(url).port);
-      const headers = { host: `127.0.0.1:${port}`, 'x-margin-token': TOKEN };
-      assertEqual(server.stderr(), `margin: ${url}\n  root:    ${repo}\n  diagram: ${file} (1 linked files)\n`, 'the diagram session stderr block');
+      const headers = { host: `127.0.0.1:${port}`, 'x-atlas-token': TOKEN };
+      assertEqual(server.stderr(), `atlas: ${url}\n  root:    ${repo}\n  diagram: ${file} (1 linked files)\n`, 'the diagram session stderr block');
       const served = await request(port, { target: '/api/diagram', headers });
       assertEqual([served.json.file, served.json.root], [file, repo], 'the served diagram file and root');
       assertEqual((await request(port, { headers })).json.files, ['a.txt'], 'the diagram session listing');
@@ -3960,7 +3960,7 @@ const CASES = [
       const run = spawnCli(args);
       try {
         const url = await serverUrl(run);
-        assertEqual(run.stderr(), `margin: ${url}\n  root:    ${root}\n  diagram: ${args[1]} (0 linked files)\n`, `the stderr block of ${args.join(' ')}`);
+        assertEqual(run.stderr(), `atlas: ${url}\n  root:    ${root}\n  diagram: ${args[1]} (0 linked files)\n`, `the stderr block of ${args.join(' ')}`);
         run.child.kill('SIGTERM');
         const exit = await run.exited();
         assert(exit.code === 0, `${args.join(' ')} exited ${exit.code ?? exit.signal} on SIGTERM: ${exit.stdout}`);
@@ -4046,7 +4046,7 @@ const CASES = [
     try {
       const url = await serverUrl(server);
       const port = Number(new URL(url).port);
-      const headers = { host: `127.0.0.1:${port}`, 'x-margin-token': TOKEN };
+      const headers = { host: `127.0.0.1:${port}`, 'x-atlas-token': TOKEN };
       const sent = await request(port, { method: 'POST', target: '/api/submit', headers, body: { annotations: [{ id: 'n1', anchor: { kind: 'scope' }, body: 'one' }] } });
       assertEqual(sent.json, { ok: true, round: 1 }, 'submit reply');
       const alive = await request(port, { headers });
@@ -4129,13 +4129,13 @@ const CASES = [
   ['cli: an overview run serves the document and keeps it out of the listing', () => withTemp(async (dir) => {
     const root = path.join(dir, 'root');
     write(root, 'a.txt', 'a\n');
-    const overviewFile = write(root, 'claudedocs/margin/notes.overview.json', JSON.stringify(overviewFixture(root)));
+    const overviewFile = write(root, 'claudedocs/atlas/notes.overview.json', JSON.stringify(overviewFixture(root)));
     const out = path.join(dir, 'notes.json');
     const server = spawnCli(['annotate', '--root', root, '--out', out, '--overview', overviewFile, '--port', '0', '--token', TOKEN, '--no-open']);
     try {
       const url = await serverUrl(server);
       const port = Number(new URL(url).port);
-      const headers = { host: `127.0.0.1:${port}`, 'x-margin-token': TOKEN };
+      const headers = { host: `127.0.0.1:${port}`, 'x-atlas-token': TOKEN };
       const served = await request(port, { target: '/api/overview', headers });
       assert(served.status === 200, `the overview route got ${served.status}`);
       assertEqual(served.json, expectedOverview(root), 'the served overview');
@@ -4172,7 +4172,7 @@ const CASES = [
       try {
         const url = await serverUrl(server);
         const port = Number(new URL(url).port);
-        const headers = { host: `127.0.0.1:${port}`, 'x-margin-token': TOKEN };
+        const headers = { host: `127.0.0.1:${port}`, 'x-atlas-token': TOKEN };
         await fn({ port, headers, stderr: server.stderr });
         const finish = await request(port, { method: 'POST', target: '/api/finish', headers });
         assertEqual(finish.json, { ok: true, status: 'finished' }, 'finish reply');
@@ -4259,7 +4259,7 @@ const CASES = [
     const broken = write(dir, 'broken.diagram.json', '{');
     const refused = runCli(['annotate', '--root', root, '--out', path.join(dir, 'fresh.json'), '--diagram', broken, '--port', '0', '--no-open']);
     assertErrorDoc(refused, 1, `diagram ${broken}: not valid JSON`, 'a fresh run with an invalid diagram');
-    assert(!refused.stderr.includes('margin: http'), `a refused diagram bound a port: ${refused.stderr}`);
+    assert(!refused.stderr.includes('atlas: http'), `a refused diagram bound a port: ${refused.stderr}`);
     assert(!fs.existsSync(path.join(dir, 'fresh.json')), 'a refused diagram wrote --out');
   })],
 ];

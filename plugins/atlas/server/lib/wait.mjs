@@ -1,6 +1,6 @@
 // Client half of `cli.mjs wait`: parses the URL a run printed on stderr and holds one request
 // to the run's `GET /api/wait` open until the server answers — when the next round is sent or
-// the run ends. One request, never polling. The token travels only in the `x-margin-token`
+// the run ends. One request, never polling. The token travels only in the `x-atlas-token`
 // header, and only to the 127.0.0.1 origin the URL names.
 
 import http from 'node:http';
@@ -43,7 +43,7 @@ export function waitForRound({ url, after }) {
       }
     };
     const unreachable = (code) => settle(reject, new RunError(`server unreachable at ${origin}: ${code ?? 'connection closed'}`, 1));
-    const req = http.get(target, { headers: { 'x-margin-token': token }, agent: false }, (res) => {
+    const req = http.get(target, { headers: { 'x-atlas-token': token }, agent: false }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('aborted', () => unreachable());

@@ -46,7 +46,7 @@ export function readStored(out) {
     throw new RunError(`${out} exists but is not valid JSON (${err.message}); fix it or pass another --out`, 1);
   }
   if (!parsed || !Array.isArray(parsed.annotations)) {
-    throw new RunError(`${out} exists but is not a margin notes file (no annotations array); move it aside or pass another --out`, 1);
+    throw new RunError(`${out} exists but is not an atlas notes file (no annotations array); move it aside or pass another --out`, 1);
   }
   return parsed;
 }

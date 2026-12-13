@@ -145,7 +145,7 @@ async function annotate(argv) {
   const root = resolve(values.root ?? (typeof stored?.root === 'string' ? stored.root : process.cwd()));
   const scopeArgs = values.scope.length > 0 ? values.scope : Array.isArray(stored?.scope) ? stored.scope : [];
   const scope = scopeArgs.map((raw) => scopePath(root, raw));
-  const out = resolve(values.out ?? join(root, 'claudedocs', 'margin', `${stamp()}.json`));
+  const out = resolve(values.out ?? join(root, 'claudedocs', 'atlas', `${stamp()}.json`));
   const diagramFile = values.diagram !== undefined ? resolve(values.diagram) : typeof stored?.diagram === 'string' ? resolve(stored.diagram) : null;
   const read = diagramFile ? readDiagram(diagramFile) : null;
   const document = read ? read.document : null;
@@ -187,7 +187,7 @@ async function annotate(argv) {
         // The first draft is written only once the port is bound, so a failed bind leaves
         // nothing behind.
         save();
-        process.stderr.write(`margin: ${run.url}\n  root:  ${root}\n  scope: ${scopeText} (${files.length} files)\n  notes: ${out}\n${diagramLine}`);
+        process.stderr.write(`atlas: ${run.url}\n  root:  ${root}\n  scope: ${scopeText} (${files.length} files)\n  notes: ${out}\n${diagramLine}`);
       },
     },
   );
@@ -294,7 +294,7 @@ function writeOutput(file, text) {
 
 function printWarnings(verb, warnings) {
   for (const warning of warnings) {
-    process.stderr.write(`margin: ${verb}: ${warning}\n`);
+    process.stderr.write(`atlas: ${verb}: ${warning}\n`);
   }
 }
 
@@ -373,7 +373,7 @@ async function diagramSession(values, raw) {
     {
       noOpen: values['no-open'],
       announce: (run) => {
-        process.stderr.write(`margin: ${run.url}\n  root:    ${root}\n  diagram: ${file} (${files.length} linked files)\n`);
+        process.stderr.write(`atlas: ${run.url}\n  root:    ${root}\n  diagram: ${file} (${files.length} linked files)\n`);
       },
     },
   );

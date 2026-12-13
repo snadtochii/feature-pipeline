@@ -86,7 +86,7 @@ async function api(method, url, body) {
   try {
     res = await fetch(url, {
       method,
-      headers: { 'x-margin-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-atlas-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (cause) {

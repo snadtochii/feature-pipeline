@@ -236,7 +236,7 @@ export function startServer({ port, token: givenToken, session, files: initialFi
       if (req.method === 'GET' && STATIC[url.pathname]) {
         return await sendStatic(res, STATIC[url.pathname]);
       }
-      if (url.pathname.startsWith('/api/') && req.headers['x-margin-token'] !== token) {
+      if (url.pathname.startsWith('/api/') && req.headers['x-atlas-token'] !== token) {
         return sendJson(res, { error: 'missing or wrong token' }, 403);
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {
