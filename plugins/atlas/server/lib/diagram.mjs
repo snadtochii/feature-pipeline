@@ -3,19 +3,23 @@
 // already canonical. Every refusal is a `RunError` with exit 1, so `cli.mjs` stays the only
 // place that exits; the model stays free of Node so the viewer can load it too. `linkedFiles`
 // is a diagram session's listing (CONTRACT §10), `runListing` an `annotate` run's,
-// `diagramSessionInputs` everything a diagram session reads before its port is bound
-// (CONTRACT §1), `diagramWriter` the save of a diagram session or an `annotate` run and the
+// `diagramRoot` the root of a diagram session or a `diagram --check`, `diagramSessionInputs`
+// everything a diagram session reads before its port is bound (CONTRACT §1), `checkEvidence`
+// `diagram --check`'s reading of the files arrows cite (CONTRACT §15), `diagramWriter` the save of a diagram session or an `annotate` run and the
 // re-read of a file the agent redrew, and `restoreBaseline` a resumed run's round starting file.
-// `diffDiagrams` is the shared change model a Send records (CONTRACT §6), re-exported so
-// `cli.mjs` hands it to the server without importing `ui/`.
+// `diffDiagrams` is the shared change model a Send records (CONTRACT §6), and `compareDiagrams`
+// and `modeDocument` the comparison a `--against` run projects (CONTRACT §18), re-exported so
+// `cli.mjs` reaches them without importing `ui/`.
 
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DiagramViolation, checkDiagram, serializeDiagram } from '../../ui/diagram.js';
-import { gitRoot, listFiles, listPaths } from './files.mjs';
+import { gitRoot, listFiles, listPaths, readSource } from './files.mjs';
+import { countLines } from './measure.mjs';
 import { RunError, writeAtomic } from './session.mjs';
 
 export { diffDiagrams } from '../../ui/diagram-diff.js';
+export { compareDiagrams, modeDocument } from '../../ui/diagram-compare.js';
 
 export const MAX_DIAGRAM_BYTES = 2 * 1024 * 1024;
 
@@ -174,19 +178,79 @@ function isDirectory(dir) {
   }
 }
 
-// `givenRoot` is the resolved --root, or undefined: then the git top level of the diagram file's
-// directory, else that directory. `file` and the root are real paths, so the own-file exclusion
-// compares like with like.
+// The real path of the root of a diagram session or a `diagram --check` (CONTRACT §1).
+// `givenRoot` is the resolved --root, or undefined: then the git top level of the directory of
+// `realFile`, the diagram file's real path, else that directory.
+export function diagramRoot(realFile, givenRoot) {
+  if (givenRoot === undefined) {
+    return realpathSync(gitRoot(dirname(realFile)) ?? dirname(realFile));
+  }
+  if (!isDirectory(givenRoot)) {
+    throw new RunError(`root ${givenRoot} is not a directory`, 1);
+  }
+  return realpathSync(givenRoot);
+}
+
+// `file` and the root are real paths, so the own-file exclusion compares like with like.
 export function diagramSessionInputs(file, givenRoot) {
   const { document, text } = readDiagram(file);
   const real = realpathSync(file);
-  let root;
-  if (givenRoot === undefined) {
-    root = realpathSync(gitRoot(dirname(real)) ?? dirname(real));
-  } else if (isDirectory(givenRoot)) {
-    root = realpathSync(givenRoot);
-  } else {
-    throw new RunError(`root ${givenRoot} is not a directory`, 1);
-  }
+  const root = diagramRoot(real, givenRoot);
   return { document, text, file: real, root, files: linkedFiles(root, document, [real]) };
+}
+
+// A comparison session's inputs (CONTRACT §1): `file`, the proposed document, read and checked
+// before `against`, the current one; one root resolved from `file`; and the listing of the files
+// either document links, with both diagram files left out.
+export function comparisonSessionInputs(file, against, givenRoot) {
+  const { document } = readDiagram(file);
+  const current = readDiagram(against).document;
+  const real = realpathSync(file);
+  const realAgainst = realpathSync(against);
+  const root = diagramRoot(real, givenRoot);
+  const linked = [...document.boxes, ...current.boxes].flatMap((box) => box.files);
+  return { document, file: real, root, files: listPaths(root, linked, [real, realAgainst]), against: { file: realAgainst, document: current } };
+}
+
+function readCited(root, path) {
+  let source;
+  try {
+    source = readSource(root, path);
+  } catch (err) {
+    return { error: err?.code ?? err?.message };
+  }
+  if (source === null || source.binary) {
+    return source;
+  }
+  return { lines: countLines(source.text) };
+}
+
+// `diagram --check`'s evidence rule (CONTRACT §15): each evidence entry of a checked `document`,
+// arrow by arrow and entry by entry, has its file read under `root` by the reading rules
+// (CONTRACT §10), each distinct path once, and its line within that file. The first entry that
+// fails is a RunError with exit 1, labelled with `file` as `readDiagram` labels its refusals.
+export function checkEvidence(file, root, document) {
+  const label = `diagram ${file}`;
+  const cited = new Map();
+  document.arrows.forEach((arrow, i) => {
+    (arrow.evidence ?? []).forEach((entry, j) => {
+      const loc = `arrows[${i}].evidence[${j}]`;
+      if (!cited.has(entry.file)) {
+        cited.set(entry.file, readCited(root, entry.file));
+      }
+      const source = cited.get(entry.file);
+      if (source === null) {
+        throw new RunError(`${label}: ${loc}.file ${entry.file} is not found under ${root}`, 1);
+      }
+      if (source.error !== undefined) {
+        throw new RunError(`${label}: ${loc}.file ${entry.file} could not be read (${source.error})`, 1);
+      }
+      if (source.binary) {
+        throw new RunError(`${label}: ${loc}.file ${entry.file} is refused (${source.reason})`, 1);
+      }
+      if (entry.line > source.lines) {
+        throw new RunError(`${label}: ${loc}.line ${entry.line} is past the end of ${entry.file} (${source.lines} lines)`, 1);
+      }
+    });
+  });
 }
