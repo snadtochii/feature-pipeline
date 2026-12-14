@@ -6,8 +6,9 @@ output, the exit codes, resume, the notes-file schema, the anchor rule, the HTTP
 their guards, the file-listing and reading rules, the seam between the skill and the
 server, the self-test, the overview document, the overview data verbs that produce it, the
 diagram document with the `diagram` verb that checks it, shows it, compiles it to its Mermaid
-projection and compares a proposed one with the current one, and the graph file with
-the `graph` verb that writes it. The implementation under `server/` and `ui/` is private and may change without
+projection and compares a proposed one with the current one, the graph file with
+the `graph` verb that writes it, and the `fold`, `facts` and `fit` verbs that compute the
+architecture skill's module map, facts table and Fit count from it. The implementation under `server/` and `ui/` is private and may change without
 changing this file. Header comments in `server/` and `ui/` explain mechanics only; where one
 restates a fact this file fixes and disagrees with it, this file governs.
 
@@ -27,6 +28,9 @@ node <plugin-root>/server/cli.mjs wait <url> [--after <n>]
 node <plugin-root>/server/cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
 node <plugin-root>/server/cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 node <plugin-root>/server/cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
+node <plugin-root>/server/cli.mjs fold --graph <file> --fold <file> --out <file>
+node <plugin-root>/server/cli.mjs facts --root <dir> [--scope <path>]... --diagram <file> --out <file>
+node <plugin-root>/server/cli.mjs fit --graph <file> --sites <file>
 node <plugin-root>/server/cli.mjs diagram --check <file> [--root <dir>]
 node <plugin-root>/server/cli.mjs diagram --mermaid <file> --out <file> [--against <file>] [--root <dir>]
 node <plugin-root>/server/cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <token>] [--no-open]
@@ -37,7 +41,7 @@ node <plugin-root>/server/cli.mjs --self-test
 | Part | Meaning |
 |---|---|
 | `<plugin-root>` | The installed `atlas` plugin directory. The skill runs it as `${CLAUDE_PLUGIN_ROOT}`. |
-| `annotate`, `wait`, `measure`, `graph`, `assemble`, `diagram` | The six verbs. `wait`, `measure`, `graph`, `assemble` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has four forms: `diagram --check <file>` checks the file and the evidence its arrows cite, `diagram --mermaid <file> --out <file>` checks it the same way and writes its Mermaid projection (§17) — with `--against <file>`, the projection of a comparison (§18) —, `diagram <file>` with neither flag starts a diagram session, and `diagram <file> --against <file>` starts a comparison session (§18). |
+| `annotate`, `wait`, `measure`, `graph`, `assemble`, `fold`, `facts`, `fit`, `diagram` | The nine verbs. `wait`, `measure`, `graph`, `assemble`, `fold`, `facts`, `fit` and `diagram` are recognised only as the first argument, and their positional arguments must be exactly the verb — `wait <url>` for `wait`, `diagram <file>` for `diagram`. Otherwise the first positional argument must be `annotate`; further positional arguments are ignored. `diagram` has four forms: `diagram --check <file>` checks the file and the evidence its arrows cite, `diagram --mermaid <file> --out <file>` checks it the same way and writes its Mermaid projection (§17) — with `--against <file>`, the projection of a comparison (§18) —, `diagram <file>` with neither flag starts a diagram session, and `diagram <file> --against <file>` starts a comparison session (§18). |
 | flags | §4. |
 | `--self-test` | Runs the self-test (§12) instead of a review. It takes no verb and no other argument; given with anything else it is a bad invocation (§3). |
 
@@ -92,6 +96,22 @@ gives in place of the explorer output — builds the overview document of §13 f
 checks it, and writes it to `--out`. It then prints the assemble document (§2) and
 exits 0. The file it writes is the one `annotate --overview` reads.
 
+`fold` validates its arguments (§3), reads the graph file, which must hold its collapsed graph
+(§16), and the fold file, builds the module map from them (§19), and writes it to `--out` in
+canonical form (§15). It then prints the fold document (§2) and exits 0. It binds no port, reads
+nothing but its two input files, and writes nothing but `--out`.
+
+`facts` validates its arguments (§3), reads and checks the diagram file (§15), lists and
+measures the files under the scope as `measure` does (§10, §14), builds the diagram's facts table
+(§19) and writes it to `--out`. It then prints the facts document (§2) and exits 0. It binds no
+port, reads what `measure` reads and the diagram file, and writes nothing but `--out`.
+
+`fit` validates its arguments (§3), reads the graph file, which must hold its collapsed graph
+(§16), and the sites file, counts the sites against the graph (§19), prints the fit document (§2)
+and exits 0. It binds no port and writes nothing; it reads its two input files and, under the
+graph's root, each site's file under the reading rules (§10), and tests each new file and its
+folder for existence.
+
 `diagram --check` validates its arguments (§3), reads and checks the diagram file (§15),
 resolves the root by the diagram session's rule below, reads each file an arrow cites as
 evidence under the reading rules (§10) and checks that the cited line is in it (§15), prints
@@ -133,7 +153,7 @@ comparison session document (§2) and exits 0. It writes nothing.
 ## §2 Output rules
 
 **stdout** carries exactly one JSON document on every handled exit, with two-space
-indentation and one trailing newline, and nothing else. It has one of twelve shapes.
+indentation and one trailing newline, and nothing else. It has one of fifteen shapes.
 
 The result document, on exit 0 from `annotate`, printed once, when the run ends, with its keys
 in this order:
@@ -200,6 +220,40 @@ The assemble document, on exit 0 from `assemble`, with its keys in this order:
 | `candidates` | The number of candidates kept. |
 | `dropped` | The number of explorer blocks dropped (§14). |
 | `notices` | The number of notices. |
+
+The fold document, on exit 0 from `fold`, with its keys in this order:
+
+| Key | Value |
+|---|---|
+| `status` | `ok`. |
+| `out` | The absolute path of the module map written (§19). |
+| `boxes`, `arrows` | The number of boxes and arrows in it. |
+| `arrows_line` | The line of the map's text, counted from 1, on which `"arrows"` begins: the lines above it hold the groups and the boxes with their file lists. |
+| `needs_text` | One `{"from", "to", "count"}` per arrow the fold file gives no text, in the map's arrow order: it has the label `imports` and an empty `why`. `[]` when every arrow has text. |
+| `cycles` | One `{"boxes", "unnamed"}` per cycle among the boxes (§19): its members' labels, and the arrows between two of them whose `why` does not name every member, each `<from> -> <to>`. `[]` without a cycle. |
+
+The facts document, on exit 0 from `facts`, with its keys in this order:
+
+| Key | Value |
+|---|---|
+| `status` | `ok`. |
+| `out` | The absolute path of the facts table written (§19). |
+| `boxes` | The number of rows: the diagram's boxes. |
+| `churn` | `git` or `null`, as in the measure document. |
+| `not_measured` | The files the boxes list that the measurement does not, in box order; `[]` when there is none. |
+
+The fit document, on exit 0 from `fit`, with its keys in this order:
+
+| Key | Value |
+|---|---|
+| `status` | `ok`. |
+| `sites` | One `{"at", "where", "what"}` per site and then per new file, in the sites file's order: `at` is `<path>:<line>` for a site and `<path> (new)` for a new file, `where` its placement (§19), and `what` as given. |
+| `modules_touched` | The modules the placements touch (§19), each once, in the order first touched. |
+| `outside` | The paths placed outside the scope, in order. |
+| `candidates` | The new module candidates, each once, in the order first placed. |
+| `dependencies` | One `{"from", "to", "result"}` per new dependency, in order, `result` its result (§19). |
+| `tests` | One `{"module", "files"}` per touched graph module: the number of test files that import it (§19). |
+| `scoped` | `true` when the graph's scope is other than `["."]`, so `tests` counts only the test files in the scope; `false` otherwise. |
 
 The diagram document, on exit 0 from `diagram --check`, with its keys in this order:
 
@@ -293,16 +347,17 @@ rest of the block is for the human; a caller may show it but does not parse it. 
 are written, they print one line per warning, `atlas: <verb>: <warning>` — a skipped or
 unparseable `tsconfig.json` for `measure` and `graph`, a dropped explorer block or a roles field set to
 `null` for `assemble` (§14). The lines are for the human; a caller may show them but does not
-parse them. A refused run prints none. `diagram --check` and `diagram --mermaid` print nothing
+parse them. A refused run prints none. `facts` prints `measure`'s warnings the same way, as
+`atlas: facts: <warning>`. `fold`, `fit`, `diagram --check` and `diagram --mermaid` print nothing
 on stderr.
 
 ## §3 Exit codes
 
 | Code | Meaning | Document |
 |---|---|---|
-| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure`, `graph` and `assemble`: their files were written. `diagram --check`: the file passed the check (§15). `diagram --mermaid`: the file passed the check and `--out` was written; with `--against`, both files passed it and `--out` was written. A diagram session or a comparison session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, graph, assemble, diagram, Mermaid, comparison's Mermaid, diagram session, comparison session, or self-test |
-| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure` and `graph`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `diagram`: the file is refused (§15) — with `--against`, either file, the reason naming the file refused as `diagram <file>: …` —, or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` and `diagram --mermaid` also when an evidence entry is refused (§15, "Evidence on disk"); `diagram --mermaid` also when `--out` cannot be written (`could not write <file>: <code>`); a diagram session and a comparison session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
-| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `graph`: another positional argument, a missing or empty `--root` or `--out` (`graph needs --<flag>`, `bad --<flag>: empty`), a `--depth` that is not a whole number of 1 or more written in decimal digits without a leading zero, or that is above 2^53 − 1 (`bad --depth: <value>`), or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `diagram`: no `<file>` or another positional argument, `--check` and `--mermaid` given together (`--check and --mermaid are exclusive`), `--check` given a value or given together with `--port`, `--token`, `--no-open` or `--against` (`--check takes no flag but --root`), `--mermaid` given a value or given together with `--port`, `--token` or `--no-open` (`--mermaid takes no flag but --root, --out and --against`), `--out` given without `--mermaid` (`--out belongs to --mermaid`), an empty `<file>` (`bad <file>: empty`), an empty `--against` (`bad --against: empty`), an `--against` that names the same file as `<file>` — the same resolved path, or an existing path reaching the same file through a link or another spelling (`bad --against: same file as <file>`), with `--mermaid` a missing or empty `--out` (`diagram needs --out`, `bad --out: empty`), an empty `--root` (`bad --root: empty`), with `--mermaid` an `--out` that names the same file as `<file>` (`bad --out: same file as <file>`) or as `--against` (`bad --out: same file as --against`), by the same test, or, in a diagram session or a comparison session, a `--port` or `--token` refused as for `annotate`. | Error |
+| `0` | `annotate`: the run ended — Finish (`finished`), Cancel (`cancelled`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). `wait`: a round was sent or the run ended. `measure`, `graph` and `assemble`: their files were written. `fold` and `facts`: `--out` was written. `fit`: the count was printed. `diagram --check`: the file passed the check (§15). `diagram --mermaid`: the file passed the check and `--out` was written; with `--against`, both files passed it and `--out` was written. A diagram session or a comparison session: it ended — Finish (`finished`), or `SIGINT` / `SIGTERM` after the port was bound (`interrupted`). Or every self-test case passed (§12). | Result, wait, measure, graph, assemble, fold, facts, fit, diagram, Mermaid, comparison's Mermaid, diagram session, comparison session, or self-test |
+| `1` | The run could not proceed: the `--out` file is refused on resume (§5), no files are listed under the scope (§10), the `--overview` file is refused (§13), the diagram file — named by `--diagram` or recorded in the resumed file — is refused (§15), the port cannot be bound (`could not listen on port <n>: <code>`), or the end of the run cannot save the notes file. `wait`: the server is unreachable — the connection is refused, or it drops before the reply ends (`server unreachable at <origin>: <code>`) — or it answers with an error (`wait: <status> <error>`). `measure` and `graph`: no files are listed under the scope (`no files under <scope>`), or an output cannot be written (`could not write <file>: <code>`). `assemble`: the measurement file is refused (§14), the assembled document fails the shape check of §13 (`assembled overview: <violation>`), it is above 2 MiB once serialised (`overview <out>: <x.y> MB is above the 2 MB overview limit`), or `--out` cannot be written. `fold` and `fit`: the graph file is refused (`graph <file>: <reason>` — not found, not a regular file, unreadable, not valid JSON, or not the shape of §16 with its collapsed graph, `no collapsed graph: run graph with --depth`), the fold or sites file is refused the same way (`fold <file>: <reason>`, `sites <file>: <reason>`), or the fold or the count finds problems, one per line of the reason (§19); `fold` also when `--out` cannot be written. `facts`: the diagram file is refused (§15), no files are listed under the scope (`no files under <scope>`), or `--out` cannot be written. `diagram`: the file is refused (§15) — with `--against`, either file, the reason naming the file refused as `diagram <file>: …` —, or its `--root` is not a directory (`root <dir> is not a directory`); `diagram --check` and `diagram --mermaid` also when an evidence entry is refused (§15, "Evidence on disk"); `diagram --mermaid` also when `--out` cannot be written (`could not write <file>: <code>`); a diagram session and a comparison session also when the port cannot be bound (`could not listen on port <n>: <code>`). Or a self-test case failed (§12). | Error |
+| `2` | The invocation is wrong: an unknown flag, a flag missing its value or given a value it does not take, a missing or different verb, `--self-test` given with any other argument, a `--port` whose `Number()` value is not an integer from 0 to 65535 (§4), a `--token` outside its class (§4), an empty `--overview` or `--diagram` (§4), or a scope path — given by `--scope` or read from a resumed file — that resolves outside the root. For `wait`: no URL or another positional argument, a URL that is not a run URL (§4), or an `--after` that is not a whole number of decimal digits. For `measure`: another positional argument, a missing or empty `--root`, `--out` or `--hotspots` (`measure needs --<flag>`, `bad --<flag>: empty`), a `--hotspots` that names the same file as `--out`, or a `--scope` outside the root. For `graph`: another positional argument, a missing or empty `--root` or `--out` (`graph needs --<flag>`, `bad --<flag>: empty`), a `--depth` that is not a whole number of 1 or more written in decimal digits without a leading zero, or that is above 2^53 − 1 (`bad --depth: <value>`), or a `--scope` outside the root. For `assemble`: another positional argument, a missing or empty `--measurements` or `--out`, an empty `--roles` or `--explorer`, or an `--explorer-unavailable` given together with `--explorer` (`--explorer and --explorer-unavailable are exclusive`), holding a control character such as a line break (`bad --explorer-unavailable: not one line`), or blank once trimmed and stripped of one trailing `.` (`bad --explorer-unavailable: empty`). For `fold`: another positional argument, a missing or empty `--graph`, `--fold` or `--out` (`fold needs --<flag>`, `bad --<flag>: empty`), or an `--out` that names the same file as `--graph` or `--fold` — the same resolved path, or an existing path reaching the same file (`bad --out: same file as --<flag>`). For `facts`: another positional argument, a missing or empty `--root`, `--diagram` or `--out`, an `--out` that names the same file as `--diagram` by the same test, or a `--scope` outside the root. For `fit`: another positional argument, or a missing or empty `--graph` or `--sites`. For `diagram`: no `<file>` or another positional argument, `--check` and `--mermaid` given together (`--check and --mermaid are exclusive`), `--check` given a value or given together with `--port`, `--token`, `--no-open` or `--against` (`--check takes no flag but --root`), `--mermaid` given a value or given together with `--port`, `--token` or `--no-open` (`--mermaid takes no flag but --root, --out and --against`), `--out` given without `--mermaid` (`--out belongs to --mermaid`), an empty `<file>` (`bad <file>: empty`), an empty `--against` (`bad --against: empty`), an `--against` that names the same file as `<file>` — the same resolved path, or an existing path reaching the same file through a link or another spelling (`bad --against: same file as <file>`), with `--mermaid` a missing or empty `--out` (`diagram needs --out`, `bad --out: empty`), an empty `--root` (`bad --root: empty`), with `--mermaid` an `--out` that names the same file as `<file>` (`bad --out: same file as <file>`) or as `--against` (`bad --out: same file as --against`), by the same test, or, in a diagram session or a comparison session, a `--port` or `--token` refused as for `annotate`. | Error |
 
 `annotate`'s checks run in this order, and the first failure is the one reported: arguments
 and verb, then `--port`, then `--token`, then an empty `--overview`, then an empty
@@ -337,6 +392,20 @@ Every one of them happens before its one write, so a refused run leaves an exist
 file exactly as it was. A roles file or explorer output that is missing or unreadable
 is not a refusal (§14).
 
+`fold`'s checks run in this order: its arguments parse, its positional arguments are exactly
+`fold`, `--graph`, `--fold` and `--out` are each given and non-empty, `--out` names neither
+input, then the graph file, the fold file and the fold's problems. Every one of them happens
+before its one write, so a refused run leaves an existing `--out` file exactly as it was.
+
+`facts`'s checks run in this order: its arguments parse, its positional arguments are exactly
+`facts`, `--root`, `--diagram` and `--out` are each given and non-empty, `--out` is not
+`--diagram`, then the scope paths, the diagram file and the listing. Every one of them happens
+before its one write.
+
+`fit`'s checks run in this order: its arguments parse, its positional arguments are exactly
+`fit`, `--graph` and `--sites` are each given and non-empty, then the graph file, the sites file
+and the count's problems.
+
 `diagram`'s checks run in this order: its arguments parse, its positional arguments are
 exactly `diagram` and one `<file>`, `--check` and `--mermaid` are not given together, neither
 is given with `--port`, `--token` or `--no-open`, `--check` is not given with `--against`,
@@ -368,9 +437,9 @@ value. A flag other than `--scope` given twice keeps its last value.
 | `--out <file>` | `<root>/claudedocs/atlas/<stamp>.json` | The notes file. `<stamp>` is the start time in UTC as `YYYY-MM-DDTHH-MM-SS`. A relative value resolves against the working directory. When the file exists, the run is a resume (§5). Missing parent directories are created on the first save. |
 | `--overview <file>` | none | An overview document (§13), served at `GET /api/overview` (§8). A relative value resolves against the working directory. The file is read and checked once, when the run starts and before the port is bound; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The file is never listed (§10). It applies on a fresh run and on a resume alike, and the notes file does not record it. |
 | `--diagram <file>` | none | A diagram file (§15), shown on the viewer's Diagram tab and served at `GET /api/diagram` (§8); the human's edits are saved to it as they are made, except while a round is out (`PUT /api/diagram`, §8), each round records its structural changes (§6), and its boxes and arrows take notes (§7). A relative value resolves against the working directory, and its diagram paths are relative to the run's root (§15). The file is read and checked once, when the run starts and before the listing; a refused file exits 1 and writes nothing (§3), and an empty value exits 2. The files its boxes link join the listing, and the file itself is never listed (§10). The notes file records its path (§6), and a resume reapplies it unless `--diagram` is given (§5). |
-| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§19). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
+| `--port <n>` | `0` | An integer from 0 to 65535 after the value is converted with JavaScript's `Number()`: an empty or all-whitespace value becomes `0`, and `1e3` and `0x10` are accepted as `1000` and `16` (§20). `0` lets the operating system assign a free port; the bound port is the one in the stderr URL. |
 | `--token <token>` | minted | 16 to 128 characters from `[A-Za-z0-9_-]`. When absent, the server mints 32 lowercase hexadecimal characters (16 random bytes). Setting it lets a caller know the viewer URL's fragment before the server prints it. |
-| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§19). |
+| `--no-open` | off | Do not open the viewer. Without it, the server opens the URL with the platform opener (`open` on macOS, `start` on Windows, `xdg-open` elsewhere). An opener that starts and fails is ignored, since the URL is on stderr; an opener command that is not installed ends the run with exit 1 and no stdout document, after the draft is saved and the stderr block is printed (§20). |
 
 **`wait`** takes one positional argument and one flag:
 
@@ -557,7 +626,7 @@ Each note has exactly these fields; any other field on a note or on its anchor i
 
 | Field | Value |
 |---|---|
-| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§19). |
+| `id` | A string. A note that arrives without one gets a fresh UUID when the server accepts it; the viewer mints UUIDs for the notes it creates. It is the identity a later write revises the note by. Ids are not checked for uniqueness: a write or a resumed file may hold two notes with one id, and both are kept; a later write then revises each note carrying that id from the last stored note with it (§20). |
 | `anchor` | Where the note sits, by kind (below). |
 | `intent` | `change` or `question`. Any other value becomes `change`. |
 | `body` | The human's text. Required: a note without a string `body` is rejected. The server accepts an empty string; the viewer does not create empty notes. |
@@ -613,7 +682,7 @@ now to detect drift.
 **Saves carry the whole list.** A write that includes `annotations` replaces the list of
 unsent notes: a stored unsent note whose `id` is absent from the write is deleted, and a note
 whose `id` matches no stored note is a new note and goes through the checks above. A new note
-that fails them is left out of the list, and the write still answers `{"ok": true}` (§19) —
+that fails them is left out of the list, and the write still answers `{"ok": true}` (§20) —
 except a new `candidate`, `box` or `arrow` note whose anchor fails the anchor rule: a
 `candidate` whose `name` is not the `name` of a candidate in the run's overview, a `box` whose
 `id` is not the `id` of a box in the run's diagram, or an `arrow` whose `id` is not the `id` of
@@ -759,7 +828,7 @@ keeps the previous listing, and one that finds no files is served as an empty li
 - Either way, only regular files present on disk are listed. A symbolic link is never listed,
   and so never read, and the walk never descends into one. A scope path whose leading part is
   a linked directory is not resolved: git lists nothing beneath it, while the walk lists the
-  files beneath it even when they lie outside the root (§19). Reading still refuses them.
+  files beneath it even when they lie outside the root (§20). Reading still refuses them.
 - The run's own notes file (§6), the overview file `--overview` names (§13) and the run's
   diagram file (§4) are never listed, whatever their paths, so the notes file's first save
   under the root leaves the listing unchanged. The exclusion compares root-relative path text,
@@ -853,7 +922,7 @@ its graph (§16), under these same rules.
    first; a 400
    `diagram <file>: <reason>` is fixed and sent once more. A 400 or 500
    applied nothing and may be sent again; a request whose outcome is unknown is not sent
-   again, since a repeat appends twice (§19, retried replies). A 409 means the run has ended
+   again, since a repeat appends twice (§20, retried replies). A 409 means the run has ended
    → step 9. Otherwise step 5, with `<n>` that round.
 8. **Finish.** When the human ends the review in the session rather than in the viewer, the
    skill calls `POST /api/finish` (§8) with the run's token, and starts no further wait.
@@ -1042,7 +1111,21 @@ module of a file at each depth, and the fold — an edge inside a module dropped
 seven sites keeping five evidence entries, two sites on one line counted twice and cited once,
 two cycles beside an acyclic tail, fan-in and fan-out, a test file's edges and outside sites
 left out and counted, every file a test file, and a 20000-module ring found without
-recursion; and,
+recursion; the fold of §19 — each box's files by the module and test-file rules followed by its
+own, one derived arrow per joined pair in box order with merged evidence and summed count and an
+edge inside one box left out, canonical text, the arrows line with and without arrows, the pairs
+needing text, a cycle with the arrows whose why does not name it, the fold file untouched, each
+problem one line in order, text given twice, an arrow id made twice, twenty-one boxes, a kind the
+shape check refuses, and the size limit; the facts table of §19 — lines and churn summed per box,
+`-` with no churn, fan-in and fan-out over arrows of every basis with a self-arrow ignored, a
+cycle's labels, a `|` escaped, and the files not measured; the count of §19 on a temporary
+directory — each placement, a unit anchored by a site and a new unit, a new file in an existing
+module, each dependency result, two new imports closing a loop only jointly, a run with a scope
+with a site outside it and its test count, each problem one line in order, a binary site, and
+the closed-file rule; `fold`, `facts` and `fit` on a temporary repository — their documents, a
+map that passes `diagram --check` in canonical form, a fold file and a sites file with problems,
+a graph file without its collapsed graph, a sites file that is not JSON and a missing diagram
+each exiting 1, the refusals of §3 for each, and nothing written when refused; and,
 against a server on port 0 inside the
 process, the three guards of §9 (the finish, wait, reply and change routes included), a Send
 that keeps the server serving and sends the next round, a Send with nothing to send, Finish
@@ -1579,7 +1662,7 @@ in one; an empty file has none, so every line is past its end.
 
 A graph file holds the import graph of the files under a root and scope, one edge per import
 site, for an agent to read: it is the data a module map is drawn from. `cli.mjs graph` (§1)
-writes it. Nothing under `server/` or `ui/` reads it back, so it has no size limit. Its paths
+writes it; `fold` and `fit` read it back (§19). It has no size limit. Its paths
 are root-relative with `/` separators, as in the listing (§10).
 
 **Nodes.** The nodes are every listed file of a scanned kind (§14, Imports) and every listed
@@ -1915,7 +1998,129 @@ flowchart TB
 Added: green. Removed: red, faded. Changed: amber.
 ````
 
-## §19 Open questions
+## §19 Fold, facts and Fit count
+
+`fold`, `facts` and `fit` are the architecture skill's computations. Each takes the model's
+choices as a JSON file or a diagram and does the counting and drawing the model is never left to
+do by hand. A problem in what the model wrote is one line of the error (exit 1, §3), so every
+problem is reported in one run.
+
+### The fold
+
+**Fold file.** `fold`'s `--fold` file is one JSON object; a missing list is empty and other keys
+are ignored:
+
+| Key | Value |
+|---|---|
+| `groups` | The map's groups, each `{"id", "label"}` as in §15. |
+| `boxes` | One object per box, in the order the map lists them: `id`, `label`, `kind` and an optional `group` as in §15; `modules`, the graph module ids (§16) it stands for; and `files`, root-relative files the graph does not hold, for code of a kind the graph does not scan. |
+| `arrows` | The text of an arrow: `{"from", "to", "label", "why"}`, `from` and `to` box ids. |
+
+**Problems**, in this order: a list that is not an array, or an entry of one that is not an
+object; a box id given twice; a module a box names that the graph does not hold; a module in two
+boxes; a graph module in no box; more than twenty boxes; in a box's `files`, an entry that is
+not a string, a file the graph holds — its module stands for it — or a file listed twice; an
+arrow text naming a box that does not exist, two boxes the graph does not join, or a pair given
+twice; and two pairs whose arrows would take one id.
+
+**The map.** With no problem, `fold` builds the map:
+
+- one box per fold box, in order, its `files` the graph's files that are not test files (§16,
+  Test files) and belong to a module the box names (§16, Modules), in the graph's order, followed
+  by the box's own `files`;
+- one `derived` arrow per ordered pair of distinct boxes that a module edge joins: id
+  `<from>-to-<to>`, the fold file's `label` and `why` for the pair, or the label `imports` and
+  an empty `why` when it gives none; `evidence` the distinct sites of the pair's module edges,
+  sorted by `file` in code-unit order and then by `line`, the first five kept; `count` the sum of
+  their counts. The arrows follow the box order of `from`, then of `to`;
+- `walkthroughs` empty.
+
+The map must pass the shape check of §15, or the one problem is `the module map it builds:
+<violation>`. Its canonical text (§15) above 2 MiB is the problem `too large: the map would be
+<x.y> MB, above the 2 MB diagram limit; its boxes list <n> files`: folding moves files between
+boxes but never lowers their total. Otherwise the canonical text is written to `--out`.
+
+**Cycles.** The fold document's `cycles` are the strongly connected components of the map's
+arrows that hold two or more boxes, by the rule of §16's `cycles` over box ids, each given as its
+members' labels in id order. A cycle's `unnamed` lists each arrow between two of its members
+whose `why` does not contain every member's label, compared without case.
+
+### The facts table
+
+`facts` lists and measures the files under `--root` and the scope as `measure` does (§10, §14),
+with `--out` and `--diagram` left out of the listing, and writes the diagram's facts table to
+`--out`: the line `Numbers are pointers, not verdicts.`, an empty line, and one Markdown table
+with one row per box, in order, ending in a newline:
+
+| Column | Value |
+|---|---|
+| Module | The box's label. |
+| Files | The number of files the box lists. |
+| Lines | The sum of the line counts of its files the measurement lists, a `null` count adding nothing. |
+| Churn | The sum of their churn; `-` when none of them has a number. |
+| Fan-in, Fan-out | The number of distinct other boxes with an arrow into the box, and out of it, of any basis. |
+| Cycle | The labels of the cycle the box is in, by the rule of the fold's cycles over every arrow, joined by `, `; `-` outside a cycle. |
+
+A `|` in a cell is written `\|`.
+
+### The Fit count
+
+**Sites file.** `fit`'s `--sites` file is one JSON object; a missing list is empty and other
+keys are ignored:
+
+| Key | Value |
+|---|---|
+| `sites` | `{"path", "line", "what", "unit"}`: an existing file, a line from 1 that it holds, what the edit there does, and, for a file the graph does not hold, the unit the model read it into. |
+| `new_files` | `{"path", "what", "unit"}`: a file that does not exist yet, what it holds, and its unit when it is of a kind the graph does not scan. |
+| `new_dependencies` | `{"from", "to"}`: the two modules an import the feature adds would join. |
+
+A path is relative to the graph's `root`, with `/` separators and no leading `/` and no empty,
+`.` or `..` segment. A `unit` is trimmed; a blank one is none. A path is outside the scope when
+the graph's `scope` is other than `["."]` and the path is in none of its entries.
+
+**Units and candidates.** A unit is a unit the model read, named by a site or new file that is
+not a test file and not outside the scope. A new module candidate is the module (§16, at the
+graph's depth) of a new file with no unit, not a test file and not outside the scope, that the
+graph does not hold. A unit is anchored when a site names it, or a new file in a folder that
+exists, or at the root, names it.
+
+**Problems**, in this order: a list that is not an array; a site without a usable path, a
+whole `line` of 1 or more and a non-empty `what`; a site in a closed file, by the closed-file
+rule of `references/extraction.md` §3 judged on the last segment; a site whose file does not
+exist (`no file <path>`), that the reading rules of §10 refuse (`cannot read <path>: <reason>`)
+or that has fewer lines than `line`; a site in a file the graph does not hold, not a test file
+and not outside the scope, with no `unit`; a new file without a usable path and a non-empty
+`what`, or one that exists; a `unit` equal to a graph module id or a new module candidate; and a
+new dependency without a string `from` and `to`, with an end that is none of a graph module, a
+new module candidate, a unit or a usable path outside the scope, or with both ends one module.
+
+**Placement.** Each site and then each new file is placed by the first row that applies:
+
+| `where` | When | Module touched |
+|---|---|---|
+| `test file` | The path is a test file (§16). | none |
+| `module <id> (outside the scope)` | The path is outside the scope; `<id>` its module. | `<id> (outside the scope)` |
+| `new module candidate <unit> (read by the model)` | A new file whose unit is not anchored. | `<unit> (new)` |
+| `unit <unit> (read by the model)` | Any other entry with a unit. | `<unit> (read by the model)` |
+| `new module candidate <id>` | A new file whose module `<id>` the graph does not hold. | `<id> (new)` |
+| `module <id>` | Otherwise; `<id>` its module. | `<id>`, a graph module |
+
+**Dependencies.** Each new dependency gets the first result that applies:
+
+- `not checked (<end> is read by the model, and the graph holds none of its imports)`, or
+  `… is outside the scope, …`, when an end is a unit or outside the scope — the end named is the
+  first such;
+- `exists already` when the collapsed graph has the edge;
+- `inside the existing cycle <ids>` when both ends are in one of the collapsed graph's `cycles`,
+  its ids joined by `, `;
+- `closes the cycle <from> -> <path>` when a breadth-first search from `to` reaches `from` over
+  the collapsed graph's edges and every new dependency not `not checked`, `<path>` the shortest
+  path found from `to` to `from`, ids joined by ` -> `; otherwise `no cycle`.
+
+**Tests.** For each graph module a placement touches, the number of distinct test files with a
+file-level edge (§16) into a file of that module that is not a test file.
+
+## §20 Open questions
 
 What this contract leaves undecided, each as a question.
 

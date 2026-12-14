@@ -568,6 +568,23 @@ const loadDiagramCompare = () => import('../../ui/diagram-compare.js');
 const loadDiagramGestures = () => import('../../ui/diagram-gestures.js');
 const loadDiagramCompareView = () => import('../../ui/diagram-compare-view.js');
 const loadGraph = () => import('./graph.mjs');
+const loadFold = () => import('./fold.mjs');
+const loadFacts = () => import('./facts.mjs');
+const loadFit = () => import('./fit.mjs');
+
+// A graph file over five files at depth 2: modules `src`, `src/a`, `src/b` and `src/c`, the
+// cycle src/a, src/b, src/c, and one test file importing src/b.
+async function graphFixture(root) {
+  const { collapseGraph } = await loadGraph();
+  const file = (path, lines) => ({ path, lines, churn: null });
+  const edge = (from, to, line) => ({ from, to, line, specifier: 'x' });
+  const files = [file('src/a/x.ts', 2), file('src/b/y.ts', 2), file('src/c/z.ts', 2), file('src/main.ts', 2), file('tests/y.test.ts', 2)];
+  const edges = [
+    edge('src/a/x.ts', 'src/b/y.ts', 1), edge('src/b/y.ts', 'src/a/x.ts', 1), edge('src/b/y.ts', 'src/c/z.ts', 2), edge('src/c/z.ts', 'src/a/x.ts', 1),
+    edge('src/main.ts', 'src/a/x.ts', 2), edge('src/main.ts', 'src/c/z.ts', 1), edge('tests/y.test.ts', 'src/b/y.ts', 1),
+  ];
+  return { version: 1, root, scope: ['.'], prefix: null, collapsed: collapseGraph({ files, edges, outside: [] }, 2), files, edges, outside: [] };
+}
 
 const tick =() => new Promise((resolve) => setImmediate(resolve));
 
@@ -4857,6 +4874,231 @@ const CASES = [
     assertEqual(serialiseGraph(folded), expected, 'the collapsed layout');
     assertEqual(JSON.parse(expected), folded, 'the collapsed round trip');
   }],
+  ['fold: boxes take their modules\' files, arrows merge evidence and sum counts, and the text and cycles left to name', async () => {
+    const { foldGraph } = await loadFold();
+    const { checkDiagram, serializeDiagram } = await loadDiagramModel();
+    const graph = await graphFixture('/r');
+    const fold = {
+      groups: [{ id: 'core', label: 'Core' }],
+      boxes: [
+        { id: 'a', label: 'Alpha', kind: 'module', group: 'core', modules: ['src/a'] },
+        { id: 'b', label: 'Beta', kind: 'module', modules: ['src/b'] },
+        { id: 'rest', label: 'Rest', kind: 'process', modules: ['src/c', 'src'] },
+        { id: 'api', label: 'API', kind: 'module', files: ['api/orders.py'] },
+      ],
+      arrows: [{ from: 'a', to: 'b', label: 'calls', why: 'Part of the cycle alpha, beta, rest.' }],
+    };
+    const map = foldGraph(graph, fold);
+    assertEqual(map.document.boxes, [
+      { id: 'a', label: 'Alpha', kind: 'module', files: ['src/a/x.ts'], group: 'core' },
+      { id: 'b', label: 'Beta', kind: 'module', files: ['src/b/y.ts'] },
+      { id: 'rest', label: 'Rest', kind: 'process', files: ['src/c/z.ts', 'src/main.ts'] },
+      { id: 'api', label: 'API', kind: 'module', files: ['api/orders.py'] },
+    ], 'each box lists its modules\' non-test files, then its own');
+    assertEqual(map.document.arrows, [
+      { id: 'a-to-b', from: 'a', to: 'b', label: 'calls', why: 'Part of the cycle alpha, beta, rest.', basis: 'derived', evidence: [{ file: 'src/a/x.ts', line: 1 }], count: 1 },
+      { id: 'b-to-a', from: 'b', to: 'a', label: 'imports', why: '', basis: 'derived', evidence: [{ file: 'src/b/y.ts', line: 1 }], count: 1 },
+      { id: 'b-to-rest', from: 'b', to: 'rest', label: 'imports', why: '', basis: 'derived', evidence: [{ file: 'src/b/y.ts', line: 2 }], count: 1 },
+      { id: 'rest-to-a', from: 'rest', to: 'a', label: 'imports', why: '', basis: 'derived', evidence: [{ file: 'src/c/z.ts', line: 1 }, { file: 'src/main.ts', line: 2 }], count: 2 },
+    ], 'one derived arrow per joined box pair in box order, an edge inside one box left out');
+    assertEqual(map.document.walkthroughs, [], 'no walkthroughs');
+    assert(map.text === serializeDiagram(checkDiagram(JSON.parse(map.text))), 'the map is written in canonical form');
+    assert(map.text.split('\n')[map.arrowsLine - 1] === '  "arrows": [', `arrowsLine ${map.arrowsLine} is not the arrows line`);
+    assertEqual(map.needsText, [{ from: 'b', to: 'a', count: 1 }, { from: 'b', to: 'rest', count: 1 }, { from: 'rest', to: 'a', count: 2 }], 'the pairs with no text');
+    assertEqual(map.cycles, [{ boxes: ['Alpha', 'Beta', 'Rest'], unnamed: ['b -> a', 'b -> rest', 'rest -> a'] }], 'a cycle and the arrows whose why does not name every member');
+    const bare = foldGraph(graph, { boxes: [{ id: 'all', label: 'All', kind: 'module', modules: ['src', 'src/a', 'src/b', 'src/c'] }] });
+    assertEqual([bare.document.arrows, bare.needsText, bare.cycles], [[], [], []], 'one box: no arrows and no cycles');
+    assert(bare.text.split('\n')[bare.arrowsLine - 1] === '  "arrows": [],', 'arrowsLine names an empty arrows line');
+    assertEqual(fold.boxes[0].modules, ['src/a'], 'the fold file is left untouched');
+  }],
+  ['fold: each problem in a fold file, a map that fails the diagram check, and the size limit', async () => {
+    const { foldGraph } = await loadFold();
+    const graph = await graphFixture('/r');
+    const bad = foldGraph(graph, {
+      groups: [{ id: 'g', label: 'G' }],
+      boxes: [
+        { id: 'a', label: 'A', kind: 'module', modules: ['src/a', 'nope'] },
+        { id: 'a', label: 'A2', kind: 'module', modules: ['src/b'] },
+        { id: 'c', label: 'C', kind: 'module', modules: ['src/b'], files: ['src/c/z.ts', 'x.py', 'x.py', 3] },
+        7,
+      ],
+      arrows: [{ from: 'a', to: 'zz' }, { from: 'c', to: 'a' }, { from: 'a', to: 'b' }, { from: 'a', to: 'b' }, null],
+    });
+    assertEqual(bad.problems, [
+      'boxes[3] is not an object',
+      'arrows[4] is not an object',
+      'box "a": the graph has no module "nope"',
+      'box "a" appears twice',
+      'module "src/b" is in boxes "a" and "c"',
+      'module "src" is in no box',
+      'module "src/c" is in no box',
+      'box "c": the graph holds "src/c/z.ts", so its module stands for it',
+      'file "x.py" is in boxes "c" and "c"',
+      'box "c": a file must be a root-relative path',
+      'arrow "a" to "zz": no such box',
+      'arrow "c" to "a": the graph has no import between these boxes',
+      'arrow "a" to "b": no such box',
+      'arrow "a" to "b": no such box',
+    ], 'every problem, one line each');
+    const pair = [{ id: 'a', label: 'A', kind: 'module', modules: ['src', 'src/a'] }, { id: 'b', label: 'B', kind: 'module', modules: ['src/b', 'src/c'] }];
+    assertEqual(foldGraph(graph, { boxes: pair, arrows: [{ from: 'a', to: 'b', label: 'x', why: '' }, { from: 'a', to: 'b', label: 'y', why: '' }] }).problems, ['arrow "a" to "b": given twice'], 'text given twice');
+    const clash = [{ id: 'a', label: 'A', kind: 'module', modules: ['src'] }, { id: 'b-to-c', label: 'B', kind: 'module', modules: ['src/c'] }, { id: 'a-to-b', label: 'C', kind: 'module', modules: ['src/b'] }, { id: 'c', label: 'D', kind: 'module', modules: ['src/a'] }];
+    assert(foldGraph(graph, { boxes: clash }).problems?.includes('arrow id "a-to-b-to-c" is made twice: rename a box'), 'an arrow id made twice');
+    assertEqual(foldGraph(graph, []).problems, ['the fold file is not a JSON object'], 'an array');
+    assertEqual(foldGraph(graph, { boxes: 'x' }).problems.slice(0, 2), ['boxes is not an array', 'module "src" is in no box'], 'boxes not an array');
+    const many = Array.from({ length: 21 }, (_, i) => ({ id: `b${i}`, label: `B${i}`, kind: 'module', modules: i < 4 ? [['src', 'src/a', 'src/b', 'src/c'][i]] : [] }));
+    assertEqual(foldGraph(graph, { boxes: many }).problems, ['21 boxes: a module map has twenty at most, fold further'], 'twenty-one boxes');
+    const whole = { id: 'w', label: 'W', kind: 'module', modules: ['src', 'src/a', 'src/b', 'src/c'] };
+    assertEqual(foldGraph(graph, { boxes: [{ ...whole, kind: 'blob' }] }).problems, ['the module map it builds: boxes[0].kind is not one of module, process, agent, actor, store, concept, queue, external'], 'a kind the diagram check refuses');
+    const files = Array.from({ length: 40000 }, (_, i) => `generated/${'x'.repeat(40)}/${i}.py`);
+    const large = foldGraph(graph, { boxes: [whole, { id: 'g', label: 'G', kind: 'module', files }] });
+    assert(large.problems.length === 1 && /^too large: the map would be \d+\.\d MB, above the 2 MB diagram limit; its boxes list 40004 files$/.test(large.problems[0]), `the size limit: ${large.problems}`);
+  }],
+  ['facts: lines and churn per box, fan-in, fan-out and cycles over the drawn arrows, and the files not measured', async () => {
+    const { factsTable } = await loadFacts();
+    const { checkDiagram } = await loadDiagramModel();
+    const document = checkDiagram({
+      groups: [],
+      boxes: [
+        { id: 'a', label: 'Alpha', kind: 'module', files: ['a/one.ts', 'a/two.ts'] },
+        { id: 'b', label: 'Be|ta', kind: 'module', files: ['b/x.py'] },
+        { id: 'c', label: 'Gamma', kind: 'store', files: ['c/gone.ts'] },
+        { id: 'd', label: 'Delta', kind: 'concept', files: [] },
+      ],
+      arrows: [
+        { id: 'ab', from: 'a', to: 'b', label: 'calls', why: '' },
+        { id: 'ab2', from: 'a', to: 'b', label: 'reads', why: '', basis: 'inferred' },
+        { id: 'ba', from: 'b', to: 'a', label: 'calls', why: '' },
+        { id: 'bc', from: 'b', to: 'c', label: 'writes', why: '' },
+        { id: 'cc', from: 'c', to: 'c', label: 'loops', why: '' },
+      ],
+      walkthroughs: [],
+    });
+    const files = [{ path: 'a/one.ts', lines: 10, churn: 2 }, { path: 'a/two.ts', lines: 5, churn: 1 }, { path: 'b/x.py', lines: null, churn: null }];
+    assertEqual(factsTable(document, files), {
+      text: [
+        'Numbers are pointers, not verdicts.',
+        '',
+        '| Module | Files | Lines | Churn | Fan-in | Fan-out | Cycle |',
+        '|---|---|---|---|---|---|---|',
+        '| Alpha | 2 | 15 | 3 | 1 | 1 | Alpha, Be\\|ta |',
+        '| Be\\|ta | 1 | 0 | - | 1 | 2 | Alpha, Be\\|ta |',
+        '| Gamma | 1 | 0 | - | 1 | 0 | - |',
+        '| Delta | 0 | 0 | - | 0 | 0 | - |',
+        '',
+      ].join('\n'),
+      notMeasured: ['c/gone.ts'],
+    }, 'the table and the files not measured');
+  }],
+  ['fit: each site placed, new modules and units, each new dependency searched, and the test files per touched module', () => withTemp(async (root) => {
+    const { countFit } = await loadFit();
+    for (const rel of ['src/a/x.ts', 'src/b/y.ts', 'src/c/z.ts', 'src/main.ts', 'tests/y.test.ts']) {
+      write(root, rel, 'one\ntwo\n');
+    }
+    write(root, 'api/orders.py', 'def f():\n    return 1\n');
+    write(root, 'docs/notes.md', 'x\n');
+    const graph = await graphFixture(root);
+    const input = {
+      sites: [
+        { path: 'src/a/x.ts', line: 2, what: 'edit x' },
+        { path: 'api/orders.py', line: 1, what: 'return the column', unit: ' api ' },
+        { path: 'tests/y.test.ts', line: 1, what: 'cover it' },
+      ],
+      new_files: [
+        { path: 'src/d/w.ts', what: 'the writer' },
+        { path: 'svc/new.py', what: 'a new service', unit: 'svc' },
+        { path: 'api/extra.py', what: 'a helper', unit: 'api' },
+        { path: 'src/a/new.ts', what: 'a sibling' },
+      ],
+      new_dependencies: [
+        { from: 'src/c', to: 'src/a', why: '' },
+        { from: 'src/d', to: 'src/c', why: '' },
+        { from: 'api', to: 'src/a', why: '' },
+        { from: 'src/c', to: 'src', why: '' },
+      ],
+    };
+    assertEqual(countFit(graph, input), {
+      sites: [
+        { at: 'src/a/x.ts:2', where: 'module src/a', what: 'edit x' },
+        { at: 'api/orders.py:1', where: 'unit api (read by the model)', what: 'return the column' },
+        { at: 'tests/y.test.ts:1', where: 'test file', what: 'cover it' },
+        { at: 'src/d/w.ts (new)', where: 'new module candidate src/d', what: 'the writer' },
+        { at: 'svc/new.py (new)', where: 'new module candidate svc (read by the model)', what: 'a new service' },
+        { at: 'api/extra.py (new)', where: 'unit api (read by the model)', what: 'a helper' },
+        { at: 'src/a/new.ts (new)', where: 'module src/a', what: 'a sibling' },
+      ],
+      modulesTouched: ['src/a', 'api (read by the model)', 'src/d (new)', 'svc (new)'],
+      outside: [],
+      candidates: ['src/d', 'svc'],
+      dependencies: [
+        { from: 'src/c', to: 'src/a', result: 'exists already' },
+        { from: 'src/d', to: 'src/c', result: 'no cycle' },
+        { from: 'api', to: 'src/a', result: 'not checked (api is read by the model, and the graph holds none of its imports)' },
+        { from: 'src/c', to: 'src', result: 'closes the cycle src/c -> src -> src/c' },
+      ],
+      tests: [{ module: 'src/a', files: 0 }],
+      scoped: false,
+    }, 'the count over the whole root');
+    const inside = countFit(graph, { new_dependencies: [{ from: 'src/a', to: 'src/c' }] });
+    assertEqual(inside.dependencies, [{ from: 'src/a', to: 'src/c', result: 'inside the existing cycle src/a, src/b, src/c' }], 'both ends in one cycle of today');
+    const joint = countFit(graph, { new_files: [{ path: 'lib/k.ts', what: 'k' }], new_dependencies: [{ from: 'src/a', to: 'lib' }, { from: 'lib', to: 'src' }] });
+    assertEqual(joint.dependencies.map((d) => d.result), ['closes the cycle src/a -> lib -> src -> src/a', 'closes the cycle lib -> src -> src/a -> lib'], 'two new imports that close a loop only jointly');
+    const scoped = { ...graph, scope: ['src'] };
+    const outside = countFit(scoped, { sites: [{ path: 'src/b/y.ts', line: 1, what: 'b' }, { path: 'docs/notes.md', line: 1, what: 'doc' }], new_dependencies: [{ from: 'src/b', to: 'docs', why: '' }] });
+    assertEqual([outside.sites.map((s) => s.where), outside.modulesTouched, outside.outside, outside.dependencies[0].result, outside.tests, outside.scoped], [
+      ['module src/b', 'module docs (outside the scope)'],
+      ['src/b', 'docs (outside the scope)'],
+      ['docs/notes.md'],
+      'not checked (docs is outside the scope, and the graph holds none of its imports)',
+      [{ module: 'src/b', files: 1 }],
+      true,
+    ], 'a run with a scope: a site outside it, and the tests into a module');
+    assertEqual(countFit(graph, {}).modulesTouched, [], 'no sites');
+  })],
+  ['fit: each problem in a sites file, and the closed-file rule', () => withTemp(async (root) => {
+    const { countFit, isClosedPath } = await loadFit();
+    write(root, 'src/a/x.ts', 'one\ntwo\n');
+    write(root, 'api/orders.py', 'x\n');
+    write(root, 'prod.secret.ts', 'x\n');
+    fs.writeFileSync(path.join(root, 'blob.ts'), Buffer.from([0, 1, 2]));
+    const graph = await graphFixture(root);
+    const { problems } = countFit(graph, {
+      sites: [
+        { path: 'nope.ts', line: 1, what: 'x' },
+        { path: 'src/a/x.ts', line: 3, what: 'x' },
+        { path: 'api/orders.py', line: 1, what: 'x' },
+        { path: 'prod.secret.ts', line: 1, what: 'x' },
+        { path: 'blob.ts', line: 1, what: 'x' },
+        { path: '../up.ts', line: 1, what: 'x' },
+        { path: 'src/a/x.ts', line: 0, what: 'x' },
+        'nothing',
+      ],
+      new_files: [{ path: 'src/a/x.ts', what: 'x' }, { path: 'z/q.py', what: 'x', unit: 'src/a' }, { path: 'n/new.ts' }],
+      new_dependencies: [{ from: 'src/a', to: 'ghost' }, { from: 'src/a', to: 'src/a' }, { from: 'src/a' }],
+    });
+    assertEqual(problems, [
+      'no file nope.ts',
+      'line past the end src/a/x.ts:3 (2 lines)',
+      'site api/orders.py:1: not in the graph; name the unit the file belongs to in "unit"',
+      'closed file prod.secret.ts: never a site',
+      'cannot read blob.ts: binary file',
+      'site 6: needs a root-relative path, a line from 1 and what',
+      'site 7: needs a root-relative path, a line from 1 and what',
+      'site 8: needs a root-relative path, a line from 1 and what',
+      'exists already src/a/x.ts: list it under sites',
+      'new file 3: needs a root-relative path and what',
+      'unit "src/a" of z/q.py (new): a graph module or a new module candidate has that id; name the unit the model read differently',
+      'no such module "ghost" in new dependency src/a -> ghost: not a graph module, a new module candidate, a unit a site names or a module outside the scope',
+      'new dependency src/a -> src/a: both ends are one module',
+      'new dependency 3: needs from and to',
+    ], 'every problem, one line each');
+    assertEqual(countFit(graph, { sites: {} }).problems, ['sites is not an array'], 'sites not an array');
+    assertEqual(countFit(graph, null).problems, ['the sites file is not a JSON object'], 'not an object');
+    const closed = ['.env', '.env.local', '.envrc', 'prod.env', 'k.pem', 'k.KEY', 'c.p12', 'c.pfx', 'id_rsa', '.npmrc', '.netrc', '.pypirc', '.pgpass', '.git-credentials', 'my-secret.ts', 'Credentials.json', 'deep/dir/.env'];
+    const open = ['.env.example', 'prod.env.sample', 'id_rsa.pub', 'key.ts', 'environment.ts', 'src/secretless/x.ts'];
+    assertEqual(closed.filter(isClosedPath), closed, 'closed files');
+    assertEqual(open.filter(isClosedPath), [], 'files that are not closed');
+  })],
   ['assemble: explorer blocks parsed, malformed ones dropped with their names', () => {
     const good = [
       'name: split-a',
@@ -5135,6 +5377,71 @@ const CASES = [
     const warned = runCli(['graph', '--root', broken, '--out', path.join(dir, 'broken.json')]);
     assert(warned.status === 0, `graph over a broken tsconfig exited ${warned.status}: ${warned.stdout}`);
     assert(/^atlas: graph: tsconfig tsconfig\.json: ignored, it could not be parsed [^\n]*\n$/.test(warned.stderr), `graph stderr over a broken tsconfig: ${JSON.stringify(warned.stderr)}`);
+  })],
+  ['cli: fold, facts and fit print their documents, refuse a fold or sites file with one problem per line, and write nothing when refused', () => withTemp((dir) => {
+    const root = path.join(dir, 'repo');
+    execFileSync('git', ['init', '-q', root], { stdio: 'ignore' });
+    write(root, 'src/a/x.ts', "import { y } from '../b/y';\nexport const x = 1;\n");
+    write(root, 'src/b/y.ts', "import { x } from '../a/x';\nexport const y = 2;\n");
+    write(root, 'src/b/y.test.ts', "import { y } from './y';\n");
+    write(root, 'api/orders.py', 'def f():\n    return 1\n');
+    commitAll(root, 'one', 1);
+    const graphFile = path.join(dir, 'graph.json');
+    const flatFile = path.join(dir, 'flat.json');
+    assert(runCli(['graph', '--root', root, '--out', graphFile, '--depth', '2']).status === 0, 'graph --depth 2');
+    assert(runCli(['graph', '--root', root, '--out', flatFile]).status === 0, 'graph without --depth');
+    const foldFile = write(dir, 'fold.json', JSON.stringify({
+      boxes: [
+        { id: 'a', label: 'Alpha', kind: 'module', modules: ['src/a'] },
+        { id: 'b', label: 'Beta', kind: 'module', modules: ['src/b'] },
+        { id: 'api', label: 'API', kind: 'module', files: ['api/orders.py'] },
+      ],
+      arrows: [{ from: 'a', to: 'b', label: 'calls', why: 'Alpha and Beta import each other.' }],
+    }));
+    const map = path.join(dir, 'module-map.diagram.json');
+    const folded = runCli(['fold', '--graph', graphFile, '--fold', foldFile, '--out', map]);
+    assert(folded.status === 0, `fold exited ${folded.status}: ${folded.stdout}`);
+    assertEqual(folded.doc, {
+      status: 'ok', out: map, boxes: 3, arrows: 2, arrows_line: 8,
+      needs_text: [{ from: 'b', to: 'a', count: 1 }],
+      cycles: [{ boxes: ['Alpha', 'Beta'], unnamed: ['b -> a'] }],
+    }, 'the fold document');
+    assert(runCli(['diagram', '--check', '--root', root, map]).doc?.canonical === true, 'the map passes diagram --check in canonical form');
+    const factsOut = path.join(dir, 'facts.md');
+    const facts = runCli(['facts', '--root', root, '--diagram', map, '--out', factsOut]);
+    assertEqual(facts.doc, { status: 'ok', out: factsOut, boxes: 3, churn: 'git', not_measured: [] }, 'the facts document');
+    assert(fs.readFileSync(factsOut, 'utf8').includes('| Alpha | 1 | 2 | 1 | 1 | 1 | Alpha, Beta |\n'), `the facts table: ${fs.readFileSync(factsOut, 'utf8')}`);
+    const sitesFile = write(dir, 'sites.json', JSON.stringify({ sites: [{ path: 'src/a/x.ts', line: 2, what: 'edit x' }], new_dependencies: [{ from: 'src/a', to: 'src/b' }] }));
+    const fit = runCli(['fit', '--graph', graphFile, '--sites', sitesFile]);
+    assertEqual(Object.keys(fit.doc), ['status', 'sites', 'modules_touched', 'outside', 'candidates', 'dependencies', 'tests', 'scoped'], 'fit document key order');
+    assertEqual([fit.doc.modules_touched, fit.doc.dependencies, fit.doc.tests], [['src/a'], [{ from: 'src/a', to: 'src/b', result: 'exists already' }], [{ module: 'src/a', files: 0 }]], 'the fit document');
+    assert(fit.stderr === '' && folded.stderr === '', 'fold and fit print nothing on stderr');
+
+    const badFold = write(dir, 'bad-fold.json', JSON.stringify({ boxes: [{ id: 'a', label: 'A', kind: 'module', modules: ['src/a', 'nope'] }] }));
+    const before = fs.readFileSync(map);
+    assertErrorDoc(runCli(['fold', '--graph', graphFile, '--fold', badFold, '--out', map]), 1, 'box "a": the graph has no module "nope"\nmodule "src/b" is in no box', 'a fold file with problems');
+    assert(fs.readFileSync(map).equals(before), 'a refused fold rewrote --out');
+    assertErrorDoc(runCli(['fold', '--graph', flatFile, '--fold', foldFile, '--out', map]), 1, `graph ${flatFile}: no collapsed graph: run graph with --depth`, 'a graph file without the collapsed part');
+    assertErrorDoc(runCli(['fit', '--graph', graphFile, '--sites', write(dir, 'broken.json', '{')]), 1, 'not valid JSON', 'a sites file that is not JSON');
+    assertErrorDoc(runCli(['fit', '--graph', graphFile, '--sites', write(dir, 'bad-sites.json', JSON.stringify({ sites: [{ path: 'nope.ts', line: 1, what: 'x' }] }))]), 1, 'no file nope.ts', 'a sites file with a problem');
+    assertErrorDoc(runCli(['facts', '--root', root, '--diagram', path.join(dir, 'missing.json'), '--out', factsOut]), 1, 'not found', 'a missing diagram');
+    for (const [args, code, fragment] of [
+      [['fold', '--fold', foldFile, '--out', map], 2, 'fold needs --graph'],
+      [['fold', '--graph', graphFile, '--out', map], 2, 'fold needs --fold'],
+      [['fold', '--graph', graphFile, '--fold', foldFile], 2, 'fold needs --out'],
+      [['fold', '--graph', graphFile, '--fold', foldFile, '--out', graphFile], 2, 'bad --out: same file as --graph'],
+      [['fold', '--graph', graphFile, '--fold', foldFile, '--out', foldFile], 2, 'bad --out: same file as --fold'],
+      [['fold', 'extra', '--graph', graphFile, '--fold', foldFile, '--out', map], 2, 'usage: cli.mjs fold'],
+      [['facts', '--root', root, '--out', factsOut], 2, 'facts needs --diagram'],
+      [['facts', '--root', root, '--diagram', map, '--out', map], 2, 'bad --out: same file as --diagram'],
+      [['facts', '--root', root, '--scope', '../x', '--diagram', map, '--out', factsOut], 2, 'is outside'],
+      [['fit', '--graph', graphFile], 2, 'fit needs --sites'],
+      [['fit', '--graph=', '--sites', sitesFile], 2, 'bad --graph: empty'],
+      [['fit', '--graph', graphFile, '--sites', sitesFile, '--out', map], 2, "'--out'"],
+    ]) {
+      assertErrorDoc(runCli(args), code, fragment, args.join(' '));
+    }
+    assert(fs.readFileSync(map).equals(before), 'a refused run rewrote the map');
   })],
   ['cli: graph refusals write nothing', () => withTemp((dir) => {
     const root = path.join(dir, 'root');

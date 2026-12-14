@@ -22,7 +22,7 @@ A developer opening a codebase wants its modules, what each is responsible for, 
 depend on each other and the main flows through them, with every claim tied to the code. This
 skill reads the project's intent documents, computes the import graph with `cli.mjs graph`,
 names and folds its modules, and draws a module map whose `derived` arrows come from the graph
-by script, never by hand. It writes the views, a facts table and a write-up under
+by `cli.mjs fold`, never by hand. It writes the views, a facts table and a write-up under
 `claudedocs/atlas/<stamp>/`, checks every diagram before showing it, ends the write-up with
 each shown diagram compiled to Mermaid by `cli.mjs`, prints a text summary, opens the map in the
 viewer and offers to keep copies. That is Show, the skill's first job.
@@ -299,141 +299,40 @@ summary (§11); the box label stays the short name.
      and lists its root-relative files in `files`, read as §3a reads them. A file the graph
      lists belongs to its module, never to `files`.
    - `arrows`: the text of the arrow between two boxes — `label`, the verb, and `why`, what
-     crosses it and why. Only pairs the graph joins; the script draws every such pair, with
-     or without text.
-2. **Build the map.** The script reads the graph file and the fold file and writes
+     crosses it and why. Only pairs the graph joins; `fold` draws every such pair, with or
+     without text.
+2. **Build the map.** `fold` reads the graph file and the fold file and writes
    `<dir>/module-map.diagram.json` in canonical form: one box per fold box, its `files` the
    graph's non-test files in its modules followed by the fold box's own `files`; one `derived`
    arrow per box pair the graph joins, id `<from>-to-<to>`, with the merged evidence and summed
-   count ([evidence.md](../../references/evidence.md) §3). It writes nothing and exits 1 when
-   the fold file has more than twenty boxes, leaves a module out, repeats a module or a file,
-   names a module or box that does not exist, lists in `files` a file the graph holds, or
-   gives text to a pair the graph does not join:
+   count ([evidence.md](../../references/evidence.md) §3). Its rules are
+   [CONTRACT.md](../../CONTRACT.md) §19:
 
    ```bash
-   node -e '
-   const fs = require("fs");
-   const [graphFile, foldFile, outFile] = process.argv.slice(1);
-   const graph = JSON.parse(fs.readFileSync(graphFile, "utf8"));
-   const fold = JSON.parse(fs.readFileSync(foldFile, "utf8"));
-   const g = graph.collapsed;
-   const list = (x) => (Array.isArray(x) ? x : []);
-   const groups = list(fold.groups), boxes = list(fold.boxes), texts = list(fold.arrows);
-   const problems = [], boxOf = new Map(), boxIds = new Set(), moduleIds = new Set(g.modules.map((m) => m.id));
-   for (const b of boxes) {
-     if (boxIds.has(b.id)) { problems.push(`box ${JSON.stringify(b.id)} appears twice`); }
-     boxIds.add(b.id);
-     for (const m of list(b.modules)) {
-       if (!moduleIds.has(m)) { problems.push(`box ${JSON.stringify(b.id)}: the graph has no module ${JSON.stringify(m)}`); }
-       else if (boxOf.has(m)) { problems.push(`module ${JSON.stringify(m)} is in boxes ${JSON.stringify(boxOf.get(m))} and ${JSON.stringify(b.id)}`); }
-       else { boxOf.set(m, b.id); }
-     }
-   }
-   for (const m of g.modules) { if (!boxOf.has(m.id)) { problems.push(`module ${JSON.stringify(m.id)} is in no box`); } }
-   if (boxes.length > 20) { problems.push(`${boxes.length} boxes: a module map has twenty at most, fold further`); }
-   const graphPaths = new Set(graph.files.map((f) => f.path)), ownFile = new Map();
-   for (const b of boxes) {
-     for (const f of list(b.files)) {
-       if (typeof f !== "string") { problems.push(`box ${JSON.stringify(b.id)}: a file must be a root-relative path`); }
-       else if (graphPaths.has(f)) { problems.push(`box ${JSON.stringify(b.id)}: the graph holds ${JSON.stringify(f)}, so its module stands for it`); }
-       else if (ownFile.has(f)) { problems.push(`file ${JSON.stringify(f)} is in boxes ${JSON.stringify(ownFile.get(f))} and ${JSON.stringify(b.id)}`); }
-       else { ownFile.set(f, b.id); }
-     }
-   }
-   const isTest = (p) => { const parts = p.split("/"); const name = parts.pop(); return parts.some((s) => ["__tests__", "__mocks__", "test", "tests", "e2e"].includes(s)) || name.includes(".test.") || name.includes(".spec."); };
-   const moduleOf = (p) => { const dirs = p.split("/").slice(0, -1); return dirs.length === 0 ? "." : dirs.slice(0, g.depth).join("/"); };
-   const filesOf = new Map(boxes.map((b) => [b.id, []])), perModule = new Map();
-   for (const f of graph.files) {
-     if (isTest(f.path)) { continue; }
-     const m = moduleOf(f.path);
-     perModule.set(m, (perModule.get(m) || 0) + 1);
-     if (boxOf.has(m)) { filesOf.get(boxOf.get(m)).push(f.path); }
-   }
-   for (const [f, id] of ownFile) { if (filesOf.has(id)) { filesOf.get(id).push(f); } }
-   for (const m of g.modules) { if ((perModule.get(m.id) || 0) !== m.files) { problems.push(`rule mismatch: module ${JSON.stringify(m.id)}: ${perModule.get(m.id) || 0} files found, the graph counts ${m.files}`); } }
-   const pairs = new Map();
-   for (const e of g.edges) {
-     const from = boxOf.get(e.from), to = boxOf.get(e.to);
-     if (from === undefined || to === undefined || from === to) { continue; }
-     const p = pairs.get(`${from}>${to}`) || { from, to, count: 0, sites: [] };
-     p.count += e.count;
-     p.sites.push(...e.evidence);
-     pairs.set(`${from}>${to}`, p);
-   }
-   const text = new Map();
-   for (const t of texts) {
-     const key = `${t.from}>${t.to}`;
-     if (!boxIds.has(t.from) || !boxIds.has(t.to)) { problems.push(`arrow ${JSON.stringify(t.from)} to ${JSON.stringify(t.to)}: no such box`); }
-     else if (!pairs.has(key)) { problems.push(`arrow ${JSON.stringify(t.from)} to ${JSON.stringify(t.to)}: the graph has no import between these boxes`); }
-     else if (text.has(key)) { problems.push(`arrow ${JSON.stringify(t.from)} to ${JSON.stringify(t.to)}: given twice`); }
-     else { text.set(key, t); }
-   }
-   const order = new Map(boxes.map((b, i) => [b.id, i]));
-   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-   const arrows = [...pairs.values()].sort((a, b) => order.get(a.from) - order.get(b.from) || order.get(a.to) - order.get(b.to)).map((p) => {
-     const seen = new Set();
-     const evidence = p.sites.filter((s) => { const k = `${s.file}:${s.line}`; if (seen.has(k)) { return false; } seen.add(k); return true; }).sort((a, b) => cmp(a.file, b.file) || a.line - b.line).slice(0, 5).map((s) => ({ file: s.file, line: s.line }));
-     const t = text.get(`${p.from}>${p.to}`);
-     return { id: `${p.from}-to-${p.to}`, from: p.from, to: p.to, label: t ? String(t.label ?? "") : "imports", why: t ? String(t.why ?? "") : "", basis: "derived", evidence, count: p.count };
-   });
-   const arrowIds = new Set();
-   for (const a of arrows) { if (arrowIds.has(a.id)) { problems.push(`arrow id ${JSON.stringify(a.id)} is made twice: rename a box`); } arrowIds.add(a.id); }
-   if (problems.length) { console.log(problems.join("\n")); process.exit(1); }
-   const index = new Map(), low = new Map(), stack = [], onStack = new Set(), cycles = [];
-   let next = 0;
-   const visit = (v) => {
-     index.set(v, next); low.set(v, next); next += 1; stack.push(v); onStack.add(v);
-     for (const a of arrows) {
-       if (a.from !== v) { continue; }
-       if (!index.has(a.to)) { visit(a.to); low.set(v, Math.min(low.get(v), low.get(a.to))); }
-       else if (onStack.has(a.to)) { low.set(v, Math.min(low.get(v), index.get(a.to))); }
-     }
-     if (low.get(v) === index.get(v)) {
-       const c = [];
-       let w;
-       do { w = stack.pop(); onStack.delete(w); c.push(w); } while (w !== v);
-       if (c.length > 1) { cycles.push(c.reverse()); }
-     }
-   };
-   for (const b of boxes) { if (!index.has(b.id)) { visit(b.id); } }
-   const line = (o) => JSON.stringify(o);
-   const block = (k, xs) => (xs.length ? `  "${k}": [\n${xs.map((x) => `    ${line(x)}`).join(",\n")}\n  ]` : `  "${k}": []`);
-   const groupsOut = groups.map((x) => ({ id: x.id, label: x.label }));
-   const boxesOut = boxes.map((b) => Object.assign({ id: b.id, label: b.label, kind: b.kind, files: filesOf.get(b.id) }, b.group === undefined ? {} : { group: b.group }));
-   const out = `{\n${[block("groups", groupsOut), block("boxes", boxesOut), block("arrows", arrows), "  \"walkthroughs\": []"].join(",\n")}\n}\n`;
-   if (Buffer.byteLength(out) > 2097152) { console.log(`too large: the map would be ${(Buffer.byteLength(out) / 1048576).toFixed(1)} MB, above the 2 MB diagram limit; its boxes list ${boxesOut.reduce((s, b) => s + b.files.length, 0)} files`); process.exit(1); }
-   fs.writeFileSync(outFile, out);
-   console.log(`wrote ${outFile}: ${boxesOut.length} boxes, ${arrows.length} arrows; "arrows" begins at line ${out.slice(0, out.indexOf("\n  \"arrows\"")).split("\n").length + 1}`);
-   for (const a of arrows) { if (!text.has(`${a.from}>${a.to}`)) { console.log(`needs text: ${a.from} -> ${a.to} (${a.count} imports)`); } }
-   const labelOf = new Map(boxes.map((b) => [b.id, String(b.label ?? b.id)]));
-   for (const c of cycles) {
-     const labels = c.map((id) => labelOf.get(id)), members = new Set(c);
-     const unnamed = arrows.filter((a) => members.has(a.from) && members.has(a.to) && !labels.every((l) => a.why.toLowerCase().includes(l.toLowerCase())));
-     if (unnamed.length) { console.log(`cycle: ${labels.join(", ")}; name it in the why of ${unnamed.map((a) => `${a.from} -> ${a.to}`).join(", ")}`); }
-   }
-   ' "<dir>/graph.json" "<dir>/fold.json" "<dir>/module-map.diagram.json"
+   node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" fold --graph "<dir>/graph.json" --fold "<dir>/fold.json" --out "<dir>/module-map.diagram.json"
    ```
 
-   - Exit 1 → each line names a problem in the fold file: fix the fold file with `Edit` and run
-     the script again. A line starting `rule mismatch:` is not one: the script's test-file and
-     module rules, restated from [CONTRACT.md](../../CONTRACT.md) §16 (Modules, Test files),
-     no longer agree with the graph's, and no fold edit fixes that. Report the lines as
-     printed, say that the skill's copy of the §16 rules is out of date, and stop: the module
-     map is not drawn.
-   - A line starting `too large:` is not a fold problem either: every box lists its files, so
-     folding moves files between boxes but never lowers their total, and the scope fixes the
-     size. Report the line, say the module map is not drawn, and name narrower paths to run
-     the skill on — the largest graph modules — then stop.
-   - `needs text:` lines → the pair has the placeholder label `imports` and an empty `why`:
-     give it text in the fold file and run the script again.
-   - `cycle:` lines → boxes that import each other round a loop, and the arrows the line names
-     do not yet name the cycle. Every arrow between two boxes of one cycle names the cycle in
-     its `why` by every member's label ("part of the cycle Parser, Lexer, Syntax tree"): add it
-     in the fold file and run the script again. A cycle all of whose arrows name it prints no
-     line; the facts table (§8) and the summary (§11) still list it.
+   - Exit 1 → each line of its `error` names a problem in the fold file — or the fold file
+     itself, `fold <file>: not valid JSON …` — and it wrote nothing: fix the fold file with
+     `Edit` and run `fold` again. Two errors are not fold problems:
+     - `too large:` — every box lists its files, so folding moves files between boxes but
+       never lowers their total, and the scope fixes the size. Report the line, say the module
+       map is not drawn, and name narrower paths to run the skill on — the largest graph
+       modules — then stop.
+     - `graph <file>:` — the graph file is refused. Report it verbatim and stop: the module map
+       is not drawn.
+   - Exit 2 → report its error document verbatim and stop.
+   - Exit 0 → the fold document. Each `needs_text` entry is a pair with the placeholder label
+     `imports` and an empty `why`: give it text in the fold file and run `fold` again.
+   - A `cycles` entry with a non-empty `unnamed` → boxes that import each other round a loop,
+     and the arrows `unnamed` lists do not yet name the cycle. Every arrow between two boxes of
+     one cycle names the cycle in its `why` by every member's label ("part of the cycle Parser,
+     Lexer, Syntax tree"): add it in the fold file and run `fold` again. A cycle with `unnamed`
+     empty needs nothing more; the facts table (§8) and the summary (§11) still list it.
 
-   Run the script until it prints neither. It rewrites the map each time, so §6's arrows and
-   §7's walkthroughs are added only once the fold is settled, and added again after a re-fold.
+   Run `fold` until `needs_text` and every `unnamed` are empty. It rewrites the map each time,
+   so §6's arrows and §7's walkthroughs are added only once the fold is settled, and added again
+   after a re-fold.
 3. **The check.** Every diagram this skill writes or edits passes it before it is shown
    ([views.md](../../references/views.md) §3) — `<diagram>` below is that file. The linked
    files first:
@@ -460,7 +359,7 @@ summary (§11); the box label stays the short name.
    - Exit 0 with `"canonical": false` → rewrite the file in canonical form.
    - Exit 1 → its error document names the first violation; fix it. A `derived` arrow's
      evidence that fails means the code moved since the graph ran: run §3's command again at
-     `<depth>` with `--out "<dir>/graph.json"`, then the fold script — never edit the evidence.
+     `<depth>` with `--out "<dir>/graph.json"`, then `fold` (step 2) — never edit the evidence.
 
    At most five `--check` runs per diagram: the fifth still failing → `rm -f "<diagram>"`, and
    the result says that view is not shown, with the last violation. The rest of the run goes
@@ -468,9 +367,9 @@ summary (§11); the box label stays the short name.
 
 ## §6 What imports cannot show
 
-Before an `Edit` of the module map, `Read` it from the line the fold script's `wrote` line
-names for `"arrows"`: the box lines above it carry every box's file list, and no edit here or
-in §7 touches them. On the model-read path (§3a) no fold script ran: `Read` the whole map.
+Before an `Edit` of the module map, `Read` it from the line the fold document's `arrows_line`
+names: the box lines above it carry every box's file list, and no edit here or in §7 touches
+them. On the model-read path (§3a) `fold` did not run: `Read` the whole map.
 
 Add to `<dir>/module-map.diagram.json`, with `Edit`, the relationships the graph cannot see
 ([extraction.md](../../references/extraction.md) §1): a call through a registry or a table of
@@ -530,57 +429,20 @@ The views come in this order, each checked before it is shown:
 
 ## §8 Facts table
 
-Lines and churn come from `measure`, on both paths, so a box the graph did not draw is
-measured too; fan-in, fan-out and cycles are counted over the drawn arrows of every basis. The
-measurement files go to a temporary directory removed in the same command, whatever the exit:
+`facts` measures the scope as `measure` does, on both paths, so a box the graph did not draw is
+measured too, and counts fan-in, fan-out and cycles over the drawn arrows of every basis
+([CONTRACT.md](../../CONTRACT.md) §19). It writes the table to `<dir>/facts.md`, a working file:
 
 ```bash
-t=$(mktemp -d "${TMPDIR:-/tmp}/atlas-facts.XXXXXX") && { node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" measure --root "<root>" [--scope "<path>" ...] --out "$t/measurements.json" --hotspots "$t/hotspots.txt" > "$t/measure.out" || { cat "$t/measure.out"; false; }; } && node -e '
-const fs = require("fs");
-const [diagramFile, measureFile] = process.argv.slice(1);
-const d = JSON.parse(fs.readFileSync(diagramFile, "utf8"));
-const m = JSON.parse(fs.readFileSync(measureFile, "utf8"));
-const byPath = new Map((Array.isArray(m.files) ? m.files : []).map((f) => [f.path, f]));
-const arrows = d.arrows.filter((a) => a.from !== a.to);
-const labelOf = new Map(d.boxes.map((b) => [b.id, String(b.label ?? b.id)]));
-const index = new Map(), low = new Map(), stack = [], onStack = new Set(), cycleOf = new Map();
-let next = 0;
-const visit = (v) => {
-  index.set(v, next); low.set(v, next); next += 1; stack.push(v); onStack.add(v);
-  for (const a of arrows) {
-    if (a.from !== v) { continue; }
-    if (!index.has(a.to)) { visit(a.to); low.set(v, Math.min(low.get(v), low.get(a.to))); }
-    else if (onStack.has(a.to)) { low.set(v, Math.min(low.get(v), index.get(a.to))); }
-  }
-  if (low.get(v) === index.get(v)) {
-    const c = [];
-    let w;
-    do { w = stack.pop(); onStack.delete(w); c.push(w); } while (w !== v);
-    if (c.length > 1) { for (const x of c) { cycleOf.set(x, c.slice().reverse().map((id) => labelOf.get(id)).join(", ")); } }
-  }
-};
-for (const b of d.boxes) { if (!index.has(b.id)) { visit(b.id); } }
-const cell = (s) => String(s).replace(/\|/g, "\\|");
-console.log("Numbers are pointers, not verdicts.\n");
-console.log("| Module | Files | Lines | Churn | Fan-in | Fan-out | Cycle |");
-console.log("|---|---|---|---|---|---|---|");
-for (const b of d.boxes) {
-  const rows = b.files.map((f) => byPath.get(f)).filter(Boolean);
-  const lines = rows.reduce((s, r) => s + (typeof r.lines === "number" ? r.lines : 0), 0);
-  const churn = rows.some((r) => typeof r.churn === "number") ? rows.reduce((s, r) => s + (typeof r.churn === "number" ? r.churn : 0), 0) : "-";
-  const fanIn = new Set(arrows.filter((a) => a.to === b.id).map((a) => a.from)).size;
-  const fanOut = new Set(arrows.filter((a) => a.from === b.id).map((a) => a.to)).size;
-  console.log(`| ${cell(b.label)} | ${b.files.length} | ${lines} | ${churn} | ${fanIn} | ${fanOut} | ${cell(cycleOf.get(b.id) || "-")} |`);
-}
-const unmeasured = d.boxes.flatMap((b) => b.files.filter((f) => !byPath.has(f)));
-if (unmeasured.length) { console.log(`\nnot measured: ${unmeasured.join(", ")}`); }
-' "<dir>/module-map.diagram.json" "$t/measurements.json"; rc=$?; [ -n "$t" ] && rm -rf "$t"; (exit $rc)
+node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" facts --root "<root>" [--scope "<path>" ...] --diagram "<dir>/module-map.diagram.json" --out "<dir>/facts.md"
 ```
 
-A non-zero exit → report what it printed: `measure`'s error document, or the script's error.
-Lines `atlas: measure: <warning>` → relay them as printed. The table goes into the write-up as
-printed; `not measured:` names files `measure` did not list, which go in the "could not
-establish" list. Churn is `-` outside git.
+- Exit 0 → `Read` `<dir>/facts.md`: the table goes into the write-up as written. The document's
+  `not_measured` names files `measure` did not list, which go in the "could not establish"
+  list. Churn is `-` outside git.
+- Lines `atlas: facts: <warning>` → relay them as printed.
+- Exit 1 or 2 → report its error document verbatim; the write-up's Facts section says the
+  table was not made, and the run goes on.
 
 ## §9 Questions
 
@@ -633,7 +495,7 @@ rm -f "<dir>/<view>.mermaid.md" && node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" d
 - **Module map** — the diagram's path; a table `| Module | Directory | Responsibility | Hides |`
   with the graph modules each box stands for as its directory; what was folded; that its
   Mermaid copy is in the last section.
-- **Facts** — §8's output as printed.
+- **Facts** — `<dir>/facts.md` as written (§8).
 - **Scenarios** — each walkthrough by name, its steps as a numbered list; that its sequence is
   in the last section under the same name.
 - **Crosscutting** and **Decisions** — §7's prose and list.

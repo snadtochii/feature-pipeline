@@ -2,13 +2,15 @@
 // site with its line, the specifiers that resolve to no listed file, and the graph collapsed to
 // one module per folder at a depth. It reads the listed files of a scanned kind and the listed
 // files they import, `tsconfig.json` files at or below the root, and `git` output, and tests
-// Svelte config files for existence.
+// Svelte config files for existence. `readGraphFile` reads a graph file back for `fold` and
+// `fit` (CONTRACT §19), which need its collapsed part.
 
-import { posix } from 'node:path';
+import { isAbsolute, posix } from 'node:path';
 
 import { MAX_EVIDENCE } from '../../ui/diagram.js';
 import { listFiles, readSource } from './files.mjs';
 import { createResolver, isScriptPath } from './imports.mjs';
+import { isObject, readJsonFile } from './inputs.mjs';
 import { countLines, readChurn } from './measure.mjs';
 import { RunError } from './session.mjs';
 
@@ -220,4 +222,55 @@ export function serialiseGraph(document) {
     '}',
   );
   return `${lines.join('\n')}\n`;
+}
+
+const isList = (value, test) => Array.isArray(value) && value.every(test);
+
+function graphProblem(value) {
+  if (!isObject(value)) {
+    return 'not a JSON object';
+  }
+  if (value.version !== 1) {
+    return 'version is not 1';
+  }
+  if (typeof value.root !== 'string' || !isAbsolute(value.root)) {
+    return 'root is not an absolute path';
+  }
+  if (!isList(value.scope, (entry) => typeof entry === 'string')) {
+    return 'scope is not an array of paths';
+  }
+  if (!isList(value.files, (file) => isObject(file) && typeof file.path === 'string')) {
+    return 'files is not an array of objects with a string path';
+  }
+  if (!isList(value.edges, (edge) => isObject(edge) && typeof edge.from === 'string' && typeof edge.to === 'string')) {
+    return 'edges is not an array of objects with a string from and to';
+  }
+  const { collapsed } = value;
+  if (collapsed === undefined) {
+    return 'no collapsed graph: run graph with --depth';
+  }
+  if (!isObject(collapsed) || !Number.isSafeInteger(collapsed.depth) || collapsed.depth < 1) {
+    return 'collapsed.depth is not a whole number of 1 or more';
+  }
+  if (!isList(collapsed.modules, (module) => isObject(module) && typeof module.id === 'string' && Number.isInteger(module.files))) {
+    return 'collapsed.modules is not an array of objects with a string id and a file count';
+  }
+  const ids = new Set(collapsed.modules.map((module) => module.id));
+  const isSite = (site) => isObject(site) && typeof site.file === 'string' && Number.isInteger(site.line);
+  if (!isList(collapsed.edges, (edge) => isObject(edge) && ids.has(edge.from) && ids.has(edge.to) && Number.isInteger(edge.count) && isList(edge.evidence, isSite))) {
+    return 'collapsed.edges is not an array of edges between its modules with a count and evidence';
+  }
+  if (!isList(collapsed.cycles, (cycle) => isList(cycle, (id) => ids.has(id)))) {
+    return 'collapsed.cycles is not an array of lists of its module ids';
+  }
+  return null;
+}
+
+export function readGraphFile(file) {
+  const value = readJsonFile(file, 'graph');
+  const problem = graphProblem(value);
+  if (problem !== null) {
+    throw new RunError(`graph ${file}: ${problem}`, 1);
+  }
+  return value;
 }

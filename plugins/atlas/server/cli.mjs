@@ -7,6 +7,9 @@
 //   cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>
 //   cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]
 //   cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>
+//   cli.mjs fold --graph <file> --fold <file> --out <file>
+//   cli.mjs facts --root <dir> [--scope <path>]... --diagram <file> --out <file>
+//   cli.mjs fit --graph <file> --sites <file>
 //   cli.mjs diagram --check <file> [--root <dir>]
 //   cli.mjs diagram --mermaid <file> --out <file> [--against <file>] [--root <dir>]
 //   cli.mjs diagram <file> [--root <dir>] [--port <n>] [--token <hex>] [--no-open]
@@ -41,6 +44,12 @@
 // per import site, and with --depth the graph collapsed to one module per folder at that depth.
 // All three print one success document on stdout and their warnings on stderr.
 //
+// `fold`, `facts` and `fit` are the architecture skill's computations. `fold` builds a module map
+// from a graph file and the model's fold file and writes it to --out in canonical form. `facts`
+// measures the files under the scope paths and writes the facts table of a module map to --out.
+// `fit` counts a Fit run's sites file against a graph file and writes nothing. A fold file or
+// sites file with problems is refused with one problem per line of the error.
+//
 // `diagram --check` reads and checks one diagram file, reads each file its arrows cite as
 // evidence under --root to check the cited line is in it, prints one document saying whether its
 // text is canonical with its entry counts, and writes nothing. `diagram --mermaid` runs the same
@@ -58,8 +67,8 @@
 // file's directory, else that directory.
 //
 // Exit: 0 the run or the diagram session ended (finished, cancelled or interrupted), the wait
-// returned, the files were written or the diagram passed, 1 could not run or the server was
-// unreachable, 2 bad invocation.
+// returned, the files were written, the count was printed or the diagram passed, 1 could not run,
+// an input file was refused or the server was unreachable, 2 bad invocation.
 // Zero dependencies: Node 22+ built-ins only. Everything under lib/ is private.
 
 import { parseArgs } from 'node:util';
@@ -68,8 +77,12 @@ import { realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assembleOverview, readMeasurement, readOptional, serialiseOverview } from './lib/assemble.mjs';
 import { checkEvidence, compareDiagrams, comparisonSessionInputs, diagramRoot, diagramSessionInputs, diagramWriter, diffDiagrams, modeDocument, readDiagram, restoreBaseline, runListing } from './lib/diagram.mjs';
+import { factsTable } from './lib/facts.mjs';
 import { readSource, revision } from './lib/files.mjs';
-import { buildGraph, serialiseGraph } from './lib/graph.mjs';
+import { countFit } from './lib/fit.mjs';
+import { foldGraph } from './lib/fold.mjs';
+import { buildGraph, readGraphFile, serialiseGraph } from './lib/graph.mjs';
+import { readJsonFile } from './lib/inputs.mjs';
 import { measureScope } from './lib/measure.mjs';
 import { compileComparison, compileMermaid } from './lib/mermaid.mjs';
 import { readOverview } from './lib/overview.mjs';
@@ -81,6 +94,9 @@ const WAIT_USAGE = 'usage: cli.mjs wait <url> [--after <n>]';
 const MEASURE_USAGE = 'usage: cli.mjs measure --root <dir> [--scope <path>]... --out <file> --hotspots <file>';
 const GRAPH_USAGE = 'usage: cli.mjs graph --root <dir> [--scope <path>]... --out <file> [--depth <n>]';
 const ASSEMBLE_USAGE = 'usage: cli.mjs assemble --measurements <file> [--roles <file>] [--explorer <file> | --explorer-unavailable <reason>] --out <file>';
+const FOLD_USAGE = 'usage: cli.mjs fold --graph <file> --fold <file> --out <file>';
+const FACTS_USAGE = 'usage: cli.mjs facts --root <dir> [--scope <path>]... --diagram <file> --out <file>';
+const FIT_USAGE = 'usage: cli.mjs fit --graph <file> --sites <file>';
 const DIAGRAM_USAGE = [
   'usage: cli.mjs diagram --check <file> [--root <dir>]',
   '       cli.mjs diagram --mermaid <file> --out <file> [--against <file>] [--root <dir>]',
@@ -89,7 +105,7 @@ const DIAGRAM_USAGE = [
 ].join('\n');
 const USAGE = [
   'usage: cli.mjs annotate --root <dir> [--scope <path>]... [--out <file>] [--overview <file>] [--diagram <file>] [--port <n>] [--token <hex>] [--no-open]',
-  ...[WAIT_USAGE, MEASURE_USAGE, GRAPH_USAGE, ASSEMBLE_USAGE, DIAGRAM_USAGE].map((line) => `       ${line.slice('usage: '.length)}`),
+  ...[WAIT_USAGE, MEASURE_USAGE, GRAPH_USAGE, ASSEMBLE_USAGE, FOLD_USAGE, FACTS_USAGE, FIT_USAGE, DIAGRAM_USAGE].map((line) => `       ${line.slice('usage: '.length)}`),
 ].join('\n');
 
 function writeDoc(doc) {
@@ -393,6 +409,98 @@ function assembleCmd(argv) {
   process.exit(0);
 }
 
+// --out names neither input file: the same resolved path, or an existing path reaching it.
+function distinctOut(out, inputs) {
+  for (const [name, file] of inputs) {
+    if (out === file || sameFile(out, file)) {
+      fail(`bad --out: same file as --${name}`, 2);
+    }
+  }
+}
+
+function refuseProblems(result) {
+  if (result.problems !== undefined) {
+    throw new RunError(result.problems.join('\n'), 1);
+  }
+  return result;
+}
+
+// Checks in order: the arguments parse, the positionals are exactly `fold`, --graph, --fold and
+// --out are each given and non-empty, --out names neither input, then the graph file, the fold
+// file and the fold itself — all before the one write.
+function foldCmd(argv) {
+  const values = parseVerb(argv, 'fold', FOLD_USAGE, {
+    graph: { type: 'string' },
+    fold: { type: 'string' },
+    out: { type: 'string' },
+  });
+  const graphFile = fileFlag(values, 'graph', 'fold', true);
+  const foldFile = fileFlag(values, 'fold', 'fold', true);
+  const out = fileFlag(values, 'out', 'fold', true);
+  distinctOut(out, [['graph', graphFile], ['fold', foldFile]]);
+  const graph = readGraphFile(graphFile);
+  const map = refuseProblems(foldGraph(graph, readJsonFile(foldFile, 'fold')));
+  writeOutput(out, map.text);
+  writeDoc({
+    status: 'ok',
+    out,
+    boxes: map.document.boxes.length,
+    arrows: map.document.arrows.length,
+    arrows_line: map.arrowsLine,
+    needs_text: map.needsText,
+    cycles: map.cycles,
+  });
+  process.exit(0);
+}
+
+// Checks in order: the arguments parse, the positionals are exactly `facts`, --root, --diagram
+// and --out are each given and non-empty, --out is not --diagram, then the scope paths, the
+// diagram file and the listing — all before the one write.
+function factsCmd(argv) {
+  const values = parseVerb(argv, 'facts', FACTS_USAGE, {
+    root: { type: 'string' },
+    scope: { type: 'string', multiple: true, default: [] },
+    diagram: { type: 'string' },
+    out: { type: 'string' },
+  });
+  const root = fileFlag(values, 'root', 'facts', true);
+  const diagramFile = fileFlag(values, 'diagram', 'facts', true);
+  const out = fileFlag(values, 'out', 'facts', true);
+  distinctOut(out, [['diagram', diagramFile]]);
+  const scope = values.scope.map((raw) => scopePath(root, raw));
+  const { document } = readDiagram(diagramFile);
+  const measured = measureScope({ root, scope, ownFiles: [out, diagramFile] });
+  const { text, notMeasured } = factsTable(document, measured.document.files);
+  writeOutput(out, text);
+  printWarnings('facts', measured.warnings);
+  writeDoc({ status: 'ok', out, boxes: document.boxes.length, churn: measured.summary.churn, not_measured: notMeasured });
+  process.exit(0);
+}
+
+// Checks in order: the arguments parse, the positionals are exactly `fit`, --graph and --sites
+// are each given and non-empty, then the graph file, the sites file and the count itself.
+function fitCmd(argv) {
+  const values = parseVerb(argv, 'fit', FIT_USAGE, {
+    graph: { type: 'string' },
+    sites: { type: 'string' },
+  });
+  const graphFile = fileFlag(values, 'graph', 'fit', true);
+  const sitesFile = fileFlag(values, 'sites', 'fit', true);
+  const graph = readGraphFile(graphFile);
+  const count = refuseProblems(countFit(graph, readJsonFile(sitesFile, 'sites')));
+  writeDoc({
+    status: 'ok',
+    sites: count.sites,
+    modules_touched: count.modulesTouched,
+    outside: count.outside,
+    candidates: count.candidates,
+    dependencies: count.dependencies,
+    tests: count.tests,
+    scoped: count.scoped,
+  });
+  process.exit(0);
+}
+
 const SESSION_FLAGS = ['port', 'token', 'no-open'];
 
 // A diagram session (CONTRACT §1): the file is read and checked, the root resolved and the
@@ -604,6 +712,18 @@ async function main(argv) {
     }
     if (argv[0] === 'assemble') {
       assembleCmd(argv);
+      return;
+    }
+    if (argv[0] === 'fold') {
+      foldCmd(argv);
+      return;
+    }
+    if (argv[0] === 'facts') {
+      factsCmd(argv);
+      return;
+    }
+    if (argv[0] === 'fit') {
+      fitCmd(argv);
       return;
     }
     if (argv[0] === 'diagram') {

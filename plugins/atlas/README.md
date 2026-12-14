@@ -129,7 +129,7 @@ documents first — decision records, design documents, the README's structure s
 
 On JavaScript and TypeScript it runs `cli.mjs graph` at the folder depth that gives twenty
 modules or fewer, names each module with one sentence of responsibility and what it hides, and
-builds the module map from the graph file with a script: every import arrow is `derived`, with
+builds the module map from the graph file with `cli.mjs fold`: every import arrow is `derived`, with
 its count and up to five import sites, and the agent never copies a site by hand. What imports
 cannot show — a call through a registry, an event, a spawned command — is added as an
 `asserted` arrow citing the lines that show it, or as an `inferred` one, drawn dashed. On a
@@ -139,7 +139,7 @@ project with no JavaScript or TypeScript the agent reads the code itself, every 
 The views, in order: context, drawn only when there is more than one user or external system;
 the module map, twenty boxes at most — past that, modules are folded and the result says
 which; a facts table of files, lines, churn, fan-in, fan-out and cycles, pointers rather than
-verdicts; two to four scenarios as walkthroughs over the map; crosscutting concepts; and the
+verdicts, written by `cli.mjs facts`; two to four scenarios as walkthroughs over the map; crosscutting concepts; and the
 decisions found, each with its source or marked "reason unknown". Every diagram passes
 `cli.mjs diagram --check`, evidence included, before it is shown, and the result ends with a
 "could not establish" list. After the draft the skill asks at most three questions, each with
@@ -170,8 +170,8 @@ draws or assesses structure: [extraction](references/extraction.md),
 `/atlas:architecture [path ...] --feature <text | file>` asks whether the current structure
 hosts a feature, given as prose or as a file holding a spec or ticket. The skill restates the
 feature as change scenarios — what is added or changed, what must stay true — and lists where
-its edits would land in today's code: path, line, module and what would be edited. A script
-counts those sites against the graph file: the modules touched, whether a new import closes a
+its edits would land in today's code: path, line, module and what would be edited.
+`cli.mjs fit` counts those sites against the graph file: the modules touched, whether a new import closes a
 cycle, and how many test files cover each touched module.
 
 The verdict is one of four, and follows from that list: fits as is; fits with a local change
@@ -292,7 +292,20 @@ file. Script files and the script parts of `.svelte` and `.astro` files are read
 `--depth`, the file also holds the graph collapsed to one module per folder at that depth, with
 a count and up to five evidence sites per module edge, the cycles between modules, and each
 module's fan-in and fan-out; test files are left out of that part. CONTRACT.md §16 specifies
-the file. [CONTRACT.md](CONTRACT.md) specifies the flags, the output documents, the routes —
+the file.
+
+```bash
+node plugins/atlas/server/cli.mjs fold --graph graph.json --fold fold.json --out module-map.diagram.json
+node plugins/atlas/server/cli.mjs facts --root /path/to/repo --scope src --diagram module-map.diagram.json --out facts.md
+node plugins/atlas/server/cli.mjs fit --graph graph.json --sites sites.json
+```
+
+are the architecture skill's computations over that file. `fold` builds the module map from it
+and a fold file naming the boxes, the modules each stands for and the text of the arrows;
+`facts` writes the map's facts table; and `fit` places a Fit run's sites, new files and new
+imports in the graph's modules and searches each import for a cycle. A fold file or sites file
+with problems is refused with one problem per line. CONTRACT.md §19 specifies the three.
+[CONTRACT.md](CONTRACT.md) specifies the flags, the output documents, the routes —
 replies and Finish included — and the exit codes.
 
 ## Notes file

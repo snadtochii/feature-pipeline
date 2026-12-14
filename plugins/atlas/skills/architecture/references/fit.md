@@ -58,116 +58,33 @@ values [SKILL.md](../SKILL.md) §1 and §3 bound.
 
 ## §3 The count
 
-The counts come from a script over the graph file and the sites file, never from the model:
+The counts come from `fit` over the graph file and the sites file, never from the model. Its
+rules are [CONTRACT.md](../../../CONTRACT.md) §19:
 
 ```bash
-node -e '
-const fs = require("fs"), { join } = require("path");
-const [graphFile, sitesFile] = process.argv.slice(1);
-const graph = JSON.parse(fs.readFileSync(graphFile, "utf8"));
-const input = JSON.parse(fs.readFileSync(sitesFile, "utf8"));
-const g = graph.collapsed;
-const list = (x) => (Array.isArray(x) ? x : []);
-const sites = list(input.sites), newFiles = list(input.new_files), deps = list(input.new_dependencies);
-const isTest = (p) => { const parts = p.split("/"); const name = parts.pop(); return parts.some((s) => ["__tests__", "__mocks__", "test", "tests", "e2e"].includes(s)) || name.includes(".test.") || name.includes(".spec."); };
-const moduleOf = (p) => { const dirs = p.split("/").slice(0, -1); return dirs.length === 0 ? "." : dirs.slice(0, g.depth).join("/"); };
-const closed = (p) => { const n = p.split("/").pop(), l = n.toLowerCase(); return ((l.startsWith(".env") || l.endsWith(".env")) && !l.endsWith(".example") && !l.endsWith(".sample")) || [".pem", ".key", ".p12", ".pfx"].some((x) => l.endsWith(x)) || (l.startsWith("id_") && !n.includes(".")) || [".npmrc", ".netrc", ".pypirc", ".pgpass", ".git-credentials"].includes(l) || l.includes("secret") || l.includes("credential"); };
-const usable = (p) => typeof p === "string" && p !== "" && !p.startsWith("/") && !p.split("/").some((s) => s === "" || s === "." || s === "..");
-const problems = [], moduleIds = new Set(g.modules.map((m) => m.id)), graphPaths = new Set(graph.files.map((f) => f.path));
-const perModule = new Map();
-for (const f of graph.files) { if (!isTest(f.path)) { perModule.set(moduleOf(f.path), (perModule.get(moduleOf(f.path)) || 0) + 1); } }
-for (const m of g.modules) { if ((perModule.get(m.id) || 0) !== m.files) { problems.push(`rule mismatch: module ${JSON.stringify(m.id)}: ${perModule.get(m.id) || 0} files found, the graph counts ${m.files}`); } }
-const scope = list(graph.scope).filter((s) => s !== ".");
-const outside = (p) => scope.length > 0 && !scope.some((s) => p === s || p.startsWith(`${s}/`));
-const placed = [];
-const unitOf = (x) => (typeof x.unit === "string" && x.unit.trim() !== "" ? x.unit.trim() : null);
-sites.forEach((s, i) => {
-  if (!s || !usable(s.path) || !Number.isInteger(s.line) || s.line < 1 || typeof s.what !== "string" || s.what === "") { problems.push(`site ${i + 1}: needs a root-relative path, a line from 1 and what`); return; }
-  if (closed(s.path)) { problems.push(`closed file ${s.path}: never a site`); return; }
-  const st = fs.statSync(join(graph.root, s.path), { throwIfNoEntry: false });
-  if (!st || !st.isFile()) { problems.push(`no file ${s.path}`); return; }
-  const text = fs.readFileSync(join(graph.root, s.path), "utf8"), n = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  if (s.line > n) { problems.push(`line past the end ${s.path}:${s.line} (${n} lines)`); return; }
-  if (!graphPaths.has(s.path) && !isTest(s.path) && !outside(s.path) && unitOf(s) === null) { problems.push(`site ${s.path}:${s.line}: not in the graph; name the unit the file belongs to in "unit"`); return; }
-  placed.push({ at: `${s.path}:${s.line}`, path: s.path, what: s.what, unit: graphPaths.has(s.path) ? null : unitOf(s) });
-});
-newFiles.forEach((f, i) => {
-  if (!f || !usable(f.path) || typeof f.what !== "string" || f.what === "") { problems.push(`new file ${i + 1}: needs a root-relative path and what`); return; }
-  if (fs.statSync(join(graph.root, f.path), { throwIfNoEntry: false })) { problems.push(`exists already ${f.path}: list it under sites`); return; }
-  placed.push({ at: `${f.path} (new)`, path: f.path, what: f.what, added: true, unit: unitOf(f) });
-});
-const unitIds = new Set(placed.filter((p) => p.unit !== null && !isTest(p.path) && !outside(p.path)).map((p) => p.unit));
-const candidateIds = new Set(newFiles.filter((f) => f && usable(f.path) && unitOf(f) === null && !isTest(f.path) && !outside(f.path) && !moduleIds.has(moduleOf(f.path))).map((f) => moduleOf(f.path)));
-for (const p of placed) { if (p.unit !== null && (moduleIds.has(p.unit) || candidateIds.has(p.unit))) { problems.push(`unit ${JSON.stringify(p.unit)} of ${p.at}: a graph module or a new module candidate has that id; name the unit the model read differently`); } }
-const dirOf = (path) => path.split("/").slice(0, -1).join("/");
-const anchored = new Set(placed.filter((p) => p.unit !== null && (!p.added || dirOf(p.path) === "" || fs.statSync(join(graph.root, dirOf(p.path)), { throwIfNoEntry: false }))).map((p) => p.unit));
-const newUnit = (p) => p.added && !anchored.has(p.unit);
-const outsideEnd = (end) => !moduleIds.has(end) && !candidateIds.has(end) && !unitIds.has(end);
-deps.forEach((d, i) => {
-  if (!d || typeof d.from !== "string" || typeof d.to !== "string") { problems.push(`new dependency ${i + 1}: needs from and to`); return; }
-  for (const end of [d.from, d.to]) { if (outsideEnd(end) && !(usable(end) && outside(end))) { problems.push(`no such module ${JSON.stringify(end)} in new dependency ${d.from} -> ${d.to}: not a graph module, a new module candidate, a unit a site names or a module outside the scope`); } }
-  if (d.from === d.to) { problems.push(`new dependency ${d.from} -> ${d.to}: both ends are one module`); }
-});
-if (problems.length) { console.log(problems.join("\n")); process.exit(1); }
-const touched = new Map(), outsidePaths = [], candidates = new Set();
-for (const p of placed) {
-  let where;
-  if (isTest(p.path)) { where = "test file"; }
-  else if (outside(p.path)) { where = `module ${moduleOf(p.path)} (outside the scope)`; outsidePaths.push(p.path); touched.set(`${moduleOf(p.path)} (outside the scope)`, false); }
-  else if (p.unit !== null && newUnit(p)) { where = `new module candidate ${p.unit} (read by the model)`; candidates.add(p.unit); touched.set(`${p.unit} (new)`, false); }
-  else if (p.unit !== null) { where = `unit ${p.unit} (read by the model)`; touched.set(`${p.unit} (read by the model)`, false); }
-  else if (p.added && !moduleIds.has(moduleOf(p.path))) { where = `new module candidate ${moduleOf(p.path)}`; candidates.add(moduleOf(p.path)); touched.set(`${moduleOf(p.path)} (new)`, false); }
-  else if (p.added || graphPaths.has(p.path)) { where = `module ${moduleOf(p.path)}`; touched.set(moduleOf(p.path), true); }
-  console.log(`site ${p.at} | ${where} | ${p.what}`);
-}
-console.log(`modules touched: ${touched.size} (${[...touched.keys()].join(", ") || "none"})`);
-if (outsidePaths.length) { console.log(`outside the scope: ${outsidePaths.join(", ")}`); }
-if (candidates.size) { console.log(`new module candidates: ${[...candidates].join(", ")}`); }
-const unchecked = (d) => [d.from, d.to].find((end) => outsideEnd(end) || unitIds.has(end));
-const next = new Map(), today = new Set(g.edges.map((e) => `${e.from}\n${e.to}`));
-for (const e of [...g.edges, ...deps.filter((d) => unchecked(d) === undefined)]) { if (!next.has(e.from)) { next.set(e.from, []); } if (!next.get(e.from).includes(e.to)) { next.get(e.from).push(e.to); } }
-for (const d of deps) {
-  const out = unchecked(d);
-  if (out !== undefined) { console.log(`new dependency ${d.from} -> ${d.to}: not checked (${out} is ${unitIds.has(out) ? "read by the model" : "outside the scope"}, and the graph holds none of its imports)`); continue; }
-  if (today.has(`${d.from}\n${d.to}`)) { console.log(`new dependency ${d.from} -> ${d.to}: exists already`); continue; }
-  const cycle = list(g.cycles).find((c) => c.includes(d.from) && c.includes(d.to));
-  if (cycle) { console.log(`new dependency ${d.from} -> ${d.to}: inside the existing cycle ${cycle.join(", ")}`); continue; }
-  const back = new Map([[d.to, null]]), queue = [d.to];
-  while (queue.length && !back.has(d.from)) { const v = queue.shift(); for (const w of next.get(v) || []) { if (!back.has(w)) { back.set(w, v); queue.push(w); } } }
-  if (!back.has(d.from)) { console.log(`new dependency ${d.from} -> ${d.to}: no cycle`); continue; }
-  const path = [];
-  for (let v = d.from; v !== null; v = back.get(v)) { path.unshift(v); }
-  console.log(`new dependency ${d.from} -> ${d.to}: closes the cycle ${d.from} -> ${path.join(" -> ")}`);
-}
-for (const [id, inGraph] of touched) {
-  if (!inGraph) { continue; }
-  const tests = new Set(graph.edges.filter((e) => isTest(e.from) && !isTest(e.to) && moduleOf(e.to) === id).map((e) => e.from));
-  console.log(`tests into ${id}: ${tests.size} test files${scope.length ? " in the scope" : ""}`);
-}
-' "<dir>/graph.json" "<dir>/sites.json"
+node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" fit --graph "<dir>/graph.json" --sites "<dir>/sites.json"
 ```
 
-- **Exit 1** → each line names a problem in `sites.json`: a site with no file, a line past the
-  end, a closed file, a site in a file the graph does not hold with no `unit`, a `unit` that is
-  the id of a graph module or a new module candidate, a new file that already exists, a
-  dependency end that is not a graph module, a new module candidate, a unit a site names or a
-  module outside the scope.
-  Fix `sites.json` with `Edit` and run the script again, until it exits 0. A line starting
-  `rule mismatch:` is not one: the script's test-file and module rules, restated from
-  [CONTRACT.md](../../../CONTRACT.md) §16 (Modules, Test files) as [SKILL.md](../SKILL.md) §5's
-  fold script restates them, no longer agree with the graph's, and no edit of `sites.json`
-  fixes that. Report the lines as printed, say that the skill's copy of the §16 rules is out of
-  date, and stop.
-- **Exit 0** → the lines the verdict is read from:
-  - `site <path>:<line> | <where> | <what>`, one per site and new file. `<where>` is the graph
-    module; `test file`, listed and counted in no module; `unit <name> (read by the model)`, a
-    file of a kind the graph does not scan, placed in the unit its `unit` names, which counts as
-    a module touched and which the answer says the model placed; `module <id> (outside the
-    scope)`, which counts as a module touched; or `new module candidate <id>`, a new file in a
-    folder no module holds, which is a reason to step up (§4) — `new module candidate <unit>
-    (read by the model)` for a new file that starts a new unit.
-  - `modules touched: <n> (<ids>)`.
-  - `new dependency <from> -> <to>:` one of
+- **Exit 1** → each line of its `error` names a problem in `sites.json` — or the file itself,
+  `sites <file>: not valid JSON …`: a site with no file, a line past the end, a closed file, a
+  file the reading rules refuse, a site in a file the graph does not hold with no `unit`, a
+  `unit` that is the id of a graph module or a new module candidate, a new file that already
+  exists, a dependency end that is not a graph module, a new module candidate, a unit a site
+  names or a module outside the scope. Fix `sites.json` with `Edit` and run `fit` again, until
+  it exits 0. An error starting `graph <file>:` is not one: the graph file is refused. Report it
+  verbatim and stop.
+- **Exit 2** → report its error document verbatim and stop.
+- **Exit 0** → the fit document, which the verdict is read from:
+  - `sites`, one `{"at", "where", "what"}` per site and new file. `where` is `module <id>`, the
+    graph module; `test file`, listed and counted in no module; `unit <name> (read by the
+    model)`, a file of a kind the graph does not scan, placed in the unit its `unit` names,
+    which counts as a module touched and which the answer says the model placed; `module <id>
+    (outside the scope)`, which counts as a module touched; or `new module candidate <id>`, a
+    new file in a folder no module holds, which is a reason to step up (§4) — `new module
+    candidate <unit> (read by the model)` for a new file that starts a new unit.
+  - `modules_touched`, the modules touched; their number is the count. `candidates` lists the
+    new module candidates, and `outside` the paths outside the scope.
+  - `dependencies`, one `{"from", "to", "result"}` per new dependency, `result` one of
     - `no cycle`, or `closes the cycle` followed by the modules it would join into a loop. Each
       is searched over today's edges and every checked new dependency together, so two new
       imports that close a loop only jointly each report it;
@@ -177,9 +94,9 @@ for (const [id, inGraph] of touched) {
     - `not checked (<id> is outside the scope, …)` or `not checked (<id> is read by the model,
       …)`: the graph holds none of that module's imports, so no cycle through it can be
       searched. It goes on the "could not establish" list.
-  - `tests into <id>: <n> test files`, per touched graph module — none for a unit the model
-    read, whose tests §5 looks for with `Glob` and `Grep`: the test files with an import
-    of one of its files. On a run with a scope it ends `in the scope`: the graph lists only the
+  - `tests`, one `{"module", "files"}` per touched graph module: the test files that import it
+    — none for a unit the model read, whose tests §5 looks for with `Glob` and `Grep`: the test
+    files with an import of one of its files. With `scoped` true the graph lists only the
     scope's files, so a test file outside it is not counted (§5, No tests).
 
 **The model-read path.** On [SKILL.md](../SKILL.md) §3a there is no graph file and no script:
@@ -248,10 +165,10 @@ The answer is printed in the terminal. Nothing is written but `graph.json` and `
     change;
   - the assumptions, each with the statements that depend on it;
   - the "could not establish" list.
-- **No tests** — a touched module with `tests into <id>: 0` gets one line at either rung: there
-  are no tests in that area, so deferring a structural change there is riskier, and the tests
-  come first — written before the feature and before any change of structure. When the count
-  ends `in the scope`, first `Grep` the repository's test files outside the scope for an import
+- **No tests** — a touched module whose `tests` entry has `files` 0 gets one line at either
+  rung: there are no tests in that area, so deferring a structural change there is riskier, and
+  the tests come first — written before the feature and before any change of structure. When
+  `scoped` is true, first `Grep` the repository's test files outside the scope for an import
   of the module's files; one found → no such line, and the answer names the test file. A unit
   the model read gets no count: `Glob` and `Grep` for test files that reach its files, and none
   found → the same line.
@@ -270,10 +187,10 @@ ends.
 At rung 2 the answer is a proposal, and a proposal is drawn against the current map. Read
 [proposal.md](../../../references/proposal.md) now, then draw the map by Show's steps:
 [SKILL.md](../SKILL.md) §4 steps 2–4, §5 — the fold file, the map and the check — and §6, with
-`"walkthroughs": []` left as the fold script writes it. On the model-read path, §3a steps 2 and
+`"walkthroughs": []` left as `fold` writes it. On the model-read path, §3a steps 2 and
 3 draw it instead. The result is `<dir>/module-map.diagram.json`.
 
-The map not drawn — `too large:`, `rule mismatch:` or five failed checks → the answer stays at
+The map not drawn — `too large:`, a refused graph file or five failed checks → the answer stays at
 rung 2 in prose: the two shapes, the operations in words, and the write-up of §8 with no
 comparison, saying that no diagram is shown and why. No viewer starts.
 
@@ -296,7 +213,7 @@ comparison, saying that no diagram is shown and why. No viewer starts.
 4. **The check** — [SKILL.md](../SKILL.md) §5 step 3 with `<diagram>` the proposal: the linked
    files, then `diagram --check`, five runs at most. A `derived` arrow whose evidence fails means
    the code moved since the graph ran: run §3's graph command again at `<depth>` with
-   `--out "<dir>/graph.json"`, the fold script, and this section from step 2 — never edit the
+   `--out "<dir>/graph.json"`, `fold`, and this section from step 2 — never edit the
    evidence. The fifth run still failing → no comparison: the write-up gives the operations in
    prose and names the diagram as not shown, and no viewer starts.
 5. **Compile the comparison**:
