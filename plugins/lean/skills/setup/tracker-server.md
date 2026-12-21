@@ -1,6 +1,6 @@
 # Tracker
 
-What `feature-lite` needs to know about this project: where its tickets are, how their state changes, and how work is checked, branched and proven here. Written by `/feature-lite:setup`. Edit it when the project changes.
+What `lean` needs to know about this project: where its tickets are, how their state changes, and how work is checked, branched and proven here. Written by `/lean:setup`. Edit it when the project changes.
 
 ## Tickets
 
@@ -16,7 +16,7 @@ Its spec is the artifact `01-spec.md`, and an epic's is `prd.md`, read with `pip
 
 ## State
 
-Only `/feature-lite:ship` changes a ticket's state, with `pipeline_transition_ticket`: `from` lists the one status the ticket has now, read just before, and `to` is the new one. A ticket already there needs no call. When the call reports a conflict, read the ticket again and decide again.
+Only `/lean:ship` changes a ticket's state, with `pipeline_transition_ticket`: `from` lists the one status the ticket has now, read just before, and `to` is the new one. A ticket already there needs no call. When the call reports a conflict, read the ticket again and decide again.
 
 - **Start**, when work begins or begins again: `in-progress`.
 - **Review**, when its work is in an open pull request, its own or its epic's: `in-review`. Record that pull request's URL on the ticket as `pr_url`, with `pipeline_update_ticket`.

@@ -54,9 +54,9 @@
       "category": "development"
     },
     {
-      "name": "feature-lite",
+      "name": "lean",
       "description": "A lean ticket-to-pull-request pipeline: one implementer per ticket plans, builds, checks and gets reviewed in its own worktree, and each ticket or epic ends at one pull request ready for the owner.",
-      "source": "./plugins/feature-lite",
+      "source": "./plugins/lean",
       "category": "development"
     }
   ]

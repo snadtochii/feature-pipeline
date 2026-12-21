@@ -1,5 +1,5 @@
 {
-  "description": "feature-lite comment ban: refuses a file edit by the feature-lite implementer that adds a code comment or a directive suppressing a type or lint error. A no-op for every other agent and for the main conversation.",
+  "description": "lean comment ban: refuses a file edit by the lean implementer that adds a code comment or a directive suppressing a type or lint error. A no-op for every other agent and for the main conversation.",
   "hooks": {
     "PreToolUse": [
       {

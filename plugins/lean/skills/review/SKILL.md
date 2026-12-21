@@ -10,13 +10,13 @@ Review the branch for `$ARGUMENTS` against its spec and a base, which is the def
 
 Run this from the main conversation: a reviewer's report comes back to the conversation that started it, and a subagent cannot pass a Codex report on.
 
-The **tracker** is the file the project's instructions name for `feature-lite`. With none named, stop and ask the owner to run `/feature-lite:setup`. Fetch a ticket's spec from it. An epic's spec is its `prd.md` with its children's specs, and a child's spec comes with its epic's `prd.md`. The **review folder** is the ticket's or epic's folder, or the folder of a spec file that is no ticket.
+The **tracker** is the file the project's instructions name for `lean`. With none named, stop and ask the owner to run `/lean:setup`. Fetch a ticket's spec from it. An epic's spec is its `prd.md` with its children's specs, and a child's spec comes with its epic's `prd.md`. The **review folder** is the ticket's or epic's folder, or the folder of a spec file that is no ticket.
 
 ## A round
 
 1. **Save the diff.** In the branch's checkout, write `git diff <base>...HEAD` to `review-<n>.diff` in the review folder, without reading it: the reviewers cannot run commands, and the saved diff is kept for later evaluation.
-2. **Start two independent reviewers** in one message. Each gets the brief below and nothing else. One is a `feature-lite:reviewer` subagent described `Reviewer for <ID>`. The other is a Codex child with that title and role `review`, started with T3 Code's `delegate_task` tool aimed at the Codex provider at its default settings, when this conversation has that tool; else a second `feature-lite:reviewer`. A report may arrive later as a message: end your turn if you must, and pass nothing on until both are in.
-3. **Give both reports to the builder**, word for word, each labelled `claude` or `codex`. An implementer subagent gets them by `SendMessage`, told to invoke the `feature-lite:address` skill and whether this is the third round, and answers with its decisions. When you are the builder, invoke that skill yourself.
+2. **Start two independent reviewers** in one message. Each gets the brief below and nothing else. One is a `lean:reviewer` subagent described `Reviewer for <ID>`. The other is a Codex child with that title and role `review`, started with T3 Code's `delegate_task` tool aimed at the Codex provider at its default settings, when this conversation has that tool; else a second `lean:reviewer`. A report may arrive later as a message: end your turn if you must, and pass nothing on until both are in.
+3. **Give both reports to the builder**, word for word, each labelled `claude` or `codex`. An implementer subagent gets them by `SendMessage`, told to invoke the `lean:address` skill and whether this is the third round, and answers with its decisions. When you are the builder, invoke that skill yourself.
 4. **Go again** when the round had an accepted blocking or major finding: a fresh round with new reviewers, whose brief also names `04-review.md`. Three rounds at most.
 
 End by reporting the rounds, the findings by decision, and `open`: each accepted blocking or major finding left unfixed, and whether the last round's fixes went unreviewed.

@@ -24,7 +24,7 @@ const STATES = ['backlog', 'in-progress', 'review', 'done'];
 const TERMINAL = new Set(['done', 'cancelled', 'partial-completion']);
 const TARGETS = { start: ['in-progress', 'in-progress'], review: ['review', 'in-review'], done: ['done', 'done'] };
 const ID = /^[A-Z][A-Z0-9]*-\d+$/;
-const USAGE = 'usage: feature-lite-tracker <start|review|done> <ticket-id> | frontier <epic-id>';
+const USAGE = 'usage: lean-tracker <start|review|done> <ticket-id> | frontier <epic-id>';
 
 class Fail extends Error {
   constructor(message, code = 1) {
