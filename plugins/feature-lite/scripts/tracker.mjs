@@ -219,6 +219,7 @@ function frontier(root, id) {
     status: statusIn(path.join(hit.dir, 'prd.md')),
     dir: hit.dir,
     ready: children.filter((child) => open(child) && child.waiting_on.length === 0).map((child) => child.id),
+    complete: epicTarget(facts) === TARGETS.review,
     children,
     missing: facts.missing,
     warnings: facts.warnings,
@@ -282,7 +283,7 @@ function selfTest() {
     write('backlog/E-1/tasks/E-2/01-spec.md', spec('E-2', 'repos:\n  - api\n'));
     write('backlog/E-1/tasks/E-3/01-spec.md', spec('E-3', 'blocked_by: [E-2, T-1, T-99]\n'));
     let epic = frontier(root, 'E-1');
-    check('frontier', [epic.status, epic.ready, epic.missing], ['backlog', ['E-2'], ['E-4']]);
+    check('frontier', [epic.status, epic.ready, epic.missing, epic.complete], ['backlog', ['E-2'], ['E-4'], false]);
     check('child facts', epic.children.map((child) => [child.id, child.repos, child.waiting_on]), [['E-2', ['api'], []], ['E-3', [], ['E-2', 'T-99']]]);
     fails('epic cannot be started', () => move('E-1', 'start'), /is an epic/);
     fails('frontier of a ticket', () => frontier(root, 'T-1'), /not an epic/);
@@ -295,6 +296,7 @@ function selfTest() {
     move('E-3', 'start');
     check('declared child without a spec keeps the epic in progress', state(move('E-3', 'review')), 'in-progress');
     write('in-progress/E-1/tasks/E-4/01-spec.md', spec('E-4').replace('status: backlog ', 'status: cancelled '));
+    check('a child cancelled by hand completes the frontier', [frontier(root, 'E-1').status, frontier(root, 'E-1').complete], ['in-progress', true]);
     check('all in review or terminal', [state(move('E-3', 'review')), frontier(root, 'E-1').status, frontier(root, 'E-1').ready], ['review', 'in-review', []]);
     check('one done, one in review', state(move('E-2', 'done')), 'review');
     check('all terminal', [state(move('E-3', 'done')), frontier(root, 'E-1').status, at('done/E-1/tasks/E-2/01-spec.md')], ['done', 'done', true]);

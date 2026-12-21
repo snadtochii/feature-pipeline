@@ -30,7 +30,7 @@ feature-lite-tracker frontier <EPIC-ID>    # the epic's children, and the ones r
 
 Each prints JSON with the ticket's new `dir`, or exits non-zero with an `error`, having changed nothing. An epic follows its children and is never moved by name.
 
-`frontier` lists the epic's `children` and the `ready` ones: unfinished, with every blocker landed. A sibling that is `in-review` has landed, because its work is on the integration branch. `missing` lists declared children that have no spec yet.
+`frontier` lists the epic's `children` and the `ready` ones: unfinished, with every blocker landed. A sibling that is `in-review` has landed, because its work is on the integration branch. `missing` lists declared children that have no spec yet. `complete` is true once every declared child is in review or finished and at least one is in review.
 
 ## Checks
 
