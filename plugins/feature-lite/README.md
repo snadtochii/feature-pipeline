@@ -23,6 +23,10 @@ Claude Code only.
 
 The main conversation starts every round's two independent reviewers: Claude and, in T3 Code, Codex; otherwise two Claude reviewers. It passes their reports to the builder, who checks each finding against the code, fixes the real ones and records all of them in `04-review.md`. A blocking or major finding, or one about an acceptance criterion, is fixed or dismissed and never deferred. A fresh round runs whenever the last one had an accepted blocking or major finding, three rounds at most. Each round's diff is saved in the ticket's folder as `review-<n>.diff`.
 
+## Comments
+
+The code a run writes carries no comments. A hook refuses any file edit by the implementer that adds a whole-line comment, and its refusal says where the content belongs instead: in the names, in the commit body or an ADR, or nowhere. It refuses a directive that suppresses a type or lint error the same way, such as `@ts-expect-error`, `eslint-disable` or `noqa`, wherever it sits on the line. A workaround for a dependency gets no exception: its explanation goes in the name of the function that holds it and in the commit body. Only a line that sets up a tool and carries no prose passes: a shebang, `@vitest-environment`, `/// <reference>` and Go's `//go:` lines. Comments a file already has are left alone, and deleting one always passes. The hook reads JavaScript and TypeScript, CSS, HTML and the common compiled and scripting languages. It does not see an ordinary comment after code on the same line, an edit made through a shell command, or `/feature-lite:implement` run in the main conversation, where only the skill's own rule applies.
+
 ## Tracker script
 
 Ticket state changes and an epic's frontier go through `feature-lite-tracker`, which the plugin's `bin/` folder puts on the Bash tool's PATH. Only `ship` calls it.

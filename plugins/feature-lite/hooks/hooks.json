@@ -1,0 +1,16 @@
+{
+  "description": "feature-lite comment ban: refuses a file edit by the feature-lite implementer that adds a code comment or a directive suppressing a type or lint error. A no-op for every other agent and for the main conversation.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/no-comments.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}
