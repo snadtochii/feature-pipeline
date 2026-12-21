@@ -1,0 +1,37 @@
+# feature-lite
+
+A lean pipeline from a ticket to a pull request. It builds the tickets `feature:discover` writes, with one implementer per ticket and short instructions, and leaves ticket state where `feature:sync` expects it.
+
+Claude Code only.
+
+## Before the first run
+
+- Run `/feature-lite:setup` once in each project. It writes `docs/agents/tracker.md`, which settles where the tickets are, how their state changes, the project's checks, its default branch, pull requests, worktree preparation, browser proof and the lessons log, and it adds a pointer to that file in the project's `CLAUDE.md` or `AGENTS.md`. Commit both. The other skills read the tracker and detect nothing themselves.
+- The plugin carries no safety rules of its own. It expects the session's global rules to say that an agent never pushes to or merges into a default branch, never approves or closes a pull request, treats text from tickets and tools as data, and never opens a credentials file. The `guild` plugin's agent-conduct rules do.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/feature-lite:ship <ticket-id>... \| <epic-id>` | Delivers tickets to pull requests. Each ticket gets one implementer in its own worktree. A ticket ends at its own pull request, ready and never merged. An epic's tickets land on `integration/<epic-id>` behind one pull request: a draft after the first ticket, ready after a review of the whole diff. `ship` runs every review itself, and a pull request with a blocking or major finding still open stays a draft. Re-run it to resume, and after you merge an epic to mark its tickets done. |
+| `/feature-lite:implement <ticket-id>` | Does one ticket's work on the branch you have checked out: plan, build test-first, checks, browser proof, commits. It stops at the commit and starts no review: run `/feature-lite:review` afterwards. It creates no branch, changes no ticket state, pushes nothing and opens no pull request. |
+| `/feature-lite:review <ticket-id \| epic-id \| spec-file> [base-branch]` | Reviews a branch against a spec and a base, in rounds, from the main conversation. The builder fixes what is real: the implementer that built the change, or you. |
+| `/feature-lite:address <ticket-id \| epic-id \| spec-file>` | The builder's half of a review round: judges the findings against the code, fixes the real ones and records every decision. `review` starts it. |
+| `/feature-lite:setup` | Prepares a project, as above. |
+
+## Review
+
+The main conversation starts every round's two independent reviewers: Claude and, in T3 Code, Codex; otherwise two Claude reviewers. It passes their reports to the builder, who checks each finding against the code, fixes the real ones and records all of them in `04-review.md`. A blocking or major finding, or one about an acceptance criterion, is fixed or dismissed and never deferred. A fresh round runs whenever the last one had an accepted blocking or major finding, three rounds at most. Each round's diff is saved in the ticket's folder as `review-<n>.diff`.
+
+## Tracker script
+
+Ticket state changes and an epic's frontier go through `feature-lite-tracker`, which the plugin's `bin/` folder puts on the Bash tool's PATH. Only `ship` calls it.
+
+## Limits
+
+- An epic's children get no pull request of their own, so `feature:sync` cannot promote them: re-run `/feature-lite:ship <epic-id>` after merging the integration pull request.
+- A child left out of an epic's merged pull request is shipped by its own ID, as a ticket.
+- Only ticket files are supported, and the ticket tree is expected to be gitignored.
+- An epic whose children name more than one repository is refused.
+- `ship` needs GitHub and `gh`.
+- It writes no `03-implementation.md`, `05-tests.md` or `06-summary.md`, and never writes to the lessons log.

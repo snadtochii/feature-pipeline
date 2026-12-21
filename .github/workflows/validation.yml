@@ -83,3 +83,6 @@ jobs:
 
       - name: Insights parity with measure-session.py
         run: node scripts/check-insights-parity.mjs
+
+      - name: Feature-lite tracker self-test
+        run: node plugins/feature-lite/scripts/tracker.mjs --self-test
