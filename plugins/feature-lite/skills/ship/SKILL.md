@@ -30,7 +30,7 @@ The **tracker** is the file the project's instructions name for `feature-lite`. 
 
 An epic lands on one **integration branch**, `integration/<EPIC-ID>`, behind one pull request.
 
-1. Read the epic's frontier from the tracker. Stop if its children name more than one repository. If its pull request has merged, mark done every `in-review` child, except one whose own pull request has not merged, and stop. Create the integration branch from the freshly fetched default branch and push it, or reuse the one that exists.
+1. Read the epic's frontier from the tracker. Stop if its children name more than one repository. If its pull request has merged, mark done every `in-review` child with `<ID>:` commits in it, and stop. Create the integration branch from the freshly fetched default branch and push it, or reuse the one that exists.
 2. Start an implementer for each ready child as for a ticket, with `origin/integration/<EPIC-ID>` as the source of its worktree and as its base.
 3. On `ready`, review the child as a ticket's step 3 says. A child with an open finding is `failed`. Otherwise fast-forward the integration branch on `origin` to the child's branch. If it will not fast-forward, the integration branch moved: send that implementer back to merge the new tip, or start a new one if it cannot be resumed. After the first child, open the pull request as a draft, titled `<EPIC-ID>: <epic title>`, its body one line saying the epic is still being built. Then mark the child in review and remove its worktree.
 4. Read the frontier again, and repeat from step 2 for each ready child this run has not started, until none is left and nothing is running.
