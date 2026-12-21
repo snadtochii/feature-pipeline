@@ -1,6 +1,6 @@
 # feature-lite
 
-A lean pipeline from a ticket to a pull request. It builds the tickets `feature:discover` writes, with one implementer per ticket and short instructions, and leaves ticket state where `feature:sync` expects it.
+A lean pipeline from a ticket to a pull request. It builds the tickets `feature:discover` writes, as ticket files or on the personal server, with one implementer per ticket and short instructions, and leaves ticket state where `feature:sync` expects it.
 
 Claude Code only.
 
@@ -27,15 +27,19 @@ The main conversation starts every round's two independent reviewers: Claude and
 
 The code a run writes carries no comments. A hook refuses any file edit by the implementer that adds a whole-line comment, and its refusal says where the content belongs instead: in the names, in the commit body or an ADR, or nowhere. It refuses a directive that suppresses a type or lint error the same way, such as `@ts-expect-error`, `eslint-disable` or `noqa`, wherever it sits on the line. A workaround for a dependency gets no exception: its explanation goes in the name of the function that holds it and in the commit body. Only a line that sets up a tool and carries no prose passes: a shebang, `@vitest-environment`, `/// <reference>` and Go's `//go:` lines. Comments a file already has are left alone, and deleting one always passes. The hook reads JavaScript and TypeScript, CSS, HTML and the common compiled and scripting languages. It does not see an ordinary comment after code on the same line, an edit made through a shell command, or `/feature-lite:implement` run in the main conversation, where only the skill's own rule applies.
 
-## Tracker script
+## Tickets
 
-Ticket state changes and an epic's frontier go through `feature-lite-tracker`, which the plugin's `bin/` folder puts on the Bash tool's PATH. Only `ship` calls it.
+`/feature-lite:setup` writes the tracker from one of two templates, chosen by the project's config, and the other skills follow whichever the project has.
+
+- **Ticket files.** Tickets are folders under `claudedocs/tickets/`. State changes and an epic's frontier go through `feature-lite-tracker`, which the plugin's `bin/` folder puts on the Bash tool's PATH. Only `ship` calls it.
+- **The personal server**, for a config with `mode: server-native`. Tickets are rows reached through the `server-native` plugin's `pipeline_*` tools, and no script is involved: `ship` moves a ticket with `pipeline_transition_ticket`, moves an epic's row after each change to one of its children, and records each pull request on its ticket. Reviewers cannot reach the server, so a run saves each spec it builds or reviews, with its plan, pull request body, review record and saved diffs, in `claudedocs/tickets/work/<ID>/` in the main checkout, which Git must ignore. `02-plan.md` and `04-review.md` are saved on the ticket too.
 
 ## Limits
 
-- An epic's children get no pull request of their own, so `feature:sync` cannot promote them: re-run `/feature-lite:ship <epic-id>` after merging the integration pull request.
+- An epic's children get no pull request of their own, so among ticket files `feature:sync` cannot promote them: re-run `/feature-lite:ship <epic-id>` after merging the integration pull request.
 - A child left out of an epic's merged pull request is shipped by its own ID, as a ticket.
-- Only ticket files are supported, and the ticket tree is expected to be gitignored.
+- The ticket tree is expected to be gitignored.
+- On the personal server, only a project that is one repository is supported, because a ticket there names no repository. The server has no search for lessons, so each implementer lists them all and searches the listing.
 - An epic whose children name more than one repository is refused.
 - `ship` needs GitHub and `gh`.
 - It writes no `03-implementation.md`, `05-tests.md` or `06-summary.md`, and never writes to the lessons log.
