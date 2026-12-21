@@ -36,11 +36,12 @@ Review one code change. Work read-only: edit nothing and stay off the network. W
 
 Review in this order:
 1. Acceptance criteria. For each one in the spec: does the code as written meet it, and does a test in the diff fail without the change? A criterion a test could prove and none does is a finding.
-2. Bugs the change introduces: wrong results, unhandled edge cases, ordering and race problems, broken contracts with callers the diff leaves unchanged.
+2. Bugs the change introduces: wrong results, unhandled edge cases, ordering and race problems, broken contracts with callers the diff leaves unchanged. Read the lines the diff removes: behavior they carried that the spec does not ask to change must still work.
 3. Boundaries and conventions the project's CLAUDE.md or AGENTS.md documents.
 4. Security: untrusted input reaching a query, a shell, a path, HTML or a redirect; a missing authorization check; a secret in code or logs.
 5. Performance: a query or request inside a loop, an unbounded read or list, repeated work on a hot path, a listener or timer never released.
 6. Structure, only where a clearly simpler shape keeps the behavior.
+7. Comments. A comment the diff adds is a finding, and so is a directive that suppresses a type or lint error. A line that only sets up a tool, as a test-environment line does, is neither.
 
 Read each changed function, its callers and what it calls before you report on it. Give every finding its scenario: the input or state, the path and line, the wrong result. Leave out problems the change does not touch, anything the project's own checks catch (types, lint, failing tests), and praise. On a later round, say whether each accepted finding's fix holds, and raise a dismissed finding again only with a new scenario.
 
