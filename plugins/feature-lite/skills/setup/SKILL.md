@@ -25,10 +25,10 @@ The project root is the folder that holds the project's config or `claudedocs/ti
    - `browser-proof`. With the `verify:run` skill available and a `test:` block in the config: ``For a ticket that changes what a user sees, invoke `verify:run <ID>` and fix what it fails.`` Otherwise: `None. The pull request says the change was not browser-verified.`
    - `lessons`. On the server: ``Call `pipeline_list_lessons` once. A long listing arrives as a JSON file: search its `body` fields for the paths, tools and terms the spec names, and read only the matching entries. Never write a lesson.`` For ticket files, with `claudedocs/tickets/_lessons.md` present: ``The log is `claudedocs/tickets/_lessons.md` under the root. Grep it for the paths, tools and terms the ticket touches, and read only the matching lines. Never write to it.`` Otherwise: `None.`
 4. **Write** `docs/agents/tracker.md` in the project root from the template, with every slot filled.
-5. **Point the instructions at it.** Edit whichever of `CLAUDE.md` or `AGENTS.md` exists; with both, the one the other imports; with neither, ask which to create. Add this block, or update the one already there:
+5. **Point the instructions at it.** Edit whichever of `CLAUDE.md` or `AGENTS.md` exists; with both, the one the other imports; with neither, ask which to create. A section that already names `docs/agents/tracker.md` is this block from an earlier run: update it where it is, and rename a `feature-lite` heading to `Tracker`. Otherwise add the block, as `### Tracker` at the end of the file's `## Agent skills` section when it has one:
 
    ```markdown
-   ## feature-lite
+   ## Tracker
 
    The tracker for the `feature-lite` skills is `docs/agents/tracker.md`: this project's tickets, their state, its checks, branches, worktrees and browser proof.
    ```
