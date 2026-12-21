@@ -1,0 +1,44 @@
+---
+name: ship
+description: "Deliver tickets or an epic to pull requests: one implementer per ticket in its own worktree, reviewed, pushed and opened for the owner. Use only when the user directly asks to ship."
+argument-hint: "<ticket-id>... | <epic-id>"
+---
+
+# Ship
+
+Deliver `$ARGUMENTS`, one or more tickets or an epic, to pull requests that are ready for the owner, who merges them. You orchestrate: you own ticket state, worktrees, branches, pushes and pull requests, and one **implementer** per ticket does the work.
+
+The **tracker** is the file the project's instructions name for `feature-lite`. With none named, stop and ask the owner to run `/feature-lite:setup`.
+
+## How you work
+
+- **Thin.** Read no code and no diffs. Give an implementer pointers, never content: the ticket ID, the tracker file, its worktree and its base branch. Keep only the closing lines of its report. You run every review as the `feature-lite:review` skill says: invoke it once, follow it for each review of the run, and pass the reviewers' reports on without judging them.
+- **Worktrees.** The main checkout stays on its branch. Each ticket gets a worktree, placed and prepared as the tracker says, on `feature/<ID>-<slug>`. Reuse a worktree and branch that exist. Cut worktrees from, and name as a base, the branch on `origin`, fetched first: a local branch may trail it. When you remove a worktree, delete its local branch too, once that branch is on `origin`.
+- **Implementers** are `feature-lite:implementer` subagents described `Implementer for <ID>`. Run at most three at a time, and start independent ones together.
+- **State follows facts.** Mark a ticket started before its implementer starts, and in review only once the pull request carrying its work exists.
+- **A ticket that comes back `failed` or `question`** keeps its state and its worktree. Report it and go on with the rest.
+- **Open findings.** A review ends with `open`: the accepted blocking or major findings left unfixed. Work with any open finding is never marked ready and never enters an integration branch.
+
+## A ticket
+
+1. Fetch it from the tracker. While one of its blockers is not `done`, skip it and name the blocker.
+2. Mark it started, add its worktree from the default branch on `origin`, and start its implementer with that branch as the base.
+3. On `ready`, invoke `feature-lite:review` with the ticket ID and the base. The builder is that implementer.
+4. Push the branch and open its pull request against the default branch, titled `<ID>: <ticket title>`, with the ticket's `pr-body.md` as the body file: ready for review, or a draft while a finding is open. Once it exists, mark the ticket in review and remove the worktree.
+
+## An epic
+
+An epic lands on one **integration branch**, `integration/<EPIC-ID>`, behind one pull request.
+
+1. Read the epic's frontier from the tracker. Stop if its children name more than one repository. If its pull request has merged, mark every `in-review` child done and stop. Create the integration branch from the freshly fetched default branch and push it, or reuse the one that exists.
+2. Start an implementer for each ready child as for a ticket, with `origin/integration/<EPIC-ID>` as the source of its worktree and as its base.
+3. On `ready`, review the child as a ticket's step 3 says. A child with an open finding is `failed`. Otherwise fast-forward the integration branch on `origin` to the child's branch. If it will not fast-forward, the integration branch moved: send that implementer back to merge the new tip, or start a new one if it cannot be resumed. After the first child, open the pull request as a draft, titled `<EPIC-ID>: <epic title>`, its body one line saying the epic is still being built. Then mark the child in review and remove its worktree.
+4. Read the frontier again, and repeat from step 2 until nothing is ready and nothing is running.
+5. **Review the whole.** When every declared child is in review, add a worktree on the integration branch and start an implementer in it for the epic, described `Implementer for <EPIC-ID>`. On `ready`, invoke `feature-lite:review` with the epic ID, with that implementer as the builder. Push what it committed and remove the worktree.
+6. **Finish the pull request.** Write its body for the owner: one line per ticket with its outcome, the checks run on the integration branch, the review's rounds and counts, each finding deferred or open, and each ticket left out with the reason. Mark it ready when every declared child is in it and the review left no finding open. Otherwise it stays a draft and the body says why.
+
+A re-run resumes where the last one stopped: the tracker and the branches hold all the state.
+
+## Report
+
+One line per ticket: pull request open, on the integration branch, failed, question or skipped, with the reason and any question word for word. Then each pull request's URL and whether it is ready or a draft.

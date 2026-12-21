@@ -1,0 +1,31 @@
+---
+name: implement
+description: "Do one ticket's work on the current branch: plan, build test-first, check, commit."
+argument-hint: "<ticket-id>"
+---
+
+# Implement
+
+Do ticket `$ARGUMENTS` on the branch that is checked out, from its spec to commits that pass the gate below. You are its only implementer. Its review comes afterwards, from `/feature-lite:review`, run by whoever started this work.
+
+The **tracker** is the file the project's instructions name for `feature-lite`. With none named, stop and ask the owner to run `/feature-lite:setup`.
+
+## Steps
+
+1. **Fetch the ticket** from the tracker and state its title. Grep the lessons the tracker names.
+2. **Plan.** Above complexity S, write `02-plan.md` before any code: approach, files, order and risks, in under 40 lines. At S, plan in your head.
+3. **Build** the smallest change that meets every acceptance criterion, test-first. For each criterion a test can prove, write one test at the public interface, see it fail, then write the code that passes it, one criterion at a time. Write no code comments, except where code works around an external dependency. Run the tracker's checks until they pass. Commit as `<ID>: <what changed>`, with the reasoning a reviewer needs in the body.
+4. **Prove UI work** the way the tracker says, when the ticket changes what a user sees.
+5. **Hand over.** Write `pr-body.md` beside the spec, for the owner: what changed and why, the checks run and their results, the browser proof or its absence, each criterion no test can prove, anything unmet. Then report in a few lines: what you built, whether the gate holds, and the decisions you made.
+
+## Gate
+
+All true on the last commit:
+
+- Every acceptance criterion is met, or `pr-body.md` names each one that is not.
+- The tracker's checks pass.
+- The working tree is clean.
+
+## When you cannot finish
+
+Ask when the spec leaves open something that changes what gets built, or when the gate cannot pass. Decide everything else yourself.

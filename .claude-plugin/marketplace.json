@@ -52,6 +52,12 @@
       "description": "Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and the shared rules a machine's CLAUDE.md imports.",
       "source": "./plugins/guild",
       "category": "development"
+    },
+    {
+      "name": "feature-lite",
+      "description": "A lean ticket-to-pull-request pipeline: one implementer per ticket plans, builds, checks and gets reviewed in its own worktree, and each ticket or epic ends at one pull request ready for the owner.",
+      "source": "./plugins/feature-lite",
+      "category": "development"
     }
   ]
 }
