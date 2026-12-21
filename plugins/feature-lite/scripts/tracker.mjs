@@ -10,8 +10,9 @@
  *   tracker.mjs --self-test
  *
  * Prints one JSON document. Exit 0 on success, 1 on a ticket or file problem,
- * 2 on a usage error. The root is the working directory, else the main checkout
- * of its repository, else the folder above either, whichever holds the tree.
+ * 2 on a usage error. The root is the main checkout of the working directory's
+ * repository, else the working directory, else the folder above either,
+ * whichever holds the tree.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -75,13 +76,18 @@ function readFields(file) {
 
 const statusIn = (file) => (typeof readFields(file).status === 'string' ? readFields(file).status : 'backlog');
 
-function setStatus(file, status) {
+function statusLine(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   const end = frontmatterEnd(lines, file);
   const at = lines.findIndex((line, index) => index > 0 && index < end && /^status:/.test(line));
   if (at === -1) {
     throw new Fail(`${file}: no status line in its frontmatter`);
   }
+  return { lines, at };
+}
+
+function setStatus(file, status) {
+  const { lines, at } = statusLine(file);
   lines[at] = lines[at].replace(/^(status:[ \t]*)([^\s#]*)/, `$1${status}`);
   fs.writeFileSync(file, lines.join('\n'));
 }
@@ -89,7 +95,7 @@ function setStatus(file, status) {
 function projectRoot(start) {
   const git = spawnSync('git', ['-C', start, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
   const main = git.status === 0 ? path.dirname(git.stdout.trim()) : null;
-  const found = [start, main, path.dirname(start), main && path.dirname(main)].find((dir) => dir && isDir(treeOf(dir)));
+  const found = [main, start, path.dirname(start), main && path.dirname(main)].find((dir) => dir && isDir(treeOf(dir)));
   if (!found) {
     throw new Fail(`no claudedocs/tickets under ${start}, its main checkout or the folder above`);
   }
@@ -172,20 +178,18 @@ function transition(root, id, verb) {
   if (hit.kind === 'epic') {
     throw new Fail(`${id} is an epic: its state follows its children, so ${verb} a child`);
   }
+  statusLine(path.join(hit.dir, '01-spec.md'));
   if (hit.kind === 'solo') {
     const dir = moveTo(root, hit.dir, folder);
     setStatus(path.join(dir, '01-spec.md'), status);
     return { id, status, dir };
   }
-  let epicDir = hit.epicDir;
-  if (verb === 'start') {
-    epicDir = moveTo(root, epicDir, folder);
-    setStatus(path.join(epicDir, 'prd.md'), status);
-  }
-  setStatus(path.join(epicDir, 'tasks', id, '01-spec.md'), status);
-  const facts = epicFacts(epicDir);
+  statusLine(path.join(hit.epicDir, 'prd.md'));
+  const facts = epicFacts(hit.epicDir);
+  facts.children.find((child) => child.id === id).status = status;
   const [epicFolder, epicStatus] = epicTarget(facts);
-  epicDir = moveTo(root, epicDir, epicFolder);
+  const epicDir = moveTo(root, hit.epicDir, epicFolder);
+  setStatus(path.join(epicDir, 'tasks', id, '01-spec.md'), status);
   setStatus(path.join(epicDir, 'prd.md'), epicStatus);
   return { id, status, dir: path.join(epicDir, 'tasks', id), epic: { id: path.basename(epicDir), status: epicStatus, dir: epicDir }, warnings: facts.warnings };
 }
@@ -199,10 +203,11 @@ function frontier(root, id) {
   const statuses = new Map(facts.children.map((child) => [child.id, child.status]));
   const landed = (blocker) => {
     if (statuses.has(blocker)) {
-      return statuses.get(blocker) === 'done' || statuses.get(blocker) === 'in-review';
+      return ['done', 'cancelled', 'in-review'].includes(statuses.get(blocker));
     }
     try {
-      return statusIn(path.join(locate(root, blocker).dir, '01-spec.md')) === 'done';
+      const hit = locate(root, blocker);
+      return ['done', 'cancelled'].includes(statusIn(path.join(hit.dir, hit.kind === 'epic' ? 'prd.md' : '01-spec.md')));
     } catch {
       return false;
     }
@@ -306,6 +311,12 @@ function selfTest() {
     check('roster drift warns', frontier(root, 'D-1').warnings.length, 1);
     move('D-2', 'start');
     check('undeclared child still has to finish', state(move('D-2', 'done')), 'in-progress');
+    write('done/K-1/01-spec.md', spec('K-1').replace('status: backlog ', 'status: cancelled '));
+    write('done/G-1/prd.md', '---\nid: G-1\nkind: epic\nstatus: done\n---\n');
+    write('backlog/B-1/prd.md', '---\nid: B-1\nkind: epic\nchildren: [B-2, B-3]\nstatus: backlog\n---\n');
+    write('backlog/B-1/tasks/B-2/01-spec.md', spec('B-2').replace('status: backlog ', 'status: cancelled '));
+    write('backlog/B-1/tasks/B-3/01-spec.md', spec('B-3', 'blocked_by: [B-2, K-1, G-1]\n'));
+    check('cancelled blockers and a done epic unblock', frontier(root, 'B-1').ready, ['B-3']);
 
     write('backlog/X-1/01-spec.md', spec('X-1'));
     write('done/X-1/01-spec.md', spec('X-1'));
@@ -313,6 +324,16 @@ function selfTest() {
     fails('unknown id', () => move('T-404', 'start'), /not found/);
     write('backlog/N-1/01-spec.md', '---\nid: N-1\n---\n');
     fails('no status line', () => move('N-1', 'start'), /no status line/);
+    check('failed start leaves the ticket', [at('backlog/N-1/01-spec.md'), at('in-progress/N-1')], [true, false]);
+    write('backlog/P-1/prd.md', '---\nid: P-1\nkind: epic\nchildren: [P-2]\n---\n');
+    write('backlog/P-1/tasks/P-2/01-spec.md', spec('P-2'));
+    fails('epic without a status line', () => move('P-2', 'start'), /no status line/);
+    check('failed child start changes nothing', /^status: backlog /m.test(raw('backlog/P-1/tasks/P-2/01-spec.md')), true);
+    write('backlog/Q-1/prd.md', '---\nid: Q-1\nkind: epic\nchildren: [Q-2]\nstatus: backlog\n---\n');
+    write('backlog/Q-1/tasks/Q-2/01-spec.md', spec('Q-2'));
+    write('in-progress/Q-1/other.md', 'occupied\n');
+    fails('occupied epic destination', () => move('Q-2', 'start'), /already exists/);
+    check('failed epic move leaves the child', /^status: backlog /m.test(raw('backlog/Q-1/tasks/Q-2/01-spec.md')), true);
     write('backlog/C-1/01-spec.md', spec('C-1'));
     write('in-progress/C-1/other.md', 'occupied\n');
     fails('occupied destination', () => move('C-1', 'start'), /already exists/);
@@ -333,6 +354,8 @@ function selfTest() {
     check('root above the repository', JSON.parse(cli(repo, 'frontier', 'D-1').stdout).dir, path.join(treeOf(root), 'in-progress', 'D-1'));
     write('../../repo/claudedocs/tickets/backlog/W-1/01-spec.md', spec('W-1'));
     check('root from a linked worktree', JSON.parse(cli(linked, 'start', 'W-1').stdout).dir, path.join(treeOf(repo), 'in-progress', 'W-1'));
+    fs.mkdirSync(treeOf(linked), { recursive: true });
+    check('main checkout wins over a ticket folder in a worktree', JSON.parse(cli(linked, 'review', 'W-1').stdout).dir, path.join(treeOf(repo), 'review', 'W-1'));
     check('no ticket tree', cli(os.tmpdir(), 'start', 'T-1').status, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

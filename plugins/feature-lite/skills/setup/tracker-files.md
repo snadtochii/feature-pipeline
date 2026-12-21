@@ -13,7 +13,7 @@ A ticket's folder is named by its ID and sits in a state folder (`backlog/`, `in
 
 **Fetch a ticket.** Glob there for `*/<ID>/` and `*/*/tasks/<ID>/`, then read `01-spec.md`: its acceptance criteria are the contract. For an epic's child, read the epic's `prd.md` too, because its cross-cutting constraints bind every child. An `exploration.md` beside either holds earlier notes on the code: a head start to verify.
 
-**Frontmatter.** `status`; `complexity`; `blocked_by`, the tickets that must be `done` first; `repos`, {{repos}}.
+**Frontmatter.** `status`; `complexity`; `blocked_by`, the tickets that must be `done` or `cancelled` first; `repos`, {{repos}}.
 
 **Artifacts** go into the ticket's folder, and an epic's own into the epic's folder. The folder moves when the state changes.
 

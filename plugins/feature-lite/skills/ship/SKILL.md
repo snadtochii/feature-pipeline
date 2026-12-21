@@ -21,7 +21,7 @@ The **tracker** is the file the project's instructions name for `feature-lite`. 
 
 ## A ticket
 
-1. Fetch it from the tracker. While one of its blockers is not `done`, skip it and name the blocker.
+1. Fetch it from the tracker. While a blocker is neither `done` nor `cancelled`, skip it and name the blocker.
 2. Mark it started, add its worktree from the default branch on `origin`, and start its implementer with that branch as the base.
 3. On `ready`, invoke `feature-lite:review` with the ticket ID and the base. The builder is that implementer.
 4. Push the branch and open its pull request against the default branch, titled `<ID>: <ticket title>`, with the ticket's `pr-body.md` as the body file: ready for review, or a draft while a finding is open. Once it exists, mark the ticket in review and remove the worktree.
@@ -33,9 +33,9 @@ An epic lands on one **integration branch**, `integration/<EPIC-ID>`, behind one
 1. Read the epic's frontier from the tracker. Stop if its children name more than one repository. If its pull request has merged, mark every `in-review` child done and stop. Create the integration branch from the freshly fetched default branch and push it, or reuse the one that exists.
 2. Start an implementer for each ready child as for a ticket, with `origin/integration/<EPIC-ID>` as the source of its worktree and as its base.
 3. On `ready`, review the child as a ticket's step 3 says. A child with an open finding is `failed`. Otherwise fast-forward the integration branch on `origin` to the child's branch. If it will not fast-forward, the integration branch moved: send that implementer back to merge the new tip, or start a new one if it cannot be resumed. After the first child, open the pull request as a draft, titled `<EPIC-ID>: <epic title>`, its body one line saying the epic is still being built. Then mark the child in review and remove its worktree.
-4. Read the frontier again, and repeat from step 2 until nothing is ready and nothing is running.
-5. **Review the whole.** When every declared child is in review, add a worktree on the integration branch and start an implementer in it for the epic, described `Implementer for <EPIC-ID>`. On `ready`, invoke `feature-lite:review` with the epic ID, with that implementer as the builder. Push what it committed and remove the worktree.
-6. **Finish the pull request.** Write its body for the owner: one line per ticket with its outcome, the checks run on the integration branch, the review's rounds and counts, each finding deferred or open, and each ticket left out with the reason. Mark it ready when every declared child is in it and the review left no finding open. Otherwise it stays a draft and the body says why.
+4. Read the frontier again, and repeat from step 2 for each ready child this run has not started, until none is left and nothing is running.
+5. **Review the whole.** When the frontier's `status` is `in-review`, add a worktree on the integration branch and start an implementer in it for the epic, described `Implementer for <EPIC-ID>`. On `ready`, invoke `feature-lite:review` with the epic ID, with that implementer as the builder. Push what it committed and remove the worktree.
+6. **Finish the pull request.** Write its body for the owner: one line per ticket with its outcome, the checks run on the integration branch, the review's rounds and counts, each finding deferred or open, and each ticket left out with the reason. Mark it ready when step 5 ran and its review left no finding open. Otherwise it stays a draft and the body says why.
 
 A re-run resumes where the last one stopped: the tracker and the branches hold all the state.
 

@@ -6,7 +6,7 @@ argument-hint: "<ticket-id | epic-id | spec-file> [base-branch]"
 
 # Review
 
-Review the branch for `$ARGUMENTS` against its spec and a base, which is the default branch when none is given. Reviewers find, and the **builder** judges and fixes. The builder is the implementer subagent that built the change, when there is one. Otherwise it is you. Stop on findings, never on a score.
+Review the branch for `$ARGUMENTS` against its spec and a base, which is the default branch on `origin`, fetched first, when none is given. Reviewers find, and the **builder** judges and fixes. The builder is the implementer subagent that built the change, when there is one. Otherwise it is you. Stop on findings, never on a score.
 
 Run this from the main conversation: a reviewer's report comes back to the conversation that started it, and a subagent cannot pass a Codex report on.
 

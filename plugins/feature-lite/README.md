@@ -30,6 +30,7 @@ Ticket state changes and an epic's frontier go through `feature-lite-tracker`, w
 ## Limits
 
 - An epic's children get no pull request of their own, so `feature:sync` cannot promote them: re-run `/feature-lite:ship <epic-id>` after merging the integration pull request.
+- A child left out of an epic's merged pull request is shipped by its own ID, as a ticket.
 - Only ticket files are supported, and the ticket tree is expected to be gitignored.
 - An epic whose children name more than one repository is refused.
 - `ship` needs GitHub and `gh`.
