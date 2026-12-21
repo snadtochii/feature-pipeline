@@ -12,7 +12,7 @@ The **tracker** is the file the project's instructions name for `feature-lite`. 
 
 ## Steps
 
-1. **Fetch the ticket** from the tracker and state its title. Grep the lessons the tracker names.
+1. **Fetch the ticket** from the tracker and state its title. Check the lessons the way the tracker says.
 2. **Plan.** Above complexity S, write `02-plan.md` before any code: approach, files, order and risks, in under 40 lines. At S, plan in your head.
 3. **Build** the smallest change that meets every acceptance criterion, test-first. For each criterion a test can prove, write one test at the public interface, see it fail, then write the code that passes it, one criterion at a time. Delete the code and styles your change leaves unused. Write no code comments, and suppress no type or lint error. Run the tracker's checks until they pass. Commit as `<ID>: <what changed>`, with the reasoning a reviewer needs in the body.
 4. **Prove UI work** the way the tracker says, when the ticket changes what a user sees.
