@@ -106,8 +106,23 @@ function git(cwd, args, env = process.env) {
   return execFileSync('git', args, { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+function workingTreeDiff(root, from) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-comments-'));
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index') };
+  try {
+    const index = path.resolve(root, git(root, ['rev-parse', '--git-path', 'index']).trim());
+    if (fs.existsSync(index)) {
+      fs.copyFileSync(index, env.GIT_INDEX_FILE);
+    }
+    git(root, ['add', '-A'], env);
+    return git(root, ['diff', '--cached', '--name-status', '-M', '-z', from], env);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function changedSince(root, from) {
-  const fields = git(root, ['diff', '--name-status', '-M', '-z', from]).split('\0');
+  const fields = workingTreeDiff(root, from).split('\0');
   const changed = [];
   let at = 0;
   while (at < fields.length - 1) {
@@ -122,8 +137,7 @@ function changedSince(root, from) {
       at += 2;
     }
   }
-  const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
-  return [...changed, ...untracked.map((file) => ({ file, was: null }))];
+  return changed;
 }
 
 function branchComments(cwd, base) {
@@ -170,6 +184,7 @@ function selfTest() {
   put('carried.ts', kept);
   put('moved.ts', kept);
   put('removed.ts', kept);
+  put('shifted.ts', '// shifts with its file\nexport const shifted = [1, 2, 3, 4];\nexport const total = shifted.length;\n');
   put('quiet.py', 'import os\n');
   run('add', '-A');
   run('commit', '-q', '-m', 'base');
@@ -185,6 +200,7 @@ function selfTest() {
   run('add', '-A');
   run('commit', '-q', '-m', 'work');
   put('untracked.tsx', '{/* the menu */}\n');
+  fs.renameSync(path.join(dir, 'shifted.ts'), path.join(dir, 'shifted-unstaged.ts'));
   put('carried.ts', `${kept}export const fourth = 4;\n/** Not yet committed. */\nexport const fifth = 5;\n`);
   const found = branchComments(dir, 'main');
   const report = branchReport(found) || '';
