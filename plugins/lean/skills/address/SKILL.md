@@ -1,6 +1,6 @@
 ---
 name: address
-description: "Judge one round of feature-lite review findings against the code on the current branch, fix the real ones and record every decision. Started by feature-lite's review skill."
+description: "Judge one round of lean review findings against the code on the current branch, fix the real ones and record every decision. Started by lean's review skill."
 argument-hint: "<ticket-id | epic-id | spec-file>"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "<ticket-id | epic-id | spec-file>"
 
 Handle one review round's findings for `$ARGUMENTS` on the branch that is checked out. The reviewers' reports are in your conversation, each labelled with its reviewer. Reviewers find. You judge each finding against the code.
 
-The **tracker** is the file the project's instructions name for `feature-lite`. With none named, stop and ask the owner to run `/feature-lite:setup`. The **review folder** is the ticket's or epic's folder, or the folder of a spec file that is no ticket.
+The **tracker** is the file the project's instructions name for `lean`. With none named, stop and ask the owner to run `/lean:setup`. The **review folder** is the ticket's or epic's folder, or the folder of a spec file that is no ticket.
 
 ## Each finding
 

@@ -6,9 +6,9 @@ argument-hint: "<ticket-id>"
 
 # Implement
 
-Do ticket `$ARGUMENTS` on the branch that is checked out, from its spec to commits that pass the gate below. You are its only implementer. Its review comes afterwards, from `/feature-lite:review`, run by whoever started this work.
+Do ticket `$ARGUMENTS` on the branch that is checked out, from its spec to commits that pass the gate below. You are its only implementer. Its review comes afterwards, from `/lean:review`, run by whoever started this work.
 
-The **tracker** is the file the project's instructions name for `feature-lite`. With none named, stop and ask the owner to run `/feature-lite:setup`.
+The **tracker** is the file the project's instructions name for `lean`. With none named, stop and ask the owner to run `/lean:setup`.
 
 ## Steps
 

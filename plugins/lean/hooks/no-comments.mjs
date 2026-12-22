@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const GOVERNED_AGENT = 'feature-lite:implementer';
+const GOVERNED_AGENT = 'lean:implementer';
 const SLASH = new Set('js jsx ts tsx mjs cjs mts cts go rs java kt swift c h cc cpp hpp cs php dart scala css scss less vue svelte astro'.split(' '));
 const HASH = new Set('py rb sh bash zsh'.split(' '));
 const MARKUP = new Set('html vue svelte astro'.split(' '));
@@ -131,7 +131,7 @@ function refusal(payload) {
     shown.push(`  and ${added.length - SHOWN} more`);
   }
   return [
-    `feature-lite refuses this edit to ${path.basename(file)}: it adds comments, and the code this run writes carries none.`,
+    `lean refuses this edit to ${path.basename(file)}: it adds comments, and the code this run writes carries none.`,
     ...shown,
     'Send the edit again without them. What a comment would say belongs elsewhere:',
     '- what the code does: in its names, or nowhere',
@@ -214,7 +214,7 @@ function selfTest() {
     ["a rewrite that keeps the file's comment passes", write(existing, '/** Kept from before. */\nexport const a = 2;\n'), false],
     ['a rewrite that adds a comment is refused', write(existing, '/** Kept from before. */\n// more\nexport const a = 2;\n'), true],
 
-    ['another agent is not governed', edit('a.ts', 'x', '// note\nx', 'feature-lite:reviewer'), false],
+    ['another agent is not governed', edit('a.ts', 'x', '// note\nx', 'lean:reviewer'), false],
     ['the main conversation is not governed', edit('a.ts', 'x', '// note\nx', null), false],
     ['the plugin-prefixed agent name is governed', edit('a.ts', 'x', '// note\nx', `plugin:${GOVERNED_AGENT}`), true],
     [

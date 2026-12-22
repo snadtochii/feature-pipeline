@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "Read-only code reviewer for feature-lite's review skill: reads the diff, the spec and the checkout its brief names, and returns findings."
+description: "Read-only code reviewer for lean's review skill: reads the diff, the spec and the checkout its brief names, and returns findings."
 tools:
   - Read
   - Glob

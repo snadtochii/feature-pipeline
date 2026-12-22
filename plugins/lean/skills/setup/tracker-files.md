@@ -1,6 +1,6 @@
 # Tracker
 
-What `feature-lite` needs to know about this project: where its tickets are, how their state changes, and how work is checked, branched and proven here. Written by `/feature-lite:setup`. Edit it when the project changes.
+What `lean` needs to know about this project: where its tickets are, how their state changes, and how work is checked, branched and proven here. Written by `/lean:setup`. Edit it when the project changes.
 
 ## Tickets
 
@@ -19,13 +19,13 @@ A ticket's folder is named by its ID and sits in a state folder (`backlog/`, `in
 
 ## State
 
-Only `/feature-lite:ship` changes a ticket's state, and only with these commands, run from anywhere in the project:
+Only `/lean:ship` changes a ticket's state, and only with these commands, run from anywhere in the project:
 
 ```bash
-feature-lite-tracker start <ID>            # work begins, or begins again
-feature-lite-tracker review <ID>           # its work is in an open pull request, its own or its epic's
-feature-lite-tracker done <ID>             # that pull request has merged into the default branch
-feature-lite-tracker frontier <EPIC-ID>    # the epic's children, and the ones ready to build
+lean-tracker start <ID>            # work begins, or begins again
+lean-tracker review <ID>           # its work is in an open pull request, its own or its epic's
+lean-tracker done <ID>             # that pull request has merged into the default branch
+lean-tracker frontier <EPIC-ID>    # the epic's children, and the ones ready to build
 ```
 
 Each prints JSON with the ticket's new `dir`, or exits non-zero with an `error`, having changed nothing. An epic follows its children and is never moved by name.

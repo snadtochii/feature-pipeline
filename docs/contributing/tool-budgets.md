@@ -1,6 +1,6 @@
 # Tool budgets
 
-Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify`, `atlas`, `guild` and `feature-lite` plugins with the `atlas` and `feature-lite` agents' budgets, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify`, `atlas`, `guild` and `feature-lite` sections name their paths in full.
+Per-skill `allowed-tools` and per-agent `tools` budgets for the `feature` plugin, and the skill budgets for the `verify`, `atlas`, `guild` and `lean` plugins with the `atlas` and `lean` agents' budgets, with the rationale for each entry. Read before touching either frontmatter field. Unqualified `skills/` and `agents/` paths follow the root guidance file's path convention (`plugins/feature/…`); the `verify`, `atlas`, `guild` and `lean` sections name their paths in full.
 
 ## Skills
 
@@ -86,13 +86,13 @@ The `guild` plugin ships six skills and no agents, under `plugins/guild/skills/`
 | `read-the-damn-docs` | none declared — a discipline skill; the docs it sends the agent to are read with the session's own web and file tools |
 | `git-workflow` | Bash, Read, Grep, Glob — `Bash` runs the `git` status, diff, branch and commit commands, each branch and commit only after the user confirms; `Read`/`Grep`/`Glob` read the tickets config for the prefix; no `Write`/`Edit` — it changes no file |
 
-## feature-lite plugin
+## lean plugin
 
-The `feature-lite` plugin ships five skills and two agents, under `plugins/feature-lite/skills/` and `plugins/feature-lite/agents/`. Its conventions differ from the `feature` plugin's on purpose, so nothing in this file's other sections applies to it.
+The `lean` plugin ships five skills and two agents, under `plugins/lean/skills/` and `plugins/lean/agents/`. Its conventions differ from the `feature` plugin's on purpose, so nothing in this file's other sections applies to it.
 
 **Skills declare no `allowed-tools`.** `implement`, `review`, `address`, `ship` and `setup` carry no such field: it would pre-approve tools and restrict none, and without it every call goes through the session's own permission check.
 
 | Agent | Tools | Rationale |
 |---|---|---|
-| `reviewer` (`feature-lite:reviewer`) | `Read`, `Glob`, `Grep` | The list is what makes it read-only: it cannot change the tree it reviews, run a command or reach the network, and it reads the diff from a file the `review` skill saves. Its body is one paragraph, because the `review` skill carries the rubric in the brief it gives every reviewer, Claude or Codex. It pins `model: opus`, the repository default |
-| `implementer` (`feature-lite:implementer`) | none declared — it inherits every tool | It runs the `implement` skill for one ticket in a worktree, and that skill builds, runs the project's checks and, where the project has it, invokes `verify:run`, and in a server-native project it reads its ticket and saves its plan and review record through the `pipeline_*` tools, so no fixed list fits every project. Its file edits pass through the plugin's `hooks/no-comments.mjs`, which refuses one that adds a code comment or suppresses a type or lint error. Later it runs the `address` skill on the findings its review sends it. Its body is what only it does: run those skills, merge the base branch's tip and re-check, and the report lines. It pins `model: opus`, the repository default |
+| `reviewer` (`lean:reviewer`) | `Read`, `Glob`, `Grep` | The list is what makes it read-only: it cannot change the tree it reviews, run a command or reach the network, and it reads the diff from a file the `review` skill saves. Its body is one paragraph, because the `review` skill carries the rubric in the brief it gives every reviewer, Claude or Codex. It pins `model: opus`, the repository default |
+| `implementer` (`lean:implementer`) | none declared — it inherits every tool | It runs the `implement` skill for one ticket in a worktree, and that skill builds, runs the project's checks and, where the project has it, invokes `verify:run`, and in a server-native project it reads its ticket and saves its plan and review record through the `pipeline_*` tools, so no fixed list fits every project. Its file edits pass through the plugin's `hooks/no-comments.mjs`, which refuses one that adds a code comment or suppresses a type or lint error. Later it runs the `address` skill on the findings its review sends it. Its body is what only it does: run those skills, merge the base branch's tip and re-check, and the report lines. It pins `model: opus`, the repository default |

@@ -84,8 +84,8 @@ jobs:
       - name: Insights parity with measure-session.py
         run: node scripts/check-insights-parity.mjs
 
-      - name: Feature-lite tracker self-test
-        run: node plugins/feature-lite/scripts/tracker.mjs --self-test
+      - name: Lean tracker self-test
+        run: node plugins/lean/scripts/tracker.mjs --self-test
 
-      - name: Feature-lite comment hook self-test
-        run: node plugins/feature-lite/hooks/no-comments.mjs --self-test
+      - name: Lean comment hook self-test
+        run: node plugins/lean/hooks/no-comments.mjs --self-test

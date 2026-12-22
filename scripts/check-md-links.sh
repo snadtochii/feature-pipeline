@@ -38,7 +38,7 @@ roots=(
   "plugins/verify"
   "plugins/atlas"
   "plugins/guild"
-  "plugins/feature-lite"
+  "plugins/lean"
 )
 
 for root in "${roots[@]}"; do
