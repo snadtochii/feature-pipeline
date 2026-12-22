@@ -1,2 +1,2 @@
 #!/bin/sh
-exec node "$(dirname "$0")/../hooks/no-comments.mjs" --branch "$@"
+exec node "$(dirname "$0")/../scripts/comments.mjs" "$@"
