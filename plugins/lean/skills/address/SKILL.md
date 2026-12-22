@@ -18,6 +18,8 @@ Two reviewers reporting the same defect are one finding. Read the code it names,
 - **Dismiss** what is wrong, with the reason.
 - **Defer** only a minor or a nit that lies outside the spec's scope. A blocking or major finding, and any finding about an acceptance criterion, is fixed or dismissed, never deferred.
 
+A comment or a suppression directive that the diff adds is always accepted, whatever the project's other files do. Dismiss such a finding only when the diff does not add the line. After the fixes, `lean-comments <base>` prints nothing, where the base is the one the review ran against.
+
 ## Record
 
 Rewrite `04-review.md` in the review folder, with every round's findings:
