@@ -33,6 +33,6 @@ The project root is the folder that holds the project's config or `claudedocs/ti
    The tracker for the `lean` skills is `docs/agents/tracker.md`: this project's tickets, their state, its checks, branches, worktrees and browser proof.
    ```
 
-6. **Check the access.** For ticket files, run `command -v lean-tracker`: if it is missing, the plugin is not enabled in this session, so say so. On the server, call `ping`: with no answer, the `server-native` plugin is not connected, so say so. Then run `git check-ignore -q claudedocs/tickets/work/x`: if Git does not ignore that folder, ask the owner to add `claudedocs/tickets/work/` to `.gitignore`.
+6. **Check the access.** Run `command -v lean-tracker && command -v lean-comments`: if either is missing, the plugin is not enabled in this session, so say so. On the server, call `ping`: with no answer, the `server-native` plugin is not connected, so say so. Then run `git check-ignore -q claudedocs/tickets/work/x`: if Git does not ignore that folder, ask the owner to add `claudedocs/tickets/work/` to `.gitignore`.
 
 End by listing what you settled, one line per slot. In a repository, ask the owner to commit both files, so that every worktree carries them.

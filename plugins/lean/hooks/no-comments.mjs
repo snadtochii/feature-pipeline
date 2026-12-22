@@ -2,97 +2,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ELSEWHERE, addedComments } from '../scripts/comments.mjs';
 
 const GOVERNED_AGENT = 'lean:implementer';
-const SLASH = new Set('js jsx ts tsx mjs cjs mts cts go rs java kt swift c h cc cpp hpp cs php dart scala css scss less vue svelte astro'.split(' '));
-const HASH = new Set('py rb sh bash zsh'.split(' '));
-const MARKUP = new Set('html vue svelte astro'.split(' '));
-const TOOL_SETTING = /^(!|<reference\b|@(vitest|jest)-environment\b|go:)/;
-const SUPPRESSION_TOKENS = '@ts-(expect-error|ignore|nocheck)|(eslint|oxlint|stylelint)-disable|(biome|prettier|deno-lint)-ignore|(istanbul|c8|v8) ignore|\\bnoqa\\b|\\bnolint\\b|type: ?ignore|(pylint|rubocop): ?disable|pyright: ?ignore|shellcheck disable';
-const ONE_LINE_STRING = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 const SHOWN = 5;
-
-function bodyOf(line) {
-  return line.replace(/^(\{?\/\*+|\/{2,}|#+|<!--|\*+\/?)\s*/, '').replace(/\s*(\*+\/\}?|-->)\s*$/, '');
-}
-
-function commentLines(text, ext) {
-  const slash = SLASH.has(ext);
-  const hash = HASH.has(ext);
-  const markup = MARKUP.has(ext);
-  if (!slash && !hash && !markup) {
-    return [];
-  }
-  const openers = [slash && '\\/\\/|\\/\\*', hash && '#', markup && '<!--'].filter(Boolean).join('|');
-  const suppression = new RegExp(`(${openers}).*(${SUPPRESSION_TOKENS})`);
-  const found = [];
-  let closer = null;
-  let inString = false;
-  let run = 0;
-  let inRun = false;
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    let comment = false;
-    if (closer) {
-      comment = true;
-      if (line.includes(closer)) {
-        closer = null;
-      }
-    } else if (!inString) {
-      const opened = slash && /^\{?\/\*/.test(line) ? '*/' : markup && line.startsWith('<!--') ? '-->' : null;
-      if (opened) {
-        comment = true;
-        if (!line.slice(line.indexOf(opened === '*/' ? '/*' : '<!--') + 2).includes(opened)) {
-          closer = opened;
-        }
-      } else if ((slash && line.startsWith('//')) || (hash && line.startsWith('#'))) {
-        comment = true;
-      }
-    }
-    if (comment) {
-      const body = bodyOf(line);
-      if (TOOL_SETTING.test(body)) {
-        inRun = false;
-        continue;
-      }
-      if (!inRun) {
-        run += 1;
-        inRun = true;
-      }
-      found.push({ text: line, body, run });
-      continue;
-    }
-    inRun = false;
-    const code = line.replace(ONE_LINE_STRING, '""');
-    if (!inString && suppression.test(code)) {
-      run += 1;
-      found.push({ text: line, body: line, run });
-    }
-    const fences = slash ? code.match(/(?<!\\)`/g) : hash ? line.match(/\"\"\"|'''/g) : null;
-    if (fences && fences.length % 2 === 1) {
-      inString = !inString;
-    }
-  }
-  const worded = new Set(found.filter((line) => line.body).map((line) => line.run));
-  return found.filter((line) => worded.has(line.run));
-}
-
-function addedComments(before, after, ext) {
-  const unclaimed = new Map();
-  for (const { text } of commentLines(before, ext)) {
-    unclaimed.set(text, (unclaimed.get(text) || 0) + 1);
-  }
-  const addedByRun = new Map();
-  for (const line of commentLines(after, ext)) {
-    const count = unclaimed.get(line.text) || 0;
-    if (count > 0) {
-      unclaimed.set(line.text, count - 1);
-    } else {
-      addedByRun.set(line.run, [...(addedByRun.get(line.run) || []), line]);
-    }
-  }
-  return [...addedByRun.values()].map((lines) => (lines.find((line) => line.body) || lines[0])).map((line) => line.body || line.text);
-}
 
 function applied(text, edit) {
   const before = edit.old_string || '';
@@ -134,12 +47,7 @@ function refusal(payload) {
     `lean refuses this edit to ${path.basename(file)}: it adds comments, and the code this run writes carries none.`,
     ...shown,
     'Send the edit again without them. What a comment would say belongs elsewhere:',
-    '- what the code does: in its names, or nowhere',
-    '- why a shortcut is acceptable: nowhere. Fix the shortcut, or name it in pr-body.md',
-    '- a workaround for a dependency: in the name of the function that holds it, and in the commit body',
-    '- a decision and its reason: in the commit body, or in an ADR where the project keeps them',
-    '- a suppressed type or lint error: fix the code, assert a type with the test runner, or change the rule in the tool\'s config',
-    '- a comment this change made stale: delete it',
+    ...ELSEWHERE,
   ].join('\n');
 }
 

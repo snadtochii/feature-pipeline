@@ -89,3 +89,6 @@ jobs:
 
       - name: Lean comment hook self-test
         run: node plugins/lean/hooks/no-comments.mjs --self-test
+
+      - name: Lean branch comment check self-test
+        run: node plugins/lean/scripts/comments.mjs --self-test

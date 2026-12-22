@@ -18,4 +18,4 @@ branch: <name>
 head: <sha>
 ```
 
-`ready` means the checks pass on the head and the tree is clean.
+`ready` means that on the head the checks pass and `lean-comments <base>` prints nothing, and that the tree is clean.
