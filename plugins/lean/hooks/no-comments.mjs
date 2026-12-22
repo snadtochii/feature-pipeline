@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,14 @@ const TOOL_SETTING = /^(!|<reference\b|@(vitest|jest)-environment\b|go:)/;
 const SUPPRESSION_TOKENS = '@ts-(expect-error|ignore|nocheck)|(eslint|oxlint|stylelint)-disable|(biome|prettier|deno-lint)-ignore|(istanbul|c8|v8) ignore|\\bnoqa\\b|\\bnolint\\b|type: ?ignore|(pylint|rubocop): ?disable|pyright: ?ignore|shellcheck disable';
 const ONE_LINE_STRING = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 const SHOWN = 5;
+const ELSEWHERE = [
+  '- what the code does: in its names, or nowhere',
+  '- why a shortcut is acceptable: nowhere. Fix the shortcut, or name it in pr-body.md',
+  '- a workaround for a dependency: in the name of the function that holds it, and in the commit body',
+  '- a decision and its reason: in the commit body, or in an ADR where the project keeps them',
+  "- a suppressed type or lint error: fix the code, assert a type with the test runner, or change the rule in the tool's config",
+  '- a comment this change made stale: delete it',
+];
 
 function bodyOf(line) {
   return line.replace(/^(\{?\/\*+|\/{2,}|#+|<!--|\*+\/?)\s*/, '').replace(/\s*(\*+\/\}?|-->)\s*$/, '');
@@ -134,13 +143,108 @@ function refusal(payload) {
     `lean refuses this edit to ${path.basename(file)}: it adds comments, and the code this run writes carries none.`,
     ...shown,
     'Send the edit again without them. What a comment would say belongs elsewhere:',
-    '- what the code does: in its names, or nowhere',
-    '- why a shortcut is acceptable: nowhere. Fix the shortcut, or name it in pr-body.md',
-    '- a workaround for a dependency: in the name of the function that holds it, and in the commit body',
-    '- a decision and its reason: in the commit body, or in an ADR where the project keeps them',
-    '- a suppressed type or lint error: fix the code, assert a type with the test runner, or change the rule in the tool\'s config',
-    '- a comment this change made stale: delete it',
+    ...ELSEWHERE,
   ].join('\n');
+}
+
+function git(cwd, args, env = process.env) {
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function changedSince(root, from) {
+  const fields = git(root, ['diff', '--name-status', '-M', '-z', from]).split('\0');
+  const changed = [];
+  let at = 0;
+  while (at < fields.length - 1) {
+    const status = fields[at][0];
+    if (status === 'R') {
+      changed.push({ file: fields[at + 2], was: fields[at + 1] });
+      at += 3;
+    } else {
+      if (status !== 'D') {
+        changed.push({ file: fields[at + 1], was: status === 'A' ? null : fields[at + 1] });
+      }
+      at += 2;
+    }
+  }
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+  return [...changed, ...untracked.map((file) => ({ file, was: null }))];
+}
+
+function branchComments(cwd, base) {
+  const root = git(cwd, ['rev-parse', '--show-toplevel']).trim();
+  const from = git(root, ['merge-base', base, 'HEAD']).trim();
+  const found = [];
+  for (const { file, was } of changedSince(root, from)) {
+    const ext = path.extname(file).slice(1).toLowerCase();
+    const onDisk = path.join(root, file);
+    if (!SLASH.has(ext) && !HASH.has(ext) && !MARKUP.has(ext)) {
+      continue;
+    }
+    if (!fs.lstatSync(onDisk, { throwIfNoEntry: false })?.isFile()) {
+      continue;
+    }
+    const before = was === null ? '' : git(root, ['show', `${from}:${was}`]);
+    const added = addedComments(before, fs.readFileSync(onDisk, 'utf8'), ext);
+    if (added.length > 0) {
+      found.push({ file, added });
+    }
+  }
+  return found;
+}
+
+function branchReport(found) {
+  if (found.length === 0) {
+    return null;
+  }
+  return [
+    'lean-comments: this branch adds comments, and the code a run writes carries none.',
+    ...found.flatMap(({ file, added }) => [file, ...added.map((line) => `  ${line.slice(0, 100)}`)]),
+    'Remove them and commit. What a comment would say belongs elsewhere:',
+    ...ELSEWHERE,
+  ].join('\n');
+}
+
+function branchSelfTest() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-comments-branch-'));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull };
+  const run = (...args) => git(dir, ['-c', 'user.name=self-test', '-c', 'user.email=self-test@example.com', '-c', 'commit.gpgsign=false', ...args], env);
+  const put = (file, content) => fs.writeFileSync(path.join(dir, file), content);
+  const kept = '// kept from before\nexport const first = 1;\nexport const second = 2;\nexport const third = 3;\n';
+  run('init', '-q', '-b', 'main');
+  put('carried.ts', kept);
+  put('moved.ts', kept);
+  put('removed.ts', kept);
+  put('quiet.py', 'import os\n');
+  run('add', '-A');
+  run('commit', '-q', '-m', 'base');
+  run('checkout', '-q', '-b', 'work');
+  const clean = branchComments(dir, 'main').length === 0;
+  put('carried.ts', `${kept}export const fourth = 4;\n`);
+  fs.renameSync(path.join(dir, 'moved.ts'), path.join(dir, 'renamed.ts'));
+  fs.rmSync(path.join(dir, 'removed.ts'));
+  put('committed.ts', '// sorts the rows\nexport const b = 2;\n');
+  put('quiet.py', 'import os  # noqa: F401\n');
+  put('setting.ts', '// @vitest-environment node\nexport const c = 3;\n');
+  put('notes.md', '<!-- note -->\n# Title\n');
+  run('add', '-A');
+  run('commit', '-q', '-m', 'work');
+  put('untracked.tsx', '{/* the menu */}\n');
+  put('carried.ts', `${kept}export const fourth = 4;\n/** Not yet committed. */\nexport const fifth = 5;\n`);
+  const found = branchComments(dir, 'main');
+  const report = branchReport(found) || '';
+  fs.rmSync(dir, { recursive: true, force: true });
+  const failed = [];
+  if (!clean) {
+    failed.push('a branch with no change reports nothing');
+  }
+  if (found.map(({ file }) => file).sort().join(' ') !== 'carried.ts committed.ts quiet.py untracked.tsx') {
+    failed.push('the branch check names the committed, uncommitted and untracked files that add a comment, and no other');
+  }
+  if (!report.includes('committed.ts\n  sorts the rows') || !report.includes('  Not yet committed.') || report.includes('kept from before')) {
+    failed.push('the branch report lists each added comment under its file and leaves carried ones out');
+  }
+  return { checks: 3, failed };
 }
 
 function selfTest() {
@@ -229,12 +333,31 @@ function selfTest() {
     failed.push('the refusal names the comment and where its content belongs');
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log(JSON.stringify({ ok: failed.length === 0, checks: cases.length + 1, failed }, null, 2));
+  const branch = branchSelfTest();
+  failed.push(...branch.failed);
+  console.log(JSON.stringify({ ok: failed.length === 0, checks: cases.length + 1 + branch.checks, failed }, null, 2));
   process.exit(failed.length === 0 ? 0 : 1);
 }
 
 if (process.argv.includes('--self-test')) {
   selfTest();
+} else if (process.argv.includes('--branch')) {
+  const base = process.argv[process.argv.indexOf('--branch') + 1];
+  if (!base) {
+    console.error('usage: lean-comments <base-branch>');
+    process.exit(2);
+  }
+  let report = null;
+  try {
+    report = branchReport(branchComments(process.cwd(), base));
+  } catch (error) {
+    console.error(`lean-comments: ${String(error.stderr || error.message).trim()}`);
+    process.exit(2);
+  }
+  if (report) {
+    console.log(report);
+    process.exit(1);
+  }
 } else {
   let reason = null;
   try {

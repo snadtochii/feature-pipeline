@@ -24,6 +24,7 @@ All true on the last commit:
 
 - Every acceptance criterion is met, or `pr-body.md` names each one that is not.
 - The tracker's checks pass.
+- `lean-comments <base>` prints nothing. The base is the branch yours was cut from: the default branch on `origin`, unless you were given another.
 - The working tree is clean.
 
 ## When you cannot finish
