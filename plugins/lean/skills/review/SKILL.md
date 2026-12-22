@@ -41,7 +41,7 @@ Review in this order:
 4. Security: untrusted input reaching a query, a shell, a path, HTML or a redirect; a missing authorization check; a secret in code or logs.
 5. Performance: a query or request inside a loop, an unbounded read or list, repeated work on a hot path, a listener or timer never released.
 6. Structure, only where a clearly simpler shape keeps the behavior.
-7. Comments. A comment the diff adds is a finding, and so is a directive that suppresses a type or lint error. A line that only sets up a tool, as a test-environment line does, is neither.
+7. Comments. A comment the diff adds is a major finding, and so is a directive that suppresses a type or lint error, even where the project's other files have the same. A line that only sets up a tool, as a test-environment line does, is neither.
 
 Read each changed function, its callers and what it calls before you report on it. Give every finding its scenario: the input or state, the path and line, the wrong result. Leave out problems the change does not touch, anything the project's own checks catch (types, lint, failing tests), and praise. On a later round, say whether each accepted finding's fix holds, and raise a dismissed finding again only with a new scenario.
 
