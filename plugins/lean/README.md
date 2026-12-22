@@ -34,7 +34,7 @@ The hook sees only the edit tools, and only the implementer subagent. So the imp
 `/lean:setup` writes the tracker from one of two templates, chosen by the project's config, and the other skills follow whichever the project has.
 
 - **Ticket files.** Tickets are folders under `claudedocs/tickets/`. State changes and an epic's frontier go through `lean-tracker`, which the plugin's `bin/` folder puts on the Bash tool's PATH. Only `ship` calls it.
-- **The personal server**, for a config with `mode: server-native`. Tickets are rows reached through the `server-native` plugin's `pipeline_*` tools, and no script is involved: `ship` moves a ticket with `pipeline_transition_ticket`, moves an epic's row after each change to one of its children, and records each pull request on its ticket. Reviewers cannot reach the server, so a run saves each spec it builds or reviews, with its plan, pull request body, review record and saved diffs, in `claudedocs/tickets/work/<ID>/` in the main checkout, which Git must ignore. `02-plan.md` and `04-review.md` are saved on the ticket too.
+- **The personal server**, for a config with `mode: server-native`. Tickets are rows reached through the `server-native` plugin's `pipeline_*` tools, and no script is involved: `ship` moves a ticket with `pipeline_transition_ticket`, moves an epic's row after each change to one of its children, and records each pull request on its ticket. Reviewers cannot reach the server, so a run saves each spec it builds or reviews, with its plan, pull request body, review record, saved diffs and browser evidence, in `claudedocs/tickets/work/<ID>/` in the main checkout, which Git must ignore. `02-plan.md` and `04-review.md` are saved on the ticket too.
 
 ## Limits
 
