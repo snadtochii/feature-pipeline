@@ -181,6 +181,8 @@ export async function selfTest() {
   };
   check('a failed workflow run is a failed check', checked([run(1, 1, 'success'), run(2, 1, 'failure'), run(3, 1, 'timed_out'), run(4, 1, 'cancelled')]), [['CI 2', 'CI 3'], [], []]);
   check('the newest run of a workflow counts', checked([run(1, 1, 'failure'), run(1, 2, 'success'), run(2, 3, null, { status: 'in_progress' }), run(2, 2, 'failure')]), [[], ['CI 2'], []]);
+  const unfinished = ['queued', 'in_progress', 'requested', 'waiting', 'pending'];
+  check('a run that has not completed is running', checked(unfinished.map((status, index) => run(index, 1, null, { status })))[1], unfinished.map((_, index) => `CI ${index}`));
   check('runs the token cannot read are named', checked(null), [[], [], ['GitHub Actions']]);
 
   const waited = async (steps, start = Date.parse(time(6))) => {

@@ -18,7 +18,6 @@ const SUMMARY_FINDING = /^\s*(?:[-*]\s+)?(?:\*\*)?\[(F[1-9]\d*)\]/;
 const KEYS = /^(?:inline:\d+|(?:review|comment):\d+#F\d+)(?:,\s*(?:inline:\d+|(?:review|comment):\d+#F\d+))*$/;
 const VERDICT = /^(accepted|dismissed|deferred|question|applied|fix-failed|not attempted)\b\s*(?:[—–:-]+\s*)?(.*)$/i;
 const FAILED_RUNS = new Set(['failure', 'timed_out', 'startup_failure']);
-const RUNNING = new Set(['queued', 'in_progress']);
 const MINUTE = 60_000;
 export const LIMITS = { poll: MINUTE, stragglers: 15 * MINUTE, total: 90 * MINUTE, failures: 5 };
 
@@ -244,7 +243,7 @@ function checksOn({ statuses, runs }) {
     ],
     running_checks: [
       ...statuses.filter(({ state }) => state === 'pending').map(({ context }) => context),
-      ...latest.filter(({ status }) => RUNNING.has(status)).map(({ name }) => name),
+      ...latest.filter(({ status }) => status !== 'completed').map(({ name }) => name),
     ],
     unread_checks: runs === null ? ['GitHub Actions'] : [],
   };
