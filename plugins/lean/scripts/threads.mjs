@@ -72,6 +72,7 @@ function read({ repo, number }) {
     inline: ghItems(`repos/${repo}/pulls/${number}/comments`),
     reviews: ghItems(`repos/${repo}/pulls/${number}/reviews`),
     issue: ghItems(`repos/${repo}/issues/${number}/comments`),
+    events: ghItems(`repos/${repo}/issues/${number}/events`),
   };
 }
 
@@ -81,9 +82,27 @@ function dropBlankEnd(lines) {
   }
 }
 
+function fenced(lines) {
+  let open = null;
+  return lines.map((line) => {
+    const [, run, rest = ''] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (!open) {
+      open = run ?? null;
+      return open !== null;
+    }
+    if (run?.startsWith(open) && rest.trim() === '') {
+      open = null;
+    }
+    return true;
+  });
+}
+
 export function signed(body) {
   const lines = (body ?? '').split(/\r?\n/);
   dropBlankEnd(lines);
+  if (fenced(lines).at(-1)) {
+    return { kind: '', keys: {}, footer: '', text: lines.join('\n').trim() };
+  }
   const marker = MARKER.exec(lines.at(-1)?.trim() ?? '');
   if (marker) {
     lines.pop();
@@ -102,18 +121,17 @@ export function signed(body) {
 function summaryFindings(text) {
   const found = new Map();
   let current = null;
-  let fenced = false;
-  for (const line of text.split('\n')) {
-    const fence = /^ {0,3}(```|~~~)/.test(line);
-    const tag = fenced || fence ? null : SUMMARY_FINDING.exec(line);
-    fenced = fence ? !fenced : fenced;
+  const lines = text.split('\n');
+  const quoted = fenced(lines);
+  for (const [index, line] of lines.entries()) {
+    const tag = quoted[index] ? null : SUMMARY_FINDING.exec(line);
     if (tag) {
       current = found.get(tag[1]) ?? [];
       found.set(tag[1], current);
     }
     current?.push(line);
   }
-  return [...found].map(([name, lines]) => ({ name, text: lines.join('\n').trim() }));
+  return [...found].map(([name, own]) => ({ name, text: own.join('\n').trim() }));
 }
 
 const inOrder = (a, b) => a.at.localeCompare(b.at) || a.id - b.id;
@@ -201,11 +219,16 @@ export function findings({ viewer, inline, reviews, issue }) {
     }));
 }
 
-function hasRead(reviewer, head, { viewer, reviews, issue }) {
-  const own = [...posts(reviews, viewer), ...posts(issue, viewer)]
-    .filter((post) => post.mine && post.keys.agent === reviewer && !post.keys.source && ['fp-review', 'fp-limit'].includes(post.kind))
-    .sort(inOrder);
-  return own.at(-1)?.kind === 'fp-limit' || own.some((post) => post.keys.head === head);
+function lastResume({ viewer, events }) {
+  const resumes = events.filter(({ event, label, actor }) => event === 'unlabeled' && label?.name === 'review-round-limit' && actor?.login === viewer);
+  return resumes.map((resume) => resume.created_at).sort().at(-1) ?? '';
+}
+
+function hasRead(reviewer, head, data) {
+  const resumed = lastResume(data);
+  return [...posts(data.reviews, data.viewer), ...posts(data.issue, data.viewer)]
+    .filter((post) => post.mine && post.keys.agent === reviewer && !post.keys.source)
+    .some((post) => (post.kind === 'fp-review' && post.keys.head === head) || (post.kind === 'fp-limit' && post.at > resumed));
 }
 
 function checksOn({ statuses, runs }) {

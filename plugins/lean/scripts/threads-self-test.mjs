@@ -25,6 +25,7 @@ export function sample() {
     pull: { state: 'open', draft: false, merged: false, head: { sha: HEAD, ref: 'feature/x', repo: { full_name: 'o/r' } } },
     statuses: [{ context: 'fp-checks', state: 'success' }],
     runs: [],
+    events: [],
     inline: [
       inline(1, 1, by('Claude', 'An unanswered finding'), { pull_request_review_id: 50 }),
       inline(2, 1, by('Codex', 'A settled finding')),
@@ -42,7 +43,7 @@ export function sample() {
       inline(14, 4, 'Please fix this one.', { in_reply_to_id: 13 }),
     ],
     reviews: [
-      { id: 50, state: 'COMMENTED', submitted_at: time(1), html_url: 'https://x/50', commit_id: OLD, body: reviewed('claude', OLD, 'Two here.\n\n**[F1]** `b.ts:1` first\n```\n[F9] quoted\n```\n**[F2]** second'), ...OWNER },
+      { id: 50, state: 'COMMENTED', submitted_at: time(1), html_url: 'https://x/50', commit_id: OLD, body: reviewed('claude', OLD, 'Two here.\n\n**[F1]** `b.ts:1` first\n~~~markdown\n```\n[F9] quoted\n~~~\n**[F2]** second'), ...OWNER },
       { id: 51, state: 'COMMENTED', submitted_at: time(5), html_url: 'https://x/51', commit_id: HEAD, body: reviewed('codex', HEAD, 'No blocking issues.'), ...OWNER },
     ],
     issue: [
@@ -95,7 +96,7 @@ if (rest.includes('POST')) {
 } else if (endpoint === 'repos/o/r/pulls/7') {
   console.log(JSON.stringify(data.pull));
 } else {
-  const list = endpoint.startsWith('repos/o/r/issues/7/') ? data.issue : endpoint.includes('/reviews') ? data.reviews : endpoint.startsWith('repos/o/r/pulls/7/comments') ? data.inline : null;
+  const list = endpoint.startsWith('repos/o/r/issues/7/events') ? data.events : endpoint.startsWith('repos/o/r/issues/7/') ? data.issue : endpoint.includes('/reviews') ? data.reviews : endpoint.startsWith('repos/o/r/pulls/7/comments') ? data.inline : null;
   if (!list) {
     console.error('Not Found');
     process.exit(1);
@@ -143,7 +144,7 @@ export async function selfTest() {
   check('reviewer names', ['inline:1', 'inline:2', 'comment:61#F1', 'inline:11'].map((key) => one(key).by), ['claude', 'codex', 'codex', 'owner']);
   check('text without its signature', one('inline:1').text, 'An unanswered finding');
   check('a reopening comment is listed', one('inline:8').comments, [{ by: 'owner', text: 'I do want this.' }]);
-  check('a summary finding keeps its fenced text', one('review:50#F1').text, '**[F1]** `b.ts:1` first\n```\n[F9] quoted\n```');
+  check('a summary finding keeps its fenced text', one('review:50#F1').text, '**[F1]** `b.ts:1` first\n~~~markdown\n```\n[F9] quoted\n~~~');
   const foreign = sample();
   foreign.inline = [{ ...foreign.inline[0], ...STRANGER }, { ...foreign.inline[2], ...STRANGER }, foreign.inline[1]];
   check('a stranger neither raises nor settles a finding', findings({ ...foreign, reviews: [], issue: [] }).map(({ key, state }) => [key, state]), [['inline:2', 'open']]);
@@ -155,6 +156,7 @@ export async function selfTest() {
   const [raised] = findings({ ...spoofed, reviews: [], issue: [] });
   check('a stranger cannot sign as a reviewer', [raised.by, raised.trusted, raised.comments[0].by], ['stranger', false, 'owner']);
   check('a quoted marker signs nothing', signed('see `<!-- fp-review agent=claude head=1 -->` above').kind, '');
+  check('a marker inside a code block signs nothing', signed('```\n<!-- fp-address agent=claude head=1 -->').kind, '');
 
   const unread = (change) => {
     const copy = sample();
@@ -164,6 +166,13 @@ export async function selfTest() {
   check('who has not read the head', unread(() => {}), ['claude']);
   check("ship's own review is not a reviewer's", unread((copy) => copy.issue.push({ ...copy.issue[2], id: 70, body: `x\n<!-- fp-review agent=claude head=${HEAD} source=ship -->` })), ['claude']);
   check('a reviewer at its limit is done', unread((copy) => copy.issue.push({ ...copy.issue[2], id: 71, created_at: time(9), body: 'x\n<!-- fp-limit agent=claude -->' })), []);
+  const resumed = (login, minute) => (copy) => {
+    copy.issue.push({ ...copy.issue[2], id: 71, created_at: time(9), body: 'x\n<!-- fp-limit agent=claude -->' });
+    copy.events = [{ event: 'unlabeled', label: { name: 'review-round-limit' }, actor: { login }, created_at: time(minute) }];
+  };
+  check('a reviewer the owner resumed is not done', unread(resumed('owner', 10)), ['claude']);
+  check('a limit reached after a resume still holds', unread(resumed('owner', 8)), []);
+  check('only the owner can resume a reviewer', unread(resumed('stranger', 10)), []);
 
   const run = (id, minute, conclusion, more = {}) => ({ workflow_id: id, event: 'pull_request', name: `CI ${id}`, status: 'completed', conclusion, created_at: time(minute), html_url: `https://x/run/${id}`, ...more });
   const checked = (runs) => {
