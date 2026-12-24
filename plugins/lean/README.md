@@ -21,7 +21,7 @@ Claude Code only.
 
 ## Review
 
-The main conversation starts every round's two independent reviewers: Claude and, in T3 Code or Orca, Codex; otherwise two Claude reviewers. It passes their reports to the builder, who checks each finding against the code, fixes the real ones and records all of them in `04-review.md`. A blocking or major finding, or one about an acceptance criterion, is fixed or dismissed and never deferred. A fresh round runs whenever the last one had an accepted blocking or major finding, three rounds at most. Each round's diff is saved in the ticket's folder as `review-<n>.diff`.
+The main conversation starts every round's two independent reviewers: Claude and, in T3 Code or Orca, Codex; otherwise two Claude reviewers. It passes their reports to the builder, who checks each finding against the code, fixes the real ones and records all of them in `04-review.md`. A blocking or major finding, or one about an acceptance criterion, is fixed or dismissed and never deferred, and the pull request says why a blocking or major one was dismissed. A fresh round runs whenever the last one had an accepted blocking or major finding, three rounds at most. Each round's diff is saved in the ticket's folder as `review-<n>.diff`.
 
 ## Comments
 
