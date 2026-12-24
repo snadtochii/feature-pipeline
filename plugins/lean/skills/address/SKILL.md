@@ -12,11 +12,12 @@ The **tracker** is the file the project's instructions name for `lean`. With non
 
 ## Each finding
 
-Two reviewers reporting the same defect are one finding. Read the code it names, then decide:
+Two reviewers reporting the same defect are one finding. Read the code it names and why it is that way: the spec, the commit that wrote it, and the decisions in `pr-body.md` and `04-review.md`, an epic's tickets' included. Then decide:
 
-- **Accept** what is real. Fix it, test-first where a test can prove it, run the tracker's checks and commit as `<ID>: <what changed>`.
-- **Dismiss** what is wrong, with the reason.
+- **Accept** what is real. Fix it, test-first where a test can prove it, run the tracker's checks and commit as `<ID>: <what changed>`. The fix keeps what an earlier finding's fix protects.
+- **Dismiss** what is wrong or what the spec asks for, with the reason.
 - **Defer** only a minor or a nit that lies outside the spec's scope. A blocking or major finding, and any finding about an acceptance criterion, is fixed or dismissed, never deferred.
+- **Ask** when the answer is something the spec leaves open: the question is the decision, and your report.
 
 A comment or a suppression directive that the diff adds is always accepted, whatever the project's other files do. Dismiss such a finding only when the diff does not add the line, or when the line only sets up a tool, as a test-environment line does. After the fixes, `lean-comments <base>` prints nothing, where the base is the one the review ran against.
 
@@ -31,7 +32,7 @@ fix-step: complete
 Rounds: <n>. Reviewers: <who ran, per round>.
 
 - [F1] <severity> · round <n> · <claude|codex|both> · <path>:<line> — <title>
-  - decision: accepted | dismissed — <reason> | deferred — <reason>
+  - decision: accepted | dismissed — <reason> | deferred — <reason> | question — <question>
   - outcome: applied | fix-failed — <why> | not attempted
 ```
 
