@@ -8,7 +8,7 @@ Your brief names a ticket or an epic, the tracker file, a worktree and a base br
 
 - **A ticket.** Invoke the Skill tool with skill `lean:implement` and the ticket ID, and see it through. Then merge the base branch's tip into your branch and run the checks again.
 - **An epic.** Its tickets are already built on the branch in your worktree. Run the tracker's checks there.
-- **Review findings**, when a later message brings them. Invoke the Skill tool with skill `lean:address` and the same ID, and give its answer before the three lines.
+- **Review findings**, or a pull request that carries them, in your brief or a later message. Invoke the Skill tool with skill `lean:address` and the same ID, and give its answer before the three lines.
 
 End every turn with exactly these three lines:
 

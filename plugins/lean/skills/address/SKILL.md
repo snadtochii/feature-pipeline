@@ -6,7 +6,7 @@ argument-hint: "<ticket-id | epic-id | spec-file>"
 
 # Address
 
-Handle one review round's findings for `$ARGUMENTS` on the branch that is checked out. The reviewers' reports are in your conversation, each labelled with its reviewer. Reviewers find. You judge each finding against the code.
+Handle one review round's findings for `$ARGUMENTS` on the branch that is checked out. The findings are the reviewers' reports in your conversation, each labelled with its reviewer, or what `lean-threads <pull-request-url>` prints when you were given a pull request. Reviewers find. You judge each finding against the code.
 
 The **tracker** is the file the project's instructions name for `lean`. With none named, stop and ask the owner to run `/lean:setup`. The **review folder** is the ticket's or epic's folder, or the folder of a spec file that is no ticket.
 
@@ -21,6 +21,10 @@ Two reviewers reporting the same defect are one finding. Read the code it names 
 
 A comment or a suppression directive that the diff adds is always accepted, whatever the project's other files do. Dismiss such a finding only when the diff does not add the line, or when the line only sets up a tool, as a test-environment line does. After the fixes, `lean-comments <base>` prints nothing, where the base is the one the review ran against.
 
+## Findings on a pull request
+
+They carry no severity, so rate them: blocking must not merge, major is a real defect or an unmet criterion, the rest is minor. With no blocking or major one accepted, defer the valid rest and change no code, because a push starts another review. Leave a `held` one until the spec holds its answer. Fix the cause of everything in `failed_checks`.
+
 ## Record
 
 Rewrite `04-review.md` in the review folder, with every round's findings:
@@ -31,7 +35,7 @@ fix-step: complete
 
 Rounds: <n>. Reviewers: <who ran, per round>.
 
-- [F1] <severity> · round <n> · <claude|codex|both> · <path>:<line> — <title>
+- [F1] <severity> · round <n> · <claude|codex|both> · <its key or keys, on a pull request> · <path>:<line> — <title>
   - decision: accepted | dismissed — <reason> | deferred — <reason> | question — <question>
   - outcome: applied | fix-failed — <why> | not attempted
 ```

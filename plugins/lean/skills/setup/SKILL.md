@@ -21,6 +21,7 @@ The project root is the folder that holds the project's config or `claudedocs/ti
    - `checks`. A numbered list of commands: format, lint, types and tests, as far as the project has them. In a workspace, one list per repository.
    - `default-branch`. The branch `origin/HEAD` points at. In a workspace, per repository where they differ.
    - `pull-requests`. With an `origin` on GitHub and `gh auth status` passing: ``GitHub, through `gh`.`` Otherwise: ``None, so `/lean:ship` cannot deliver here. Run `/lean:implement` on a branch of your own.``
+   - `github-reviewers`. `claude`, `codex` or both, when `feature:review` runs on this project's pull requests on a schedule or an event. The last pull requests show it: their reviews end with `<!-- fp-review agent=<name>`. Otherwise: `None.`
    - `worktree-preparation`. What a fresh checkout needs before the checks can run: the files `.worktreeinclude` lists, copied from the main checkout, then the config's `worktree.setup` command or the install command the owner names. With nothing needed: `A new one needs no preparation.`
    - `browser-proof`. With the `verify:run` skill available and a `test:` block in the config: ``For a ticket that changes what a user sees, invoke `verify:run <ID>` and fix what it fails.`` Otherwise: `None. The pull request says the change was not browser-verified.`
    - `lessons`. On the server: ``Call `pipeline_list_lessons` once. A long listing arrives as a JSON file: search its `body` fields for the paths, tools and terms the spec names, and read only the matching entries. Never write a lesson.`` For ticket files, with `claudedocs/tickets/_lessons.md` present: ``The log is `claudedocs/tickets/_lessons.md` under the root. Grep it for the paths, tools and terms the ticket touches, and read only the matching lines. Never write to it.`` Otherwise: `None.`
@@ -33,6 +34,6 @@ The project root is the folder that holds the project's config or `claudedocs/ti
    The tracker for the `lean` skills is `docs/agents/tracker.md`: this project's tickets, their state, its checks, branches, worktrees and browser proof.
    ```
 
-6. **Check the access.** Run `command -v lean-tracker && command -v lean-comments`: if either is missing, the plugin is not enabled in this session, so say so. On the server, call `ping`: with no answer, the `server-native` plugin is not connected, so say so. Then run `git check-ignore -q claudedocs/tickets/work/x`: if Git does not ignore that folder, ask the owner to add `claudedocs/tickets/work/` to `.gitignore`.
+6. **Check the access.** Run `command -v lean-tracker && command -v lean-comments && command -v lean-threads`: if one is missing, the plugin is not enabled in this session, so say so. On the server, call `ping`: with no answer, the `server-native` plugin is not connected, so say so. Then run `git check-ignore -q claudedocs/tickets/work/x`: if Git does not ignore that folder, ask the owner to add `claudedocs/tickets/work/` to `.gitignore`.
 
 End by listing what you settled, one line per slot. In a repository, ask the owner to commit both files, so that every worktree carries them.

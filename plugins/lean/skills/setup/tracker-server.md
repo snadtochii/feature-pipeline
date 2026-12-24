@@ -36,6 +36,7 @@ Run in this order, from the repository's root. All must pass.
 
 - Default branch: {{default-branch}}
 - Pull requests: {{pull-requests}}
+- Reviewers on GitHub: {{github-reviewers}}
 
 ## Worktrees
 

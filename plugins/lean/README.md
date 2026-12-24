@@ -16,12 +16,20 @@ Claude Code only.
 | `/lean:ship <ticket-id>... \| <epic-id>` | Delivers tickets to pull requests. Each ticket gets one implementer in its own worktree. A ticket ends at its own pull request, ready and never merged. An epic's tickets land on `integration/<epic-id>` behind one pull request: a draft after the first ticket, ready after a review of the whole diff. `ship` runs every review itself, and a pull request with a blocking or major finding still open stays a draft. When a ticket comes back with a question, answer it in the conversation: `ship` writes the answer into the ticket's spec and goes on. Re-run it to resume, and after you merge an epic to mark its tickets done. |
 | `/lean:implement <ticket-id>` | Does one ticket's work on the branch you have checked out: plan, build test-first, checks, browser proof, commits. It stops at the commit and starts no review: run `/lean:review` afterwards. It creates no branch, changes no ticket state, pushes nothing and opens no pull request. |
 | `/lean:review <ticket-id \| epic-id \| spec-file> [base-branch]` | Reviews a branch against a spec and a base, in rounds, from the main conversation. The builder fixes what is real: the implementer that built the change, or you. |
-| `/lean:address <ticket-id \| epic-id \| spec-file>` | The builder's half of a review round: judges the findings against the code, fixes the real ones and records every decision. `review` starts it. |
+| `/lean:address <ticket-id \| epic-id \| spec-file>` | The builder's half of a review round: judges the findings against the code, fixes the real ones and records every decision. `review` starts it, and so does `ship` for findings on GitHub. |
 | `/lean:setup` | Prepares a project, as above. |
 
 ## Review
 
 The main conversation starts every round's two independent reviewers: Claude and, in T3 Code or Orca, Codex; otherwise two Claude reviewers. It passes their reports to the builder, who checks each finding against the code, fixes the real ones and records all of them in `04-review.md`. A blocking or major finding, or one about an acceptance criterion, is fixed or dismissed and never deferred, and the pull request says why a blocking or major one was dismissed. A fresh round runs whenever the last one had an accepted blocking or major finding, three rounds at most. Each round's diff is saved in the ticket's folder as `review-<n>.diff`.
+
+The builder judges a finding against the reason the code is the way it is: the spec, the commit and the decisions recorded in `pr-body.md` and `04-review.md`. What the spec asks for stands until the owner overrules it, and the pull request lists it when a reviewer called it blocking or major.
+
+### Reviews on GitHub
+
+Where `feature:review` also runs on a project's pull requests, its tracker names those reviewers, and a round of theirs is one more round for `ship`: a new implementer judges and fixes the findings with `/lean:address`, `ship` pushes, and every finding gets a signed reply. A round with nothing blocking or major changes no code, because a push starts another review: its valid findings are deferred and listed in the pull request. To stop waiting for these reviews, set the tracker's `Reviewers on GitHub` line to `None.`
+
+`lean-threads`, a third command in the plugin's `bin/` folder, lists the findings that are not settled, waits until each reviewer has read the head, and posts the replies from `04-review.md`. It writes the markers `feature:address-review` writes, so a scheduled review that reads them sees the same state. The wait ends early at a failed commit status, or 15 minutes after a finding when the other reviewer has not come, and gives up after 90 minutes.
 
 ## Comments
 
@@ -44,5 +52,5 @@ The hook sees only the edit tools, and only the implementer subagent. So the imp
 - On the personal server, only a project that is one repository is supported, because a ticket there names no repository. The server has no search for lessons, so each implementer lists them all and searches the listing.
 - An epic whose children name more than one repository is refused.
 - `ship` needs GitHub and `gh`.
-- It answers no review comments on GitHub: run `feature:address-review` for those, in the `ship` conversation or another.
+- On GitHub it answers inline comments and the numbered findings of a signed review, from the owner, the repository's members and collaborators. A plain comment on a pull request is not read: tell `ship`.
 - It writes no `03-implementation.md`, `05-tests.md` or `06-summary.md`, and never writes to the lessons log.
