@@ -15,7 +15,7 @@ const MARKER = /^<!-- (fp-[a-z]+)\s(.*?)\s*-->$/;
 const AGENT_FOOTER = /^_— (?:🔎|🛠|📝)/u;
 const REVIEW_FOOTER = /^_— 🔎/u;
 const SUMMARY_FINDING = /^\s*(?:[-*]\s+)?(?:\*\*)?\[(F[1-9]\d*)\]/;
-const KEY = /\b(?:inline:\d+|(?:review|comment):\d+#F\d+)/g;
+const KEYS = /^(?:inline:\d+|(?:review|comment):\d+#F\d+)(?:,\s*(?:inline:\d+|(?:review|comment):\d+#F\d+))*$/;
 const VERDICT = /^(accepted|dismissed|deferred|question|applied|fix-failed|not attempted)\b\s*(?:[—–:-]+\s*)?(.*)$/i;
 const MINUTE = 60_000;
 export const LIMITS = { poll: MINUTE, stragglers: 15 * MINUTE, total: 90 * MINUTE, failures: 5 };
@@ -141,6 +141,9 @@ export function findings({ viewer, inline, reviews, issue }) {
   const summaries = posts(reviews, viewer);
   const notes = posts(issue, viewer);
   const reviewer = (post) => {
+    if (!post.mine) {
+      return post.login;
+    }
     const review = summaries.find((summary) => summary.id === post.review);
     const model = /\bby (\w+) on behalf of\b/.exec(post.footer)?.[1] ?? post.keys.agent ?? review?.keys.agent;
     return model?.toLowerCase() ?? post.login;
@@ -169,6 +172,7 @@ export function findings({ viewer, inline, reviews, issue }) {
       key,
       state,
       by: reviewer(post),
+      trusted: post.trusted,
       where: post.where,
       at: post.at,
       head: post.head ?? post.keys.head,
@@ -236,6 +240,23 @@ export async function waitForReviews({ view, now, sleep }) {
   }
 }
 
+function keysOf(title) {
+  const fields = title.split(' — ')[0].split(' · ').map((field) => field.replaceAll('`', '').trim());
+  return fields.find((field) => KEYS.test(field))?.split(/,\s*/) ?? [];
+}
+
+function refuseRepeatedKeys(records) {
+  const owner = new Map();
+  for (const { name, keys } of records) {
+    for (const key of keys) {
+      if (owner.has(key)) {
+        throw new Fail(`${key} is recorded twice, in ${owner.get(key)} and ${name}: keep one decision per finding`);
+      }
+      owner.set(key, name);
+    }
+  }
+}
+
 export function recorded(text) {
   const records = [];
   let field = null;
@@ -243,7 +264,7 @@ export function recorded(text) {
     const title = /^- \[(F\d+)\]/.exec(line);
     const entry = /^\s+- (decision|outcome):\s*(.*)$/.exec(line);
     if (title) {
-      records.push({ name: title[1], keys: line.match(KEY) ?? [], decision: '', outcome: '' });
+      records.push({ name: title[1], keys: keysOf(line), decision: '', outcome: '' });
       field = null;
     } else if (entry && records.length > 0) {
       field = entry[1];
@@ -254,6 +275,7 @@ export function recorded(text) {
       field = null;
     }
   }
+  refuseRepeatedKeys(records);
   return records;
 }
 

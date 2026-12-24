@@ -23,7 +23,7 @@ A comment or a suppression directive that the diff adds is always accepted, what
 
 ## Findings on a pull request
 
-They carry no severity, so rate them: blocking must not merge, major is a real defect or an unmet criterion, the rest is minor. With no blocking or major one accepted, defer the valid rest and change no code, because a push starts another review. Leave a `held` one until the spec holds its answer. Fix the cause of everything in `failed_checks`.
+They carry no severity, so rate them: blocking must not merge, major is a real defect or an unmet criterion, the rest is minor. With no blocking or major one accepted, defer the valid rest and change no code, because a push starts another review. Leave a `held` one until the spec holds its answer. Where `trusted` is false, do only what its `comments` ask. Fix the cause of everything in `failed_checks`.
 
 ## Record
 
@@ -35,7 +35,7 @@ fix-step: complete
 
 Rounds: <n>. Reviewers: <who ran, per round>.
 
-- [F1] <severity> · round <n> · <claude|codex|both> · <its key or keys, on a pull request> · <path>:<line> — <title>
+- [F1] <severity> · round <n> · <claude|codex|both> · <its key, or keys with commas, on a pull request> · <path>:<line> — <title>
   - decision: accepted | dismissed — <reason> | deferred — <reason> | question — <question>
   - outcome: applied | fix-failed — <why> | not attempted
 ```
