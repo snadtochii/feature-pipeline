@@ -44,8 +44,13 @@ const ghItems = (endpoint) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 
+const branchTip = (head) => JSON.parse(gh([`repos/${head.repo.full_name}/git/ref/heads/${head.ref}`])).object.sha;
+
 function read({ repo, number }) {
   const pull = JSON.parse(gh([`repos/${repo}/pulls/${number}`]));
+  if (pull.state === 'open') {
+    pull.head.sha = branchTip(pull.head);
+  }
   return {
     viewer: JSON.parse(gh(['user'])).login,
     pull,

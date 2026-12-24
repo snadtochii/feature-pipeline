@@ -22,7 +22,7 @@ export function sample() {
   const reviewed = (agent, head, text) => `${text}\n\n${reviewFooter(agent === 'codex' ? 'Codex' : 'Claude')}\n<!-- fp-review agent=${agent} head=${head} -->`;
   return {
     viewer: 'owner',
-    pull: { state: 'open', draft: false, merged: false, head: { sha: HEAD } },
+    pull: { state: 'open', draft: false, merged: false, head: { sha: HEAD, ref: 'feature/x', repo: { full_name: 'o/r' } } },
     statuses: [{ context: 'fp-checks', state: 'success' }],
     inline: [
       inline(1, 1, by('Claude', 'An unanswered finding'), { pull_request_review_id: 50 }),
@@ -83,6 +83,8 @@ if (rest.includes('POST')) {
   console.log(JSON.stringify({ login: data.viewer }));
 } else if (endpoint.endsWith('/status')) {
   console.log(JSON.stringify({ statuses: data.statuses }));
+} else if (endpoint === 'repos/o/r/git/ref/heads/feature/x') {
+  console.log(JSON.stringify({ object: { sha: data.branch } }));
 } else if (endpoint === 'repos/o/r/pulls/7') {
   console.log(JSON.stringify(data.pull));
 } else {
@@ -218,13 +220,15 @@ export async function selfTest() {
   try {
     const file = path.join(dir, 'data.json');
     const record = path.join(dir, '04-review.md');
-    fs.writeFileSync(file, JSON.stringify(data));
+    fs.writeFileSync(file, JSON.stringify({ ...data, branch: HEAD, pull: { ...data.pull, head: { ...data.pull.head, sha: OLD } } }));
     fs.writeFileSync(record, RECORD);
     fs.writeFileSync(path.join(dir, 'gh'), FAKE_GH, { mode: 0o755 });
     const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, LEAN_THREADS_DATA: file };
     const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./threads.mjs', import.meta.url)), ...args], { env, encoding: 'utf8' });
     const url = 'https://github.com/o/r/pull/7';
-    check('the command lists what is not settled', JSON.parse(cli(url).stdout).findings.length, 8);
+    const listed = cli(url);
+    check('the command lists what is not settled', JSON.parse(listed.stdout).findings.length, 8);
+    check('the head is the branch tip, which the pull request can trail after a push', JSON.parse(listed.stdout).head, HEAD);
     const sent = JSON.parse(cli('reply', url, record).stdout);
     check('the command posts each reply and names the rest', [sent.posted.length, sent.still_open], [5, ['inline:13']]);
     const bodies = fs.readFileSync(`${file}.posts`, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
