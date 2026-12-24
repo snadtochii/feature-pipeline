@@ -261,7 +261,7 @@ export function overview(data, reviewers = []) {
   };
 }
 
-function reasonToStop(view, now, deadline) {
+export function reasonToStop(view, now, deadline) {
   const raised = view.findings.filter((finding) => finding.state === 'open' && finding.head === view.head).map((finding) => Date.parse(finding.at));
   if (view.pull_request !== 'open') {
     return view.pull_request;
@@ -272,7 +272,7 @@ function reasonToStop(view, now, deadline) {
   if (view.unread_by.length === 0 && view.running_checks.length === 0) {
     return 'reviewed';
   }
-  if (view.read_by.length > 0 && raised.length > 0 && now - Math.max(...raised) >= LIMITS.stragglers) {
+  if (view.read_by.length > 0 && view.unread_by.length > 0 && raised.length > 0 && now - Math.max(...raised) >= LIMITS.stragglers) {
     return 'partly reviewed';
   }
   return now >= deadline ? 'timeout' : null;

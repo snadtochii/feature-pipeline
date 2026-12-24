@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIMITS, answer, findings, overview, plannedReplies, recorded, signed, signedReply, waitForReviews } from './threads.mjs';
+import { LIMITS, answer, findings, overview, plannedReplies, reasonToStop, recorded, signed, signedReply, waitForReviews } from './threads.mjs';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
@@ -219,6 +219,24 @@ export async function selfTest() {
   check('waits for the second reviewer until the newest finding on the head is 15 minutes old', await waited([raisedAtHead]), ['partly reviewed', 17]);
   check('findings on an older commit do not end the wait', await waited([() => {}]), ['timeout', 90]);
   check('a comment on a head no reviewer has read does not end the wait', await waited([(copy) => { raisedAtHead(copy); copy.reviews.pop(); }]), ['timeout', 90]);
+  const stops = (readers, checks, age) => {
+    const copy = sample();
+    copy.reviews = readers.map((agent, index) => ({ ...copy.reviews[1], id: 90 + index, body: `x\n<!-- fp-review agent=${agent} head=${HEAD} -->` }));
+    copy.inline = age === null ? [] : [{ ...copy.inline[0], created_at: time(30 - age), original_commit_id: HEAD }];
+    copy.issue = [];
+    copy.runs = checks === 'running' ? [run(1, 1, null, { status: 'in_progress' })] : [];
+    return reasonToStop(overview(copy, ['claude', 'codex']), Date.parse(time(30)), Infinity);
+  };
+  const both = ['claude', 'codex'];
+  check('when a wait stops, by readers, checks and age of the newest finding', [
+    [[], 'done', 20], [[], 'running', 20],
+    [['claude'], 'done', null], [['claude'], 'done', 5], [['claude'], 'done', 20], [['claude'], 'running', 5], [['claude'], 'running', 20],
+    [both, 'done', null], [both, 'done', 20], [both, 'running', null], [both, 'running', 5], [both, 'running', 20],
+  ].map((state) => stops(...state)), [
+    null, null,
+    null, null, 'partly reviewed', null, 'partly reviewed',
+    'reviewed', 'reviewed', null, null, null,
+  ]);
   check('waits for a running check', await waited([(copy) => { bothRead(copy); copy.runs = [run(1, 1, null, { status: 'queued' })]; }, bothRead]), ['reviewed', 1]);
   check('gives up when nobody comes', await waited([quiet]), ['timeout', 90]);
   check('stops at a failed check', await waited([(copy) => { copy.statuses[0].state = 'failure'; }]), ['check failed', 0]);
