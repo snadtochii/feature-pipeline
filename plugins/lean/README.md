@@ -13,7 +13,7 @@ Claude Code only.
 
 | Command | What it does |
 |---|---|
-| `/lean:ship <ticket-id>... \| <epic-id>` | Delivers tickets to pull requests. Each ticket gets one implementer in its own worktree. A ticket ends at its own pull request, ready and never merged. An epic's tickets land on `integration/<epic-id>` behind one pull request: a draft after the first ticket, ready after a review of the whole diff. `ship` runs every review itself, and a pull request with a blocking or major finding still open stays a draft. Re-run it to resume, and after you merge an epic to mark its tickets done. |
+| `/lean:ship <ticket-id>... \| <epic-id>` | Delivers tickets to pull requests. Each ticket gets one implementer in its own worktree. A ticket ends at its own pull request, ready and never merged. An epic's tickets land on `integration/<epic-id>` behind one pull request: a draft after the first ticket, ready after a review of the whole diff. `ship` runs every review itself, and a pull request with a blocking or major finding still open stays a draft. When a ticket comes back with a question, answer it in the conversation: `ship` writes the answer into the ticket's spec and goes on. Re-run it to resume, and after you merge an epic to mark its tickets done. |
 | `/lean:implement <ticket-id>` | Does one ticket's work on the branch you have checked out: plan, build test-first, checks, browser proof, commits. It stops at the commit and starts no review: run `/lean:review` afterwards. It creates no branch, changes no ticket state, pushes nothing and opens no pull request. |
 | `/lean:review <ticket-id \| epic-id \| spec-file> [base-branch]` | Reviews a branch against a spec and a base, in rounds, from the main conversation. The builder fixes what is real: the implementer that built the change, or you. |
 | `/lean:address <ticket-id \| epic-id \| spec-file>` | The builder's half of a review round: judges the findings against the code, fixes the real ones and records every decision. `review` starts it. |
@@ -44,4 +44,5 @@ The hook sees only the edit tools, and only the implementer subagent. So the imp
 - On the personal server, only a project that is one repository is supported, because a ticket there names no repository. The server has no search for lessons, so each implementer lists them all and searches the listing.
 - An epic whose children name more than one repository is refused.
 - `ship` needs GitHub and `gh`.
+- It answers no review comments on GitHub: run `feature:address-review` for those, in the `ship` conversation or another.
 - It writes no `03-implementation.md`, `05-tests.md` or `06-summary.md`, and never writes to the lessons log.

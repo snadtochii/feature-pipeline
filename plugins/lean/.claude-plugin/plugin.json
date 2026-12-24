@@ -1,7 +1,7 @@
 {
   "name": "lean",
   "description": "A lean ticket-to-pull-request pipeline: one implementer per ticket plans, builds, checks and gets reviewed in its own worktree, and each ticket or epic ends at one pull request ready for the owner.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "author": {
     "name": "Serhii Nadtochii"
   },
