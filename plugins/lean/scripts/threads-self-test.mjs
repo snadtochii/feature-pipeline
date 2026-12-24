@@ -1,0 +1,236 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LIMITS, answer, findings, overview, plannedReplies, recorded, signed, signedReply, waitForReviews } from './threads.mjs';
+
+const OLD = 'a'.repeat(40);
+const HEAD = 'b'.repeat(40);
+const OWNER = { user: { login: 'owner', type: 'User' }, author_association: 'OWNER' };
+const STRANGER = { user: { login: 'stranger', type: 'User' }, author_association: 'NONE' };
+const BOT = { user: { login: 'helper[bot]', type: 'Bot' }, author_association: 'NONE' };
+const reviewFooter = (model) => `_— 🔎 review round 1/4 by ${model} on behalf of owner_`;
+const replyFooter = '_— 🛠️ addressed by Claude on behalf of owner_';
+const time = (minute) => `2026-01-01T10:${String(minute).padStart(2, '0')}:00Z`;
+
+export function sample() {
+  const inline = (id, minute, body, more = {}) => ({ id, created_at: time(minute), html_url: `https://x/${id}`, path: 'src/a.ts', line: id, original_commit_id: OLD, body, ...OWNER, ...more });
+  const note = (id, minute, body, more = {}) => ({ id, created_at: time(minute), html_url: `https://x/${id}`, body, ...OWNER, ...more });
+  const by = (model, text) => `${text}\n\n${reviewFooter(model)}`;
+  const replied = (text, keys = '') => `${text}\n\n${replyFooter}\n<!-- fp-address agent=claude head=${OLD}${keys} -->\n`;
+  const reviewed = (agent, head, text) => `${text}\n\n${reviewFooter(agent === 'codex' ? 'Codex' : 'Claude')}\n<!-- fp-review agent=${agent} head=${head} -->`;
+  return {
+    viewer: 'owner',
+    pull: { state: 'open', draft: false, merged: false, head: { sha: HEAD } },
+    statuses: [{ context: 'fp-checks', state: 'success' }],
+    inline: [
+      inline(1, 1, by('Claude', 'An unanswered finding'), { pull_request_review_id: 50 }),
+      inline(2, 1, by('Codex', 'A settled finding')),
+      inline(3, 2, replied('Fixed.'), { in_reply_to_id: 2 }),
+      inline(4, 1, by('Codex', 'A held finding')),
+      inline(5, 2, replied('Waiting.', ' hold=1'), { in_reply_to_id: 4 }),
+      inline(6, 1, by('Codex', 'A finding whose fix failed')),
+      inline(7, 2, replied('Not yet.', ' failed=1'), { in_reply_to_id: 6 }),
+      inline(8, 1, by('Claude', 'A settled finding the owner reopened')),
+      inline(9, 2, replied('Not changed.'), { in_reply_to_id: 8 }),
+      inline(10, 3, 'I do want this.', { in_reply_to_id: 8 }),
+      inline(11, 3, "The owner's own comment"),
+      inline(12, 3, 'A bot comment nobody answered', BOT),
+      inline(13, 3, 'A bot comment the owner took up', BOT),
+      inline(14, 4, 'Please fix this one.', { in_reply_to_id: 13 }),
+    ],
+    reviews: [
+      { id: 50, state: 'COMMENTED', submitted_at: time(1), html_url: 'https://x/50', commit_id: OLD, body: reviewed('claude', OLD, 'Two here.\n\n**[F1]** `b.ts:1` first\n```\n[F9] quoted\n```\n**[F2]** second'), ...OWNER },
+      { id: 51, state: 'COMMENTED', submitted_at: time(5), html_url: 'https://x/51', commit_id: HEAD, body: reviewed('codex', HEAD, 'No blocking issues.'), ...OWNER },
+    ],
+    issue: [
+      note(60, 2, replied('Fixed.', ' re=review:50#F1')),
+      note(61, 3, reviewed('codex', OLD, '[F1] c.ts:3 a finding posted as a comment')),
+      note(62, 4, `Checked.\n\n_— 📝 ship note by Claude on behalf of owner_\n<!-- fp-note agent=claude source=ship -->`),
+    ],
+  };
+}
+
+const RECORD = `verdict: reviewed
+
+- [F1] major · round 4 · claude · inline:1 · src/a.ts:1 — An unanswered finding
+  - decision: accepted
+  - outcome: applied
+- [F2] minor · round 4 · codex · comment:61#F1, review:50#F2 · c.ts:3 — Two reports of one defect
+  - decision: dismissed — the spec asks for it,
+    in its second criterion
+  - outcome: not attempted
+- [F3] major · round 4 · owner · inline:11 · src/a.ts:11 — The spec leaves it open
+  - decision: question — which of the two dates counts?
+  - outcome: not attempted
+- [F4] major · round 4 · codex · inline:4 · src/a.ts:4 — Still waiting
+  - decision: question — the same as before
+  - outcome: not attempted
+- [F5] major · round 4 · claude · inline:8 · src/a.ts:8 — A fix that did not land
+  - decision: accepted
+  - outcome: fix-failed — the test still fails
+`;
+
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require('node:fs');
+const data = JSON.parse(fs.readFileSync(process.env.LEAN_THREADS_DATA, 'utf8'));
+const [, endpoint, ...rest] = process.argv.slice(2);
+if (rest.includes('POST')) {
+  fs.appendFileSync(process.env.LEAN_THREADS_DATA + '.posts', JSON.stringify({ endpoint, ...JSON.parse(fs.readFileSync(0, 'utf8')) }) + '\\n');
+  console.log(JSON.stringify({ html_url: 'https://x/posted' }));
+} else if (endpoint === 'user') {
+  console.log(JSON.stringify({ login: data.viewer }));
+} else if (endpoint.endsWith('/status')) {
+  console.log(JSON.stringify({ statuses: data.statuses }));
+} else if (endpoint === 'repos/o/r/pulls/7') {
+  console.log(JSON.stringify(data.pull));
+} else {
+  const list = endpoint.startsWith('repos/o/r/issues/7/') ? data.issue : endpoint.includes('/reviews') ? data.reviews : endpoint.startsWith('repos/o/r/pulls/7/comments') ? data.inline : null;
+  if (!list) {
+    console.error('Not Found');
+    process.exit(1);
+  }
+  list.forEach((item) => console.log(JSON.stringify(item)));
+}
+`;
+
+export async function selfTest() {
+  const failures = [];
+  let checks = 0;
+  const check = (name, actual, expected) => {
+    checks += 1;
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      failures.push(`${name}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+    }
+  };
+  const fails = (name, fn, pattern) => {
+    checks += 1;
+    try {
+      fn();
+      failures.push(`${name}: did not fail`);
+    } catch (error) {
+      if (!pattern.test(error.message)) {
+        failures.push(`${name}: failed with "${error.message}"`);
+      }
+    }
+  };
+
+  const data = sample();
+  const all = findings(data);
+  check('state of every finding', Object.fromEntries(all.map(({ key, state }) => [key, state])), {
+    'inline:1': 'open',
+    'inline:2': 'settled',
+    'inline:4': 'held',
+    'inline:6': 'failed',
+    'inline:8': 'open',
+    'review:50#F1': 'settled',
+    'review:50#F2': 'open',
+    'inline:11': 'open',
+    'inline:13': 'open',
+    'comment:61#F1': 'open',
+  });
+  const one = (key) => all.find((finding) => finding.key === key);
+  check('reviewer names', ['inline:1', 'inline:2', 'comment:61#F1', 'inline:11'].map((key) => one(key).by), ['claude', 'codex', 'codex', 'owner']);
+  check('text without its signature', one('inline:1').text, 'An unanswered finding');
+  check('a reopening comment is listed', one('inline:8').comments, [{ by: 'owner', text: 'I do want this.' }]);
+  check('a summary finding keeps its fenced text', one('review:50#F1').text, '**[F1]** `b.ts:1` first\n```\n[F9] quoted\n```');
+  const foreign = sample();
+  foreign.inline = [{ ...foreign.inline[0], ...STRANGER }, { ...foreign.inline[2], ...STRANGER }, foreign.inline[1]];
+  check('a stranger neither raises nor settles a finding', findings({ ...foreign, reviews: [], issue: [] }).map(({ key, state }) => [key, state]), [['inline:2', 'open']]);
+  check('a quoted marker signs nothing', signed('see `<!-- fp-review agent=claude head=1 -->` above').kind, '');
+
+  const unread = (change) => {
+    const copy = sample();
+    change(copy);
+    return overview(copy, ['claude', 'codex']).unread_by;
+  };
+  check('who has not read the head', unread(() => {}), ['claude']);
+  check("ship's own review is not a reviewer's", unread((copy) => copy.issue.push({ ...copy.issue[2], id: 70, body: `x\n<!-- fp-review agent=claude head=${HEAD} source=ship -->` })), ['claude']);
+  check('a reviewer at its limit is done', unread((copy) => copy.issue.push({ ...copy.issue[2], id: 71, created_at: time(9), body: 'x\n<!-- fp-limit agent=claude -->' })), []);
+
+  const waited = async (steps, start = Date.parse(time(6))) => {
+    let clock = start;
+    let polls = 0;
+    const view = () => {
+      const step = steps[Math.min(polls, steps.length - 1)];
+      polls += 1;
+      if (step === 'down') {
+        throw new Error('network');
+      }
+      const copy = sample();
+      step(copy);
+      return overview(copy, ['claude', 'codex']);
+    };
+    const sleep = async (ms) => {
+      clock += ms;
+    };
+    try {
+      const { reason } = await waitForReviews({ view, now: () => clock, sleep });
+      return [reason, Math.round((clock - start) / LIMITS.poll)];
+    } catch (error) {
+      return [error.message, polls];
+    }
+  };
+  const quiet = (copy) => {
+    copy.inline = [];
+    copy.reviews = [];
+    copy.issue = [];
+  };
+  const bothRead = (copy) => copy.reviews.push({ ...copy.reviews[0], id: 52, body: `ok\n<!-- fp-review agent=claude head=${HEAD} -->` });
+  check('waits until each reviewer has read the head', await waited([quiet, quiet, bothRead]), ['reviewed', 2]);
+  check('waits for the second reviewer until the newest finding is 15 minutes old', await waited([() => {}]), ['partly reviewed', 12]);
+  check('gives up when nobody comes', await waited([quiet]), ['timeout', 90]);
+  check('stops at a failed check', await waited([(copy) => { copy.statuses[0].state = 'failure'; }]), ['check failed', 0]);
+  check('stops at a merged pull request', await waited([(copy) => { copy.pull.merged = true; }]), ['merged', 0]);
+  check('stops at a draft', await waited([(copy) => { copy.pull.draft = true; }]), ['draft', 0]);
+  check('survives a short outage', await waited(['down', 'down', bothRead]), ['reviewed', 2]);
+  check('reports a long outage', await waited(['down']), ['network', LIMITS.failures]);
+
+  const records = recorded(RECORD);
+  check('keys of a record', records.map((record) => record.keys), [['inline:1'], ['comment:61#F1', 'review:50#F2'], ['inline:11'], ['inline:4'], ['inline:8']]);
+  const planned = plannedReplies(overview(data), records);
+  check('planned replies', planned.map(({ key, reply }) => [key, reply.state, reply.text]), [
+    ['inline:1', 'settled', 'Fixed as of bbbbbbbb.'],
+    ['inline:8', 'failed', 'Not fixed yet: the test still fails'],
+    ['review:50#F2', 'settled', 'Not changed: the spec asks for it, in its second criterion'],
+    ['inline:11', 'held', 'Waiting for the owner: which of the two dates counts?'],
+    ['comment:61#F1', 'settled', 'Not changed: the spec asks for it, in its second criterion'],
+  ]);
+  const unpushed = sample();
+  unpushed.pull.head.sha = OLD;
+  fails('no reply claims a fix that is not pushed', () => plannedReplies(overview(unpushed), records), /F1: recorded as fixed.*Push first/);
+  fails('a dismissal needs its reason', () => answer({ name: 'F1', decision: 'dismissed', outcome: '' }, HEAD), /with a reason/);
+  fails('an unknown decision is refused', () => answer({ name: 'F1', decision: 'maybe — later', outcome: '' }, HEAD), /its decision must be/);
+  const body = signedReply({ state: 'held', text: 'Waiting.' }, { key: 'review:50#F2', head: HEAD, viewer: 'owner' });
+  check('a reply reads back', [signed(body).kind, signed(body).keys, signed(body).text], ['fp-address', { agent: 'claude', head: HEAD, re: 'review:50#F2', hold: '1' }, 'Waiting.']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-threads-self-test-'));
+  try {
+    const file = path.join(dir, 'data.json');
+    const record = path.join(dir, '04-review.md');
+    fs.writeFileSync(file, JSON.stringify(data));
+    fs.writeFileSync(record, RECORD);
+    fs.writeFileSync(path.join(dir, 'gh'), FAKE_GH, { mode: 0o755 });
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, LEAN_THREADS_DATA: file };
+    const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./threads.mjs', import.meta.url)), ...args], { env, encoding: 'utf8' });
+    const url = 'https://github.com/o/r/pull/7';
+    check('the command lists what is not settled', JSON.parse(cli(url).stdout).findings.length, 8);
+    const sent = JSON.parse(cli('reply', url, record).stdout);
+    check('the command posts each reply and names the rest', [sent.posted.length, sent.still_open], [5, ['inline:13']]);
+    const bodies = fs.readFileSync(`${file}.posts`, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    check('where replies go', bodies.map((entry) => entry.endpoint), [
+      'repos/o/r/pulls/7/comments/1/replies',
+      'repos/o/r/pulls/7/comments/8/replies',
+      'repos/o/r/issues/7/comments',
+      'repos/o/r/pulls/7/comments/11/replies',
+      'repos/o/r/issues/7/comments',
+    ]);
+    check('usage errors', [cli().status, cli('wait', url).status, cli('wait', url, 'someone').status, cli('reply', url).status, cli('o/r#7').status], [2, 2, 2, 2, 2]);
+    check('a pull request that is not there', cli('https://github.com/o/r/pull/8').status, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  process.stdout.write(`${JSON.stringify({ ok: failures.length === 0, checks, failures }, null, 2)}\n`);
+  return failures.length === 0 ? 0 : 1;
+}

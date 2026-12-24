@@ -92,3 +92,9 @@ jobs:
 
       - name: Lean branch comment check self-test
         run: node plugins/lean/scripts/comments.mjs --self-test
+
+      - name: Lean review threads self-test
+        run: node plugins/lean/scripts/threads.mjs --self-test
+
+      - name: Lean review threads parity with address-review
+        run: node scripts/check-lean-threads-parity.mjs
