@@ -29,7 +29,7 @@ The builder judges a finding against the reason the code is the way it is: the s
 
 Where `feature:review` also runs on a project's pull requests, its tracker names those reviewers, and a round of theirs is one more round for `ship`: a new implementer judges and fixes the findings with `/lean:address`, `ship` pushes, and every finding gets a signed reply. A round with nothing blocking or major changes no code, because a push starts another review: its valid findings are deferred and listed in the pull request. To stop waiting for these reviews, set the tracker's `Reviewers on GitHub` line to `None.`
 
-`lean-threads`, a third command in the plugin's `bin/` folder, lists the findings that are not settled, waits until each reviewer has read the head, and posts the replies from `04-review.md`. It writes the markers `feature:address-review` writes, so a scheduled review that reads them sees the same state. The wait ends early at a failed commit status, or 15 minutes after a finding when the other reviewer has not come, and gives up after 90 minutes.
+`lean-threads`, a third command in the plugin's `bin/` folder, lists the findings that are not settled, waits until each reviewer has read the head, and posts the replies from `04-review.md`. It writes the markers `feature:address-review` writes, so a scheduled review that reads them sees the same state. The wait ends early at a failed commit status or GitHub Actions run, or 15 minutes after a reviewer's finding when the other has not come, and gives up after 90 minutes. A token that may not read Actions gets `unread_checks` in the answer: a clean result then says nothing about CI. A finding is answered as fixed only from the worktree whose commit is the pull request's head.
 
 ## Comments
 

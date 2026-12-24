@@ -24,6 +24,7 @@ export function sample() {
     viewer: 'owner',
     pull: { state: 'open', draft: false, merged: false, head: { sha: HEAD, ref: 'feature/x', repo: { full_name: 'o/r' } } },
     statuses: [{ context: 'fp-checks', state: 'success' }],
+    runs: [],
     inline: [
       inline(1, 1, by('Claude', 'An unanswered finding'), { pull_request_review_id: 50 }),
       inline(2, 1, by('Codex', 'A settled finding')),
@@ -81,6 +82,12 @@ if (rest.includes('POST')) {
   console.log(JSON.stringify({ html_url: 'https://x/posted' }));
 } else if (endpoint === 'user') {
   console.log(JSON.stringify({ login: data.viewer }));
+} else if (endpoint.startsWith('repos/o/r/actions/runs?head_sha=')) {
+  if (data.runs === null) {
+    console.error('gh: Resource not accessible by personal access token (HTTP 403)');
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ workflow_runs: data.runs }));
 } else if (endpoint.endsWith('/status')) {
   console.log(JSON.stringify({ statuses: data.statuses }));
 } else if (endpoint === 'repos/o/r/git/ref/heads/feature/x') {
@@ -158,6 +165,15 @@ export async function selfTest() {
   check("ship's own review is not a reviewer's", unread((copy) => copy.issue.push({ ...copy.issue[2], id: 70, body: `x\n<!-- fp-review agent=claude head=${HEAD} source=ship -->` })), ['claude']);
   check('a reviewer at its limit is done', unread((copy) => copy.issue.push({ ...copy.issue[2], id: 71, created_at: time(9), body: 'x\n<!-- fp-limit agent=claude -->' })), []);
 
+  const run = (id, minute, conclusion, more = {}) => ({ workflow_id: id, event: 'pull_request', name: `CI ${id}`, status: 'completed', conclusion, created_at: time(minute), html_url: `https://x/run/${id}`, ...more });
+  const checked = (runs) => {
+    const { failed_checks, running_checks, unread_checks } = overview({ ...sample(), runs });
+    return [failed_checks.map((entry) => entry.context), running_checks, unread_checks];
+  };
+  check('a failed workflow run is a failed check', checked([run(1, 1, 'success'), run(2, 1, 'failure'), run(3, 1, 'timed_out'), run(4, 1, 'cancelled')]), [['CI 2', 'CI 3'], [], []]);
+  check('the newest run of a workflow counts', checked([run(1, 1, 'failure'), run(1, 2, 'success'), run(2, 3, null, { status: 'in_progress' }), run(2, 2, 'failure')]), [[], ['CI 2'], []]);
+  check('runs the token cannot read are named', checked(null), [[], [], ['GitHub Actions']]);
+
   const waited = async (steps, start = Date.parse(time(6))) => {
     let clock = start;
     let polls = 0;
@@ -188,7 +204,11 @@ export async function selfTest() {
   };
   const bothRead = (copy) => copy.reviews.push({ ...copy.reviews[0], id: 52, body: `ok\n<!-- fp-review agent=claude head=${HEAD} -->` });
   check('waits until each reviewer has read the head', await waited([quiet, quiet, bothRead]), ['reviewed', 2]);
-  check('waits for the second reviewer until the newest finding is 15 minutes old', await waited([() => {}]), ['partly reviewed', 12]);
+  const raisedAtHead = (copy) => copy.inline.push({ ...copy.inline[0], id: 20, created_at: time(8), original_commit_id: HEAD });
+  check('waits for the second reviewer until the newest finding on the head is 15 minutes old', await waited([raisedAtHead]), ['partly reviewed', 17]);
+  check('findings on an older commit do not end the wait', await waited([() => {}]), ['timeout', 90]);
+  check('a comment on a head no reviewer has read does not end the wait', await waited([(copy) => { raisedAtHead(copy); copy.reviews.pop(); }]), ['timeout', 90]);
+  check('waits for a running check', await waited([(copy) => { bothRead(copy); copy.runs = [run(1, 1, null, { status: 'queued' })]; }, bothRead]), ['reviewed', 1]);
   check('gives up when nobody comes', await waited([quiet]), ['timeout', 90]);
   check('stops at a failed check', await waited([(copy) => { copy.statuses[0].state = 'failure'; }]), ['check failed', 0]);
   check('stops at a merged pull request', await waited([(copy) => { copy.pull.merged = true; }]), ['merged', 0]);
@@ -200,7 +220,8 @@ export async function selfTest() {
   check('keys of a record', records.map((record) => record.keys), [['inline:1'], ['comment:61#F1', 'review:50#F2'], ['inline:11'], ['inline:4'], ['inline:8']]);
   check('a key in a title or a path is text', recorded('- [F1] minor · round 4 · codex · `inline:4` · docs/inline:6 · a.md:1 — see inline:1 · inline:8 · and review:50#F2')[0].keys, ['inline:4']);
   fails('one finding has one decision', () => recorded(`${RECORD}\n- [F6] minor · round 5 · claude · inline:1 · src/a.ts:1 — Again`), /inline:1 is recorded twice, in F1 and F6/);
-  const planned = plannedReplies(overview(data), records);
+  const pushed = { head: HEAD, dirty: false };
+  const planned = plannedReplies(overview(data), records, pushed);
   check('planned replies', planned.map(({ key, reply }) => [key, reply.state, reply.text]), [
     ['inline:1', 'settled', 'Fixed as of bbbbbbbb.'],
     ['inline:8', 'failed', 'Not fixed yet: the test still fails'],
@@ -210,7 +231,10 @@ export async function selfTest() {
   ]);
   const unpushed = sample();
   unpushed.pull.head.sha = OLD;
-  fails('no reply claims a fix that is not pushed', () => plannedReplies(overview(unpushed), records), /F1: recorded as fixed.*Push first/);
+  fails('no reply claims a fix that is not pushed', () => plannedReplies(overview(unpushed), records, { head: OLD, dirty: false }), /F1: recorded as fixed.*Push first/);
+  fails('a fix committed here and not pushed is refused', () => plannedReplies(overview(data), records, { head: 'c'.repeat(40), dirty: false }), /F1: recorded as fixed.*worktree/);
+  fails('a fix not committed is refused', () => plannedReplies(overview(data), records, { head: HEAD, dirty: true }), /F1: recorded as fixed.*worktree/);
+  check('a dismissal needs no push', plannedReplies(overview(data), records.slice(1, 3), { head: '', dirty: false }).length, 3);
   fails('a dismissal needs its reason', () => answer({ name: 'F1', decision: 'dismissed', outcome: '' }, HEAD), /with a reason/);
   fails('an unknown decision is refused', () => answer({ name: 'F1', decision: 'maybe — later', outcome: '' }, HEAD), /its decision must be/);
   const body = signedReply({ state: 'held', text: 'Waiting.' }, { key: 'review:50#F2', head: HEAD, viewer: 'owner' });
@@ -220,15 +244,26 @@ export async function selfTest() {
   try {
     const file = path.join(dir, 'data.json');
     const record = path.join(dir, '04-review.md');
-    fs.writeFileSync(file, JSON.stringify({ ...data, branch: HEAD, pull: { ...data.pull, head: { ...data.pull.head, sha: OLD } } }));
+    const repo = path.join(dir, 'repo');
+    const git = (...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).stdout.trim();
+    fs.mkdirSync(repo);
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'fix');
+    const tip = git('rev-parse', 'HEAD');
+    fs.writeFileSync(file, JSON.stringify({ ...data, runs: null, branch: tip, pull: { ...data.pull, head: { ...data.pull.head, sha: OLD } } }));
     fs.writeFileSync(record, RECORD);
     fs.writeFileSync(path.join(dir, 'gh'), FAKE_GH, { mode: 0o755 });
     const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, LEAN_THREADS_DATA: file };
-    const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./threads.mjs', import.meta.url)), ...args], { env, encoding: 'utf8' });
+    const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./threads.mjs', import.meta.url)), ...args], { cwd: repo, env, encoding: 'utf8' });
     const url = 'https://github.com/o/r/pull/7';
     const listed = cli(url);
     check('the command lists what is not settled', JSON.parse(listed.stdout).findings.length, 8);
-    check('the head is the branch tip, which the pull request can trail after a push', JSON.parse(listed.stdout).head, HEAD);
+    check('the head is the branch tip, which the pull request can trail after a push', JSON.parse(listed.stdout).head, tip);
+    check('a token without Actions access still lists', JSON.parse(listed.stdout).unread_checks, ['GitHub Actions']);
+    git('commit', '-q', '--allow-empty', '-m', 'not pushed');
+    const early = cli('reply', url, record);
+    check('nothing is posted before the push', [early.status, fs.existsSync(`${file}.posts`)], [1, false]);
+    git('reset', '-q', '--hard', tip);
     const sent = JSON.parse(cli('reply', url, record).stdout);
     check('the command posts each reply and names the rest', [sent.posted.length, sent.still_open], [5, ['inline:13']]);
     const bodies = fs.readFileSync(`${file}.posts`, 'utf8').trim().split('\n').map((line) => JSON.parse(line));

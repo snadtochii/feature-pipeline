@@ -17,6 +17,8 @@ const REVIEW_FOOTER = /^_— 🔎/u;
 const SUMMARY_FINDING = /^\s*(?:[-*]\s+)?(?:\*\*)?\[(F[1-9]\d*)\]/;
 const KEYS = /^(?:inline:\d+|(?:review|comment):\d+#F\d+)(?:,\s*(?:inline:\d+|(?:review|comment):\d+#F\d+))*$/;
 const VERDICT = /^(accepted|dismissed|deferred|question|applied|fix-failed|not attempted)\b\s*(?:[—–:-]+\s*)?(.*)$/i;
+const FAILED_RUNS = new Set(['failure', 'timed_out', 'startup_failure']);
+const RUNNING = new Set(['queued', 'in_progress']);
 const MINUTE = 60_000;
 export const LIMITS = { poll: MINUTE, stragglers: 15 * MINUTE, total: 90 * MINUTE, failures: 5 };
 
@@ -46,6 +48,17 @@ const ghItems = (endpoint) =>
 
 const branchTip = (head) => JSON.parse(gh([`repos/${head.repo.full_name}/git/ref/heads/${head.ref}`])).object.sha;
 
+function workflowRuns(repo, sha) {
+  try {
+    return JSON.parse(gh([`repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`])).workflow_runs;
+  } catch (error) {
+    if (/Resource not accessible/.test(error.message)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function read({ repo, number }) {
   const pull = JSON.parse(gh([`repos/${repo}/pulls/${number}`]));
   if (pull.state === 'open') {
@@ -55,6 +68,7 @@ function read({ repo, number }) {
     viewer: JSON.parse(gh(['user'])).login,
     pull,
     statuses: JSON.parse(gh([`repos/${repo}/commits/${pull.head.sha}/status`])).statuses,
+    runs: workflowRuns(repo, pull.head.sha),
     inline: ghItems(`repos/${repo}/pulls/${number}/comments`),
     reviews: ghItems(`repos/${repo}/pulls/${number}/reviews`),
     issue: ghItems(`repos/${repo}/issues/${number}/comments`),
@@ -194,31 +208,49 @@ function hasRead(reviewer, head, { viewer, reviews, issue }) {
   return own.at(-1)?.kind === 'fp-limit' || own.some((post) => post.keys.head === head);
 }
 
+function checksOn({ statuses, runs }) {
+  const newest = new Map();
+  for (const run of [...(runs ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    newest.set(`${run.workflow_id} ${run.event}`, run);
+  }
+  const latest = [...newest.values()];
+  return {
+    failed_checks: [
+      ...statuses.filter(({ state }) => ['failure', 'error'].includes(state)).map(({ context, description, target_url }) => ({ context, description, url: target_url })),
+      ...latest.filter(({ conclusion }) => FAILED_RUNS.has(conclusion)).map(({ name, conclusion, html_url }) => ({ context: name, description: conclusion, url: html_url })),
+    ],
+    running_checks: [
+      ...statuses.filter(({ state }) => state === 'pending').map(({ context }) => context),
+      ...latest.filter(({ status }) => RUNNING.has(status)).map(({ name }) => name),
+    ],
+    unread_checks: runs === null ? ['GitHub Actions'] : [],
+  };
+}
+
 export function overview(data, reviewers = []) {
   const head = data.pull.head.sha;
   return {
     head,
     pull_request: data.pull.merged ? 'merged' : data.pull.draft ? 'draft' : data.pull.state,
-    failed_checks: data.statuses
-      .filter((status) => ['failure', 'error'].includes(status.state))
-      .map(({ context, description, target_url }) => ({ context, description, target_url })),
+    ...checksOn(data),
+    read_by: reviewers.filter((reviewer) => hasRead(reviewer, head, data)),
     unread_by: reviewers.filter((reviewer) => !hasRead(reviewer, head, data)),
     findings: findings(data).filter((finding) => finding.state !== 'settled'),
   };
 }
 
 function reasonToStop(view, now, deadline) {
-  const raised = view.findings.filter((finding) => finding.state === 'open').map((finding) => Date.parse(finding.at));
+  const raised = view.findings.filter((finding) => finding.state === 'open' && finding.head === view.head).map((finding) => Date.parse(finding.at));
   if (view.pull_request !== 'open') {
     return view.pull_request;
   }
   if (view.failed_checks.length > 0) {
     return 'check failed';
   }
-  if (view.unread_by.length === 0) {
+  if (view.unread_by.length === 0 && view.running_checks.length === 0) {
     return 'reviewed';
   }
-  if (raised.length > 0 && now - Math.max(...raised) >= LIMITS.stragglers) {
+  if (view.read_by.length > 0 && raised.length > 0 && now - Math.max(...raised) >= LIMITS.stragglers) {
     return 'partly reviewed';
   }
   return now >= deadline ? 'timeout' : null;
@@ -312,13 +344,16 @@ export function signedReply({ state, text }, { key, head, viewer }) {
   return `${text}\n\n_— 🛠️ addressed by Claude on behalf of ${viewer}_\n<!-- fp-address ${keys.filter(Boolean).join(' ')} -->\n`;
 }
 
-export function plannedReplies(view, records) {
+export function plannedReplies(view, records, local) {
   const planned = [];
   for (const finding of view.findings) {
     const record = records.find((entry) => entry.keys.includes(finding.key));
     const reply = record && answer(record, view.head);
     if (reply?.fixed && finding.head === view.head) {
       throw new Fail(`${record.name}: recorded as fixed, but the pull request still has the commit it was found on. Push first.`);
+    }
+    if (reply?.fixed && (local.dirty || local.head !== view.head)) {
+      throw new Fail(`${record.name}: recorded as fixed, but this checkout is not the pull request's head, or has changes that are not committed. Push, and run this in the worktree that holds the fix.`);
     }
     if (reply && reply.state !== finding.state) {
       planned.push({ key: finding.key, reply });
@@ -327,11 +362,16 @@ export function plannedReplies(view, records) {
   return planned;
 }
 
+function localState() {
+  const git = (...args) => spawnSync('git', args, { encoding: 'utf8' }).stdout?.trim() ?? '';
+  return { head: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' };
+}
+
 function reply(target, file) {
   const records = recorded(fs.readFileSync(file, 'utf8'));
   const data = read(target);
   const view = overview(data);
-  const posted = plannedReplies(view, records).map((plan) => {
+  const posted = plannedReplies(view, records, localState()).map((plan) => {
     const body = signedReply(plan.reply, { key: plan.key, head: view.head, viewer: data.viewer });
     const endpoint = plan.key.startsWith('inline:')
       ? `repos/${target.repo}/pulls/${target.number}/comments/${plan.key.slice('inline:'.length)}/replies`
