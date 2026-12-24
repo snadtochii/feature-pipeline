@@ -35,7 +35,7 @@ Rounds: <n>. Reviewers: <who ran, per round>.
   - outcome: applied | fix-failed — <why> | not attempted
 ```
 
-Where the review folder has a `pr-body.md`, bring its review lines up to date: the rounds, the counts by decision, each finding deferred or left unfixed, and, after a third round, that its fixes were not reviewed.
+Where the review folder has a `pr-body.md`, bring its review lines up to date: the rounds, the counts by decision, each finding deferred or left unfixed, each blocking or major one dismissed and why, and, after a third round, that its fixes were not reviewed.
 
 ## Answer
 

@@ -12,7 +12,7 @@ Its spec is the artifact `01-spec.md`, and an epic's is `prd.md`, read with `pip
 
 **A ticket's folder** is `claudedocs/tickets/work/<ID>/` in the main checkout, which is the first path `git worktree list` prints. Git ignores it, and a linked worktree holds none. Reviewers cannot reach the server, so whoever reads a spec to build or review against it saves it, word for word and under the artifact's name, into the folder of the ticket or epic it belongs to, unless the copy there is newer than the artifact's `updated_at`. Later in the same run those files are the spec: pass their paths, and do not read it from the server again.
 
-**Artifacts** go into the ticket's folder, and an epic's own into the epic's folder. Whoever writes `02-plan.md` or `04-review.md` also saves it on that ticket or epic with `pipeline_write_artifact`, each time it changes.
+**Artifacts** go into the ticket's folder, and an epic's own into the epic's folder. Whoever writes `02-plan.md` or `04-review.md`, or adds to a spec, also saves it on that ticket or epic with `pipeline_write_artifact`, each time it changes.
 
 ## State
 

@@ -15,7 +15,7 @@ The **tracker** is the file the project's instructions name for `lean`. With non
 ## A round
 
 1. **Save the diff.** In the branch's checkout, write `git diff <base>...HEAD` to `review-<n>.diff` in the review folder, without reading it: the reviewers cannot run commands, and the saved diff is kept for later evaluation.
-2. **Start two independent reviewers** in one message. Each gets the brief below and nothing else. One is a `lean:reviewer` subagent described `Reviewer for <ID>`. The other is a Codex child with that title and role `review`, started with T3 Code's `delegate_task` tool aimed at the Codex provider at its default settings, when this conversation has that tool; else a second `lean:reviewer`. A report may arrive later as a message: end your turn if you must, and pass nothing on until both are in.
+2. **Start two independent reviewers** in one message. Each gets the brief below and nothing else. One is a `lean:reviewer` subagent described `Reviewer for <ID>`. The other is Codex, with that title and its default settings, started as your harness starts another provider's agent: T3 Code's `delegate_task` with role `review`, or an Orca worker through the `orchestration` skill. With neither, or when that start fails, it is a second `lean:reviewer`. A report may arrive later as a message: end your turn if you must, and pass nothing on until both are in.
 3. **Give both reports to the builder**, word for word, each labelled `claude` or `codex`. An implementer subagent gets them by `SendMessage`, told to invoke the `lean:address` skill and whether this is the third round, and answers with its decisions. When you are the builder, invoke that skill yourself.
 4. **Go again** when the round had an accepted blocking or major finding: a fresh round with new reviewers, whose brief also names `04-review.md`. Three rounds at most.
 
@@ -36,7 +36,7 @@ Review one code change. Work read-only: edit nothing and stay off the network. W
 
 Review in this order:
 1. Acceptance criteria. For each one in the spec: does the code as written meet it, and does a test in the diff fail without the change? A criterion a test could prove and none does is a finding.
-2. Bugs the change introduces: wrong results, unhandled edge cases, ordering and race problems, broken contracts with callers the diff leaves unchanged. Read the lines the diff removes: behavior they carried that the spec does not ask to change must still work.
+2. Bugs the change introduces: wrong results, unhandled edge cases, ordering and race problems, broken contracts with callers the diff leaves unchanged. Read the lines the diff removes, tests included: behavior they carried that the spec does not ask to change must still work and still be tested.
 3. Boundaries and conventions the project's CLAUDE.md or AGENTS.md documents.
 4. Security: untrusted input reaching a query, a shell, a path, HTML or a redirect; a missing authorization check; a secret in code or logs.
 5. Performance: a query or request inside a loop, an unbounded read or list, repeated work on a hot path, a listener or timer never released.
