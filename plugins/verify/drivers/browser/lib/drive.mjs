@@ -26,7 +26,10 @@ const SETTLE_MS = 100;
 const SETUP_TIMEOUT_MS = 10000;
 const MAX_REPORTED = 50;
 
+// Scrollbars are hidden: a full-page capture drops the page's own, so the steps
+// after it would lay the page out wider than the steps before.
 async function applyViewport(cdp, viewport) {
+  await cdp.send('Emulation.setScrollbarsHidden', { hidden: true });
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: viewport.width,
     height: viewport.height,

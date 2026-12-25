@@ -315,6 +315,17 @@ const CASES = [
     assert(results[0].status === 'failed' && results[0].error.includes('Input.dispatchMouseEvent'), `step 0: ${JSON.stringify(results[0])}`);
     assert(results[1].status === 'skipped', `step 1: ${JSON.stringify(results[1])}`);
   }],
+  ['drive: a viewport is applied with the scrollbars hidden', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-verify-selftest-'));
+    try {
+      const cdp = fakeCdp(() => ({}));
+      await run({ ...fakeCtx(cdp), dir }, validateSteps([{ step: 'viewport', width: 390, height: 844 }]));
+      const calls = cdp.sent.map(({ method, params: p }) => `${method} ${p.hidden ?? p.width}`).join(' | ');
+      assert(calls === 'Emulation.setScrollbarsHidden true | Emulation.setDeviceMetricsOverride 390', calls);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }],
   ['drive: a drag holds the button from its source to a dragover on its target', async () => {
     const at = (x) => ({ result: { value: { count: 1, rect: { x, y: 0, width: 10, height: 10 } } } });
     const cdp = fakeCdp((method, params) => (method === 'Runtime.evaluate' ? at(params.expression.includes('"b"') ? 100 : 0) : {}));
