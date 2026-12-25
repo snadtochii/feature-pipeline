@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { CdpError, connect, requireWebSocket } from './cdp.mjs';
 import { writeCapture } from './evidence.mjs';
 import { clickAt, insertText, moveHeld, pickUp, pressKey, release } from './input.mjs';
-import { StepFailure, locate, waitUrl } from './locate.mjs';
+import { StepFailure, evaluate, locate, waitUrl } from './locate.mjs';
 import { ComputeError } from './output.mjs';
 import { isAlive, sleep } from './proc.mjs';
 import { readState, writeState } from './session.mjs';
@@ -103,13 +103,8 @@ async function press(cdp, step) {
   await pressKey(cdp, step.key);
 }
 
-async function screenshot(ctx, step) {
+async function capture(ctx, step) {
   const { cdp, state } = ctx;
-  const suffix = nameSuffix(step.name);
-  const want = SUFFIX_WIDTH[suffix];
-  if (state.viewport.width !== want) {
-    throw new StepFailure(`${step.name} needs a viewport width of ${want} (${suffix}); the viewport is ${state.viewport.width}×${state.viewport.height}`);
-  }
   const metrics = await cdp.send('Page.getLayoutMetrics', {}, { timeoutMs: step.timeout_ms });
   const size = metrics.cssContentSize || metrics.contentSize;
   const width = Math.max(1, Math.ceil(Math.max(size.width, state.viewport.width)));
@@ -132,6 +127,36 @@ async function screenshot(ctx, step) {
   } catch (err) {
     throw new StepFailure(`cannot write ${step.name} into ${ctx.evidenceDir}: ${err.code || err.message}`);
   }
+}
+
+// Captured from the top: a scrolled page draws its fixed and sticky elements at
+// the scroll offset, over content in the middle of the capture.
+async function screenshot(ctx, step) {
+  const { cdp, state } = ctx;
+  const suffix = nameSuffix(step.name);
+  const want = SUFFIX_WIDTH[suffix];
+  if (state.viewport.width !== want) {
+    throw new StepFailure(`${step.name} needs a viewport width of ${want} (${suffix}); the viewport is ${state.viewport.width}×${state.viewport.height}`);
+  }
+  const scrollTo = (left, top) => evaluate(cdp, `scrollTo({ left: ${left}, top: ${top}, behavior: 'instant' })`, step.timeout_ms);
+  const [left, top] = await evaluate(cdp, '[scrollX, scrollY]', step.timeout_ms);
+  let file;
+  try {
+    await scrollTo(0, 0);
+    file = await capture(ctx, step);
+  } catch (err) {
+    await scrollTo(left, top).catch(() => {}); // the capture's error is the one to report
+    throw err;
+  }
+  try {
+    await scrollTo(left, top);
+  } catch (err) {
+    if (err instanceof CdpError) {
+      throw new StepFailure(`captured, but the scroll position was not restored: ${err.message}`, file);
+    }
+    throw err;
+  }
+  return file;
 }
 
 async function runStep(ctx, step) {
@@ -300,7 +325,7 @@ export async function run(ctx, steps) {
       if (!(err instanceof StepFailure) && !(err instanceof CdpError)) {
         throw err;
       }
-      results.push({ error: err.message, index, screenshot: null, status: 'failed', step: step.step });
+      results.push({ error: err.message, index, screenshot: err instanceof StepFailure ? err.screenshot : null, status: 'failed', step: step.step });
       if (step.step !== 'expect' || err instanceof CdpError) {
         stopped = true;
       }

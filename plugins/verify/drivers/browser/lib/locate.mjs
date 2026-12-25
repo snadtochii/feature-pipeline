@@ -11,8 +11,16 @@ import { sleep } from './proc.mjs';
 
 const POLL_MS = 100;
 
-/** A step did not succeed; the run records it and does not exit non-zero. */
-export class StepFailure extends Error {}
+/**
+ * A step did not succeed; the run records it and does not exit non-zero.
+ * `screenshot` is the capture the step wrote before it failed, if any.
+ */
+export class StepFailure extends Error {
+  constructor(message, screenshot = null) {
+    super(message);
+    this.screenshot = screenshot;
+  }
+}
 
 // Runs in the page. `kind` is 'testid' or 'text'; `action` is 'locate',
 // 'scroll' (locate after scrolling into view) or 'focus'. Returns
@@ -71,13 +79,14 @@ const PAGE_FIND = `function (kind, value, action) {
   return { count, rect: { x: r.x, y: r.y, width: r.width, height: r.height } };
 }`;
 
-async function evaluate(cdp, expression, timeoutMs) {
+/** Evaluate an expression in the page and return its value; a page exception is a CdpError. */
+export async function evaluate(cdp, expression, timeoutMs) {
   const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: false }, { timeoutMs });
   if (res.exceptionDetails) {
     const text = res.exceptionDetails.exception && res.exceptionDetails.exception.description
       ? res.exceptionDetails.exception.description
       : res.exceptionDetails.text;
-    throw new CdpError('Runtime.evaluate', { message: text });
+    throw new CdpError('Runtime.evaluate', { message: text.split('\n')[0] });
   }
   return res.result ? res.result.value : undefined;
 }
