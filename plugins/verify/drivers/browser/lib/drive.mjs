@@ -152,7 +152,7 @@ async function screenshot(ctx, step) {
     await scrollTo(left, top);
   } catch (err) {
     if (err instanceof CdpError) {
-      throw Object.assign(new StepFailure(`captured, but the scroll position was not restored: ${err.message}`), { screenshot: file });
+      throw new StepFailure(`captured, but the scroll position was not restored: ${err.message}`, file);
     }
     throw err;
   }
@@ -325,7 +325,7 @@ export async function run(ctx, steps) {
       if (!(err instanceof StepFailure) && !(err instanceof CdpError)) {
         throw err;
       }
-      results.push({ error: err.message, index, screenshot: err.screenshot || null, status: 'failed', step: step.step });
+      results.push({ error: err.message, index, screenshot: err instanceof StepFailure ? err.screenshot : null, status: 'failed', step: step.step });
       if (step.step !== 'expect' || err instanceof CdpError) {
         stopped = true;
       }

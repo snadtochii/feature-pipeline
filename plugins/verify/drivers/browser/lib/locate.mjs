@@ -11,8 +11,16 @@ import { sleep } from './proc.mjs';
 
 const POLL_MS = 100;
 
-/** A step did not succeed; the run records it and does not exit non-zero. */
-export class StepFailure extends Error {}
+/**
+ * A step did not succeed; the run records it and does not exit non-zero.
+ * `screenshot` is the capture the step wrote before it failed, if any.
+ */
+export class StepFailure extends Error {
+  constructor(message, screenshot = null) {
+    super(message);
+    this.screenshot = screenshot;
+  }
+}
 
 // Runs in the page. `kind` is 'testid' or 'text'; `action` is 'locate',
 // 'scroll' (locate after scrolling into view) or 'focus'. Returns
