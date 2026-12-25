@@ -329,6 +329,27 @@ const CASES = [
     assert(results[0].status === 'failed' && results[0].error.includes('"b"'), JSON.stringify(results[0]));
     assert(cdp.sent.at(-1).params.type === 'mouseReleased', 'the button is still down');
   }],
+  ['drive: a capture is taken unscrolled at the page\'s height, and a failed one still restores the page', async () => {
+    const cdp = fakeCdp((method, params) => {
+      if (method === 'Page.captureScreenshot') {
+        throw new CdpError(method, { message: 'refused' });
+      }
+      if (method === 'Page.getLayoutMetrics') {
+        return { cssContentSize: { width: 1280, height: 2000 } };
+      }
+      return { result: { value: params.expression === '[scrollX, scrollY]' ? [5, 700] : undefined } };
+    });
+    const results = await run(fakeCtx(cdp), validateSteps([{ step: 'screenshot', name: 'AC-1-desktop.png' }]));
+    assert(results[0].status === 'failed' && results[0].error.includes('refused'), JSON.stringify(results[0]));
+    const calls = cdp.sent.map(({ method, params: p }) => {
+      if (p.expression) {
+        const to = /left: (\d+), top: (\d+)/.exec(p.expression);
+        return to ? `scroll ${to[1]},${to[2]}` : null;
+      }
+      return p.clip ? `capture ${p.clip.width}x${p.clip.height}` : p.width && `viewport ${p.width}x${p.height}`;
+    }).filter(Boolean).join(' | ');
+    assert(calls === 'scroll 0,0 | viewport 1280x2000 | capture 1280x2000 | viewport 1280x800 | scroll 5,700', calls);
+  }],
   ['drive: a lost connection is still exit 1', async () => {
     const cdp = fakeCdp((method) => {
       if (method === 'Runtime.evaluate') {

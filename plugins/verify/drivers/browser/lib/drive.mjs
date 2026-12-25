@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { CdpError, connect, requireWebSocket } from './cdp.mjs';
 import { writeCapture } from './evidence.mjs';
 import { clickAt, insertText, moveHeld, pickUp, pressKey, release } from './input.mjs';
-import { StepFailure, locate, waitUrl } from './locate.mjs';
+import { StepFailure, evaluate, locate, waitUrl } from './locate.mjs';
 import { ComputeError } from './output.mjs';
 import { isAlive, sleep } from './proc.mjs';
 import { readState, writeState } from './session.mjs';
@@ -103,6 +103,16 @@ async function press(cdp, step) {
   await pressKey(cdp, step.key);
 }
 
+// The page's full size, never smaller than the viewport.
+async function pageSize(cdp, viewport, timeoutMs) {
+  const metrics = await cdp.send('Page.getLayoutMetrics', {}, { timeoutMs });
+  const size = metrics.cssContentSize || metrics.contentSize;
+  return {
+    width: Math.ceil(Math.max(size.width, viewport.width)),
+    height: Math.ceil(Math.max(size.height, viewport.height)),
+  };
+}
+
 async function screenshot(ctx, step) {
   const { cdp, state } = ctx;
   const suffix = nameSuffix(step.name);
@@ -110,12 +120,16 @@ async function screenshot(ctx, step) {
   if (state.viewport.width !== want) {
     throw new StepFailure(`${step.name} needs a viewport width of ${want} (${suffix}); the viewport is ${state.viewport.width}×${state.viewport.height}`);
   }
-  const metrics = await cdp.send('Page.getLayoutMetrics', {}, { timeoutMs: step.timeout_ms });
-  const size = metrics.cssContentSize || metrics.contentSize;
-  const width = Math.max(1, Math.ceil(Math.max(size.width, state.viewport.width)));
-  const height = Math.max(1, Math.ceil(Math.max(size.height, state.viewport.height)));
+  const full = await pageSize(cdp, state.viewport, step.timeout_ms);
+  const [left, top] = await evaluate(cdp, '[scrollX, scrollY]', step.timeout_ms);
   let shot;
   try {
+    // Fixed and sticky elements sit at the page's own edges only when it is
+    // unscrolled in a viewport of its height. That height can make the page
+    // taller still, so the clip is measured in it.
+    await evaluate(cdp, "scrollTo({ left: 0, top: 0, behavior: 'instant' })", step.timeout_ms);
+    await applyViewport(cdp, { width: state.viewport.width, height: full.height });
+    const { width, height } = await pageSize(cdp, state.viewport, step.timeout_ms);
     shot = await cdp.send('Page.captureScreenshot', {
       format: 'png',
       captureBeyondViewport: true,
@@ -126,6 +140,9 @@ async function screenshot(ctx, step) {
       throw new StepFailure(`capture failed: ${err.message}`);
     }
     throw err;
+  } finally {
+    await applyViewport(cdp, state.viewport);
+    await evaluate(cdp, `scrollTo({ left: ${left}, top: ${top}, behavior: 'instant' })`, step.timeout_ms);
   }
   try {
     return writeCapture(ctx.dir, ctx.evidenceDir, step.name, Buffer.from(shot.data, 'base64'), state.viewport);

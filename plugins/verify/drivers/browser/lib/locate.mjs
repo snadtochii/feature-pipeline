@@ -71,7 +71,8 @@ const PAGE_FIND = `function (kind, value, action) {
   return { count, rect: { x: r.x, y: r.y, width: r.width, height: r.height } };
 }`;
 
-async function evaluate(cdp, expression, timeoutMs) {
+/** Evaluate an expression in the page and return its value; a page exception is a CdpError. */
+export async function evaluate(cdp, expression, timeoutMs) {
   const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: false }, { timeoutMs });
   if (res.exceptionDetails) {
     const text = res.exceptionDetails.exception && res.exceptionDetails.exception.description

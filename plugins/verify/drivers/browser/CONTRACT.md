@@ -249,7 +249,7 @@ closed:
 | `wait` | exactly one of `text`, `url`, `ms` | Waits until `text` is visible, until the page URL equals `url` (resolved as for `goto`), or for `ms` milliseconds (1..60000). |
 | `expect` | exactly one of `text`, `testid`, `url` | Asserts `text` is visible, the `testid` element is visible, or the page URL equals `url`. |
 | `viewport` | `width`, `height` | Sets the viewport (integers 1..10000) and keeps it for later `drive` calls. Desktop is 1280×800, mobile 390×844. |
-| `screenshot` | `name` | Captures the full page as PNG to `<evidence>/<name>` (§11). |
+| `screenshot` | `name` | Captures the full page as PNG to `<evidence>/<name>` (§11), unscrolled and in a viewport as tall as the page, then restores the scroll position and the viewport. |
 
 Every step also accepts `timeout_ms`, an integer 1..60000 (default 5000). An unknown `step`,
 an unknown field, a missing field, two targets where exactly one is allowed, or a value of
