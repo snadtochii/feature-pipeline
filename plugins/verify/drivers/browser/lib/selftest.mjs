@@ -329,26 +329,37 @@ const CASES = [
     assert(results[0].status === 'failed' && results[0].error.includes('"b"'), JSON.stringify(results[0]));
     assert(cdp.sent.at(-1).params.type === 'mouseReleased', 'the button is still down');
   }],
-  ['drive: a capture is taken unscrolled at the page\'s height, and a failed one still restores the page', async () => {
-    const cdp = fakeCdp((method, params) => {
-      if (method === 'Page.captureScreenshot') {
-        throw new CdpError(method, { message: 'refused' });
-      }
-      if (method === 'Page.getLayoutMetrics') {
-        return { cssContentSize: { width: 1280, height: 2000 } };
-      }
-      return { result: { value: params.expression === '[scrollX, scrollY]' ? [5, 700] : undefined } };
-    });
-    const results = await run(fakeCtx(cdp), validateSteps([{ step: 'screenshot', name: 'AC-1-desktop.png' }]));
-    assert(results[0].status === 'failed' && results[0].error.includes('refused'), JSON.stringify(results[0]));
-    const calls = cdp.sent.map(({ method, params: p }) => {
-      if (p.expression) {
-        const to = /left: (\d+), top: (\d+)/.exec(p.expression);
-        return to ? `scroll ${to[1]},${to[2]}` : null;
-      }
-      return p.clip ? `capture ${p.clip.width}x${p.clip.height}` : p.width && `viewport ${p.width}x${p.height}`;
-    }).filter(Boolean).join(' | ');
-    assert(calls === 'scroll 0,0 | viewport 1280x2000 | capture 1280x2000 | viewport 1280x800 | scroll 5,700', calls);
+  ['drive: a capture is taken from the top, and a failed restore hides neither its error nor its file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-verify-selftest-'));
+    try {
+      const shoot = async (capture) => {
+        const cdp = fakeCdp((method, params) => {
+          if (method === 'Page.captureScreenshot') {
+            return capture();
+          }
+          if (method === 'Page.getLayoutMetrics') {
+            return { cssContentSize: { width: 1280, height: 2000 } };
+          }
+          if (params.expression.includes('left: 5, top: 700')) {
+            throw new CdpError(method, { message: 'restore refused' });
+          }
+          return { result: { value: [5, 700] } };
+        });
+        const [result] = await run({ ...fakeCtx(cdp), dir, evidenceDir: dir }, validateSteps([{ step: 'screenshot', name: 'AC-1-desktop.png' }]));
+        const calls = cdp.sent.map(({ method, params: p }) => (p.expression ? (/left: \d+, top: \d+/.exec(p.expression) || ['read'])[0] : method)).join(' | ');
+        assert(calls === 'read | left: 0, top: 0 | Page.getLayoutMetrics | Page.captureScreenshot | left: 5, top: 700', calls);
+        return result;
+      };
+      const refused = await shoot(() => {
+        throw new CdpError('Page.captureScreenshot', { message: 'capture refused' });
+      });
+      assert(refused.status === 'failed' && refused.error.includes('capture refused') && refused.screenshot === null, JSON.stringify(refused));
+      const taken = await shoot(() => ({ data: Buffer.from('png').toString('base64') }));
+      assert(taken.status === 'failed' && taken.error.includes('restore refused'), JSON.stringify(taken));
+      assert(fs.readFileSync(taken.screenshot, 'utf8') === 'png', 'the capture was not written');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }],
   ['drive: a lost connection is still exit 1', async () => {
     const cdp = fakeCdp((method) => {

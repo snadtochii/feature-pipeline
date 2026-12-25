@@ -78,7 +78,7 @@ export async function evaluate(cdp, expression, timeoutMs) {
     const text = res.exceptionDetails.exception && res.exceptionDetails.exception.description
       ? res.exceptionDetails.exception.description
       : res.exceptionDetails.text;
-    throw new CdpError('Runtime.evaluate', { message: text });
+    throw new CdpError('Runtime.evaluate', { message: text.split('\n')[0] });
   }
   return res.result ? res.result.value : undefined;
 }

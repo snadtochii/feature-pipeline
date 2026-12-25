@@ -103,33 +103,14 @@ async function press(cdp, step) {
   await pressKey(cdp, step.key);
 }
 
-// The page's full size, never smaller than the viewport.
-async function pageSize(cdp, viewport, timeoutMs) {
-  const metrics = await cdp.send('Page.getLayoutMetrics', {}, { timeoutMs });
-  const size = metrics.cssContentSize || metrics.contentSize;
-  return {
-    width: Math.ceil(Math.max(size.width, viewport.width)),
-    height: Math.ceil(Math.max(size.height, viewport.height)),
-  };
-}
-
-async function screenshot(ctx, step) {
+async function capture(ctx, step) {
   const { cdp, state } = ctx;
-  const suffix = nameSuffix(step.name);
-  const want = SUFFIX_WIDTH[suffix];
-  if (state.viewport.width !== want) {
-    throw new StepFailure(`${step.name} needs a viewport width of ${want} (${suffix}); the viewport is ${state.viewport.width}×${state.viewport.height}`);
-  }
-  const full = await pageSize(cdp, state.viewport, step.timeout_ms);
-  const [left, top] = await evaluate(cdp, '[scrollX, scrollY]', step.timeout_ms);
+  const metrics = await cdp.send('Page.getLayoutMetrics', {}, { timeoutMs: step.timeout_ms });
+  const size = metrics.cssContentSize || metrics.contentSize;
+  const width = Math.max(1, Math.ceil(Math.max(size.width, state.viewport.width)));
+  const height = Math.max(1, Math.ceil(Math.max(size.height, state.viewport.height)));
   let shot;
   try {
-    // Fixed and sticky elements sit at the page's own edges only when it is
-    // unscrolled in a viewport of its height. That height can make the page
-    // taller still, so the clip is measured in it.
-    await evaluate(cdp, "scrollTo({ left: 0, top: 0, behavior: 'instant' })", step.timeout_ms);
-    await applyViewport(cdp, { width: state.viewport.width, height: full.height });
-    const { width, height } = await pageSize(cdp, state.viewport, step.timeout_ms);
     shot = await cdp.send('Page.captureScreenshot', {
       format: 'png',
       captureBeyondViewport: true,
@@ -140,15 +121,42 @@ async function screenshot(ctx, step) {
       throw new StepFailure(`capture failed: ${err.message}`);
     }
     throw err;
-  } finally {
-    await applyViewport(cdp, state.viewport);
-    await evaluate(cdp, `scrollTo({ left: ${left}, top: ${top}, behavior: 'instant' })`, step.timeout_ms);
   }
   try {
     return writeCapture(ctx.dir, ctx.evidenceDir, step.name, Buffer.from(shot.data, 'base64'), state.viewport);
   } catch (err) {
     throw new StepFailure(`cannot write ${step.name} into ${ctx.evidenceDir}: ${err.code || err.message}`);
   }
+}
+
+// Captured from the top: a scrolled page draws its fixed and sticky elements at
+// the scroll offset, over content in the middle of the capture.
+async function screenshot(ctx, step) {
+  const { cdp, state } = ctx;
+  const suffix = nameSuffix(step.name);
+  const want = SUFFIX_WIDTH[suffix];
+  if (state.viewport.width !== want) {
+    throw new StepFailure(`${step.name} needs a viewport width of ${want} (${suffix}); the viewport is ${state.viewport.width}×${state.viewport.height}`);
+  }
+  const scrollTo = (left, top) => evaluate(cdp, `scrollTo({ left: ${left}, top: ${top}, behavior: 'instant' })`, step.timeout_ms);
+  const [left, top] = await evaluate(cdp, '[scrollX, scrollY]', step.timeout_ms);
+  let file;
+  try {
+    await scrollTo(0, 0);
+    file = await capture(ctx, step);
+  } catch (err) {
+    await scrollTo(left, top).catch(() => {}); // the capture's error is the one to report
+    throw err;
+  }
+  try {
+    await scrollTo(left, top);
+  } catch (err) {
+    if (err instanceof CdpError) {
+      throw Object.assign(new StepFailure(`captured, but the scroll position was not restored: ${err.message}`), { screenshot: file });
+    }
+    throw err;
+  }
+  return file;
 }
 
 async function runStep(ctx, step) {
@@ -317,7 +325,7 @@ export async function run(ctx, steps) {
       if (!(err instanceof StepFailure) && !(err instanceof CdpError)) {
         throw err;
       }
-      results.push({ error: err.message, index, screenshot: null, status: 'failed', step: step.step });
+      results.push({ error: err.message, index, screenshot: err.screenshot || null, status: 'failed', step: step.step });
       if (step.step !== 'expect' || err instanceof CdpError) {
         stopped = true;
       }
