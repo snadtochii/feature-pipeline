@@ -232,7 +232,7 @@ node cli.mjs drive --session <id> --steps <abs-path> --evidence <abs-dir>
 
 Runs a step file against the session's page. The page persists across `drive` calls, so
 cookies, navigation and the viewport carry over from one call to the next. One `drive` per
-session at a time.
+session at a time. Scrollbars, nested ones included, are hidden and take no width.
 
 ### Step file
 
