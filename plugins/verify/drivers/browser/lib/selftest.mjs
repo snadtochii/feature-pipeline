@@ -67,6 +67,7 @@ const ALL_STEPS = [
   { step: 'goto', url: '/' },
   { step: 'click', testid: 'save' },
   { step: 'click', text: 'Save' },
+  { step: 'drag', from: { testid: 'row' }, to: { text: 'Monday' } },
   { step: 'fill', testid: 'email', value: 'a@b.c' },
   { step: 'press', key: 'Enter' },
   { step: 'press', key: 'a', testid: 'email' },
@@ -120,7 +121,7 @@ const CASES = [
     const steps = validateSteps(ALL_STEPS);
     assert(steps.length === ALL_STEPS.length, 'step count changed');
     assert(steps[0].timeout_ms === DEFAULT_TIMEOUT_MS, 'timeout_ms not defaulted');
-    assert(steps[11].timeout_ms === 1000, 'explicit timeout_ms not kept');
+    assert(steps[12].timeout_ms === 1000, 'explicit timeout_ms not kept');
   }],
   ['steps: unknown verb names its index', () => throwsUsage(() => validateSteps([{ step: 'goto', url: '/' }, { step: 'hover', testid: 'x' }]), 'step 1')],
   ['steps: unknown field', () => throwsUsage(() => validateSteps([{ step: 'goto', url: '/', selector: '#x' }]), 'step 0')],
@@ -144,6 +145,13 @@ const CASES = [
     throwsUsage(() => validateSteps([{ step: 'wait', ms: 0 }]), 'ms');
     throwsUsage(() => validateSteps([{ step: 'goto', url: '/', timeout_ms: 60001 }]), 'timeout_ms');
     throwsUsage(() => validateSteps([{ step: 'click', testid: '  ' }]), 'testid');
+  }],
+  ['steps: drag names both targets as click does', () => {
+    throwsUsage(() => validateSteps([{ step: 'drag', from: { testid: 'a' } }]), 'needs to');
+    for (const to of ['b', null, {}, { testid: 'b', text: 'B' }, { url: '/' }]) {
+      throwsUsage(() => validateSteps([{ step: 'drag', from: { testid: 'a' }, to }]), 'step 0: to must be');
+    }
+    throwsUsage(() => validateSteps([{ step: 'drag', from: { text: ' ' }, to: { testid: 'b' } }]), 'text must be');
   }],
   ['names: the grammar accepts the pipeline capture names', () => {
     for (const name of ['AC-1-desktop.png', 'AC-12-mobile.png', 'APP-12-AC-3-mobile.png', 'login-form-error-mobile.png', 'home-empty-desktop.png', 'WEB-4-settings-disabled-desktop.png']) {
@@ -306,6 +314,20 @@ const CASES = [
     assert(results.length === 2, `got ${results.length} results`);
     assert(results[0].status === 'failed' && results[0].error.includes('Input.dispatchMouseEvent'), `step 0: ${JSON.stringify(results[0])}`);
     assert(results[1].status === 'skipped', `step 1: ${JSON.stringify(results[1])}`);
+  }],
+  ['drive: a drag holds the button from its source to a dragover on its target', async () => {
+    const at = (x) => ({ result: { value: { count: 1, rect: { x, y: 0, width: 10, height: 10 } } } });
+    const cdp = fakeCdp((method, params) => (method === 'Runtime.evaluate' ? at(params.expression.includes('"b"') ? 100 : 0) : {}));
+    const results = await run(fakeCtx(cdp), validateSteps([{ step: 'drag', from: { testid: 'a' }, to: { testid: 'b' } }]));
+    assert(results[0].status === 'ok', JSON.stringify(results[0]));
+    const mouse = cdp.sent.filter((c) => c.method === 'Input.dispatchMouseEvent').map(({ params: p }) => `${p.type}@${p.x}/${p.buttons || 0}`);
+    assert(mouse.join(' ') === 'mouseMoved@5/0 mousePressed@5/0 mouseMoved@15/1 mouseMoved@105/1 mouseMoved@105/1 mouseReleased@105/0', mouse.join(' '));
+  }],
+  ['drive: a drag whose target is missing fails with the button released', async () => {
+    const cdp = fakeCdp((method, params) => (params.expression && params.expression.includes('"b"') ? { result: { value: { count: 0, rect: null } } } : FOUND));
+    const results = await run(fakeCtx(cdp), validateSteps([{ step: 'drag', from: { testid: 'a' }, to: { testid: 'b' }, timeout_ms: 1 }]));
+    assert(results[0].status === 'failed' && results[0].error.includes('"b"'), JSON.stringify(results[0]));
+    assert(cdp.sent.at(-1).params.type === 'mouseReleased', 'the button is still down');
   }],
   ['drive: a lost connection is still exit 1', async () => {
     const cdp = fakeCdp((method) => {

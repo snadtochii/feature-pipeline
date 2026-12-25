@@ -1,8 +1,10 @@
 // Real mouse and keyboard input over CDP (CONTRACT.md §7).
 //
-// A click is a move, press and release at a point; a key press is a key-down
-// and key-up carrying the key's code, so the page sees the same events a user
-// would produce.
+// A click is a move, press and release at a point, and a drag moves between the
+// press and the release; a key press is a key-down and key-up carrying the key's
+// code, so the page sees the same events a user would produce. Chrome turns
+// those mouse events into a native drag itself, drag events and dataTransfer
+// included, as long as Input.setInterceptDrags is off.
 //
 // Private to the implementation: only cli.mjs is a command.
 
@@ -23,6 +25,9 @@ const KEY_DEFS = {
   PageDown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
 };
 
+// Past the few pixels a browser or a drag library ignores as a shaky click.
+const DRAG_START_PX = 10;
+
 function keyDef(key) {
   if (Object.hasOwn(KEY_DEFS, key)) {
     return KEY_DEFS[key];
@@ -37,6 +42,23 @@ export async function clickAt(cdp, x, y) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+}
+
+/** Press the left button at `from` and move enough for the page to start a drag. */
+export async function pickUp(cdp, from) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', clickCount: 1 });
+  await moveHeld(cdp, { x: from.x + DRAG_START_PX, y: from.y + DRAG_START_PX });
+}
+
+/** Move to a point with the left button held. */
+export async function moveHeld(cdp, point) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 });
+}
+
+/** Release the left button at a point. */
+export async function release(cdp, point) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
 /** Press and release one named key or printable character. */

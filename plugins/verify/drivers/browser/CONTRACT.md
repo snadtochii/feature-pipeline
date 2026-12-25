@@ -243,6 +243,7 @@ closed:
 |---|---|---|
 | `goto` | `url` | Navigates and waits for the load event — only that, so a client-rendered page needs a following `wait` before anything is asserted or captured. `url` is a path beginning `/` (resolved against the session `url`) or an absolute `http:`/`https:` URL. |
 | `click` | exactly one of `testid`, `text` | Scrolls the target into view and clicks its centre with real mouse events. |
+| `drag` | `from`, `to`, each an object with exactly one of `testid`, `text` | Presses the left button on the centre of `from`, moves to the centre of `to` and releases there, with real mouse events: a native drag gives the page its drag events and its own `dataTransfer` data. `to` is located, and scrolled into view, after the drag starts. |
 | `fill` | `testid`, `value` | Focuses the target, selects its content, and inserts `value` as typed text. |
 | `press` | `key`, optional `testid` | Focuses `testid` when given, then presses `key`: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one printable character. |
 | `wait` | exactly one of `text`, `url`, `ms` | Waits until `text` is visible, until the page URL equals `url` (resolved as for `goto`), or for `ms` milliseconds (1..60000). |
@@ -261,12 +262,13 @@ the wrong type exits 2 naming the step's 0-based index (`step 3: …`) — befor
   rendered (after CSS `text-transform`) or as written in the DOM — equals the value, first
   in document order. Visible means rendered with a non-empty box and not
   `visibility: hidden`.
-- `click`, `fill`, `press`, `wait` and `expect` poll every 100 ms until satisfied or until the
-  step's timeout. A navigation in flight during a poll is retried, not failed.
+- `click`, `drag`, `fill`, `press`, `wait` and `expect` poll every 100 ms until satisfied or
+  until the step's timeout, which `drag` applies to each target. A navigation in flight during
+  a poll is retried, not failed.
 - Target values reach the page only as JSON-encoded literals, never as concatenated code.
 - A failed `expect` is recorded `"status": "failed"` and the run continues. A failed `goto`,
-  `click`, `fill`, `press`, `wait`, `viewport` or `screenshot` stops the run, and every later
-  step is recorded `"status": "skipped"`. Both are exit 0 with `"ok": false`.
+  `click`, `drag`, `fill`, `press`, `wait`, `viewport` or `screenshot` stops the run, and every
+  later step is recorded `"status": "skipped"`. Both are exit 0 with `"ok": false`.
 - A protocol error inside a step — the browser answering a call with an error, or not
   answering it within the call's bound — fails that step and stops the run the same way,
   whatever the step. Only a lost connection is exit 1.
