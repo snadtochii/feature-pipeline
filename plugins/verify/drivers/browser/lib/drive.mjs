@@ -13,7 +13,7 @@ import fs from 'node:fs';
 
 import { CdpError, connect, requireWebSocket } from './cdp.mjs';
 import { writeCapture } from './evidence.mjs';
-import { clickAt, insertText, pressKey } from './input.mjs';
+import { clickAt, insertText, moveHeld, pickUp, pressKey, release } from './input.mjs';
 import { StepFailure, locate, waitUrl } from './locate.mjs';
 import { ComputeError } from './output.mjs';
 import { isAlive, sleep } from './proc.mjs';
@@ -60,10 +60,31 @@ async function goto(cdp, url, timeoutMs) {
   }
 }
 
+// The centre of a click or drag target, scrolled into view.
+async function centreOf(cdp, target, timeoutMs) {
+  const kind = target.testid !== undefined ? 'testid' : 'text';
+  const rect = await locate(cdp, kind, target[kind], 'scroll', timeoutMs);
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
 async function click(cdp, step) {
-  const kind = step.testid !== undefined ? 'testid' : 'text';
-  const rect = await locate(cdp, kind, step[kind], 'scroll', step.timeout_ms);
-  await clickAt(cdp, rect.x + rect.width / 2, rect.y + rect.height / 2);
+  const { x, y } = await centreOf(cdp, step, step.timeout_ms);
+  await clickAt(cdp, x, y);
+}
+
+// `to` is located once the drag is on: a drop target may appear only then, and
+// scrolling to it moves `from`. The button never stays down for a later drive.
+async function drag(cdp, step) {
+  let point = await centreOf(cdp, step.from, step.timeout_ms);
+  try {
+    await pickUp(cdp, point);
+    point = await centreOf(cdp, step.to, step.timeout_ms);
+    // The first move enters the target, the second is the dragover it accepts in.
+    await moveHeld(cdp, point);
+    await moveHeld(cdp, point);
+  } finally {
+    await release(cdp, point);
+  }
 }
 
 async function fill(cdp, step) {
@@ -122,6 +143,9 @@ async function runStep(ctx, step) {
       return null;
     case 'click':
       await click(cdp, step);
+      return null;
+    case 'drag':
+      await drag(cdp, step);
       return null;
     case 'fill':
       await fill(cdp, step);

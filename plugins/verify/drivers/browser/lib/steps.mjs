@@ -34,6 +34,7 @@ export const NAMED_KEYS = new Set([
 const SPEC = {
   goto: { required: ['url'], optional: [], oneOf: [] },
   click: { required: [], optional: [], oneOf: ['testid', 'text'] },
+  drag: { required: ['from', 'to'], optional: [], oneOf: [] },
   fill: { required: ['testid', 'value'], optional: [], oneOf: [] },
   press: { required: ['key'], optional: ['testid'], oneOf: [] },
   wait: { required: [], optional: [], oneOf: ['text', 'url', 'ms'] },
@@ -93,6 +94,15 @@ function checkField(index, field, value) {
         throw new UsageError(`${where} must be a non-empty string`);
       }
       return;
+    case 'from':
+    case 'to': {
+      const keys = value !== null && typeof value === 'object' ? Object.keys(value) : [];
+      if (keys.length !== 1 || !SPEC.click.oneOf.includes(keys[0])) {
+        throw new UsageError(`${where} must be an object with exactly one of ${SPEC.click.oneOf.join(', ')}`);
+      }
+      checkField(index, keys[0], value[keys[0]]);
+      return;
+    }
     case 'value':
       if (typeof value !== 'string') {
         throw new UsageError(`${where} must be a string`);

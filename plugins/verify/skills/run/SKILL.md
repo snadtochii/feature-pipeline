@@ -351,7 +351,7 @@ scoped to `<entry-root>`, excluding the skipped trees, the secret patterns, and
    never navigation, sidebar or toolbar text, which a narrow layout often folds into a menu;
    else `expect` on a literal mapped test id of a main-content element with
    `"timeout_ms": 10000`; else, as a last resort, `wait` `ms: 1500`, noted in the summary.
-4. The criterion's own steps — `click`, `fill`, `press`, `wait` — and its expectations as
+4. The criterion's own steps — `click`, `drag`, `fill`, `press`, `wait` — and its expectations as
    `expect` steps.
 5. `{"step": "screenshot", "name": "AC-<n>-desktop.png"}`.
 6. `{"step": "viewport", "width": 390, "height": 844}`, then the render gate again. When a
