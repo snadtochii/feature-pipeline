@@ -4,10 +4,8 @@ Canonical logic for discover's ticket-store steps in fs-native storage mode. Rea
 
 ## §1 Ground rules
 
-- **The folder tree is the ticket store.** A ticket is a folder under `claudedocs/tickets/<state>/` (a child: `<state>/<EPIC>/tasks/<CHILD>/`); the folder name is the ID, no slug. `01-spec.md` IS the ticket — YAML frontmatter carries the metadata (`id`, `title`, `status`, `priority`, `complexity`, `tags`, `created`, `project`; for children also `parent`, `epic`, `siblings`, `blocked_by`), the body carries the content. Templates from `templates/` are filled frontmatter included.
+- **The folder tree is the ticket store.** A ticket is a folder under `claudedocs/tickets/<state>/` (a child: `<state>/<EPIC>/tasks/<CHILD>/`); the folder name is the ID, no slug. `01-spec.md` IS the ticket: fill the template's frontmatter and body.
 - **`status` is written as `backlog`** by the template fill; discover performs no transitions.
-- **Prefix** comes from the project config ([`../../flow/references/project-config.md`](../../flow/references/project-config.md); §2); IDs are allocated locally by scanning the tree (§3).
-- **The exploration-mode gate is unchanged.** An exploration session that ends without a ticket leaves the project tree untouched — no folder is created before the developer commits.
 
 ## §2 Phase 0 infrastructure
 
@@ -29,9 +27,7 @@ The project config read at mode detection ([`../../flow/references/project-confi
 
 After case 2 or 3, print one line: `Run /feature:setup for validation commands, test and worktree config.`
 
-The project config is the one home for tickets-system configuration. Future fields go into it, never into a new file.
-
-The template read (Phase 0's last step) follows in the skill body. Phase 1's workspace-shape detection runs in this mode as the skill body states — `repos` is a frontmatter field here.
+Phase 1's workspace-shape detection runs in this mode: `repos` is a frontmatter field here.
 
 ## §3 ID allocation
 
@@ -44,9 +40,9 @@ Scan the **entire** `claudedocs/tickets/` tree recursively — epic children liv
 
 ## §4 Single-mode generation
 
-1. **Create the ticket folder** at `claudedocs/tickets/backlog/<TICKET-ID>/` (folder name is just the ID — no slug).
+1. **Create the ticket folder** at `claudedocs/tickets/backlog/<TICKET-ID>/`.
 
-2. **Write the spec** to `claudedocs/tickets/backlog/<TICKET-ID>/01-spec.md` using `templates/task.md`. The spec file IS the ticket — frontmatter for metadata, body for the content.
+2. **Write the spec** to `claudedocs/tickets/backlog/<TICKET-ID>/01-spec.md` using `templates/task.md`.
 
    In a multi-repo workspace, append `repos:` per [`multi-repo.md`](multi-repo.md).
 
@@ -57,7 +53,7 @@ Scan the **entire** `claudedocs/tickets/` tree recursively — epic children liv
    **Date**: <today's date>
    **Scope**: broad exploration of areas relevant to the feature idea (not yet ticket-scoped — plan's Phase 1 synthesis will do targeted follow-up)
    ```
-   Then the full Phase 2 explorer output verbatim. This artifact is read by `plan`'s Phase 1 synthesis as a seed for incremental exploration, avoiding a second full codebase sweep. If exploration was thin (e.g., small or purely-UI feature), still write the file so plan can see what discovery covered.
+   Then the full Phase 2 explorer output verbatim. If exploration was thin (e.g., small or purely-UI feature), still write the file so plan can see what discovery covered.
 
 4. **Present the ticket**:
    ```
