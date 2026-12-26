@@ -1,6 +1,6 @@
 # guild
 
-Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work and git conventions, and the shared rules a machine's CLAUDE.md imports.
+Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work, git conventions and testing a changed skill, and the shared rules a machine's CLAUDE.md imports.
 
 Every machine that enables `guild` gets the same skills. The rules load only on a machine whose user `CLAUDE.md` imports them, as the Rules section below describes. Claude Code only: `guild` ships skills and rule files only, and its Codex manifest is not built.
 
@@ -23,6 +23,7 @@ Each skill is invoked as `/guild:<name>`, or picked by the model from its descri
 | [`guild:comment-cleanup`](skills/comment-cleanup/SKILL.md) | Delete every code comment the code could carry itself, and reshape the code where a comment covered a surprise |
 | [`guild:read-the-damn-docs`](skills/read-the-damn-docs/SKILL.md) | Read current official docs before coding against third-party or fast-moving behavior |
 | [`guild:git-workflow`](skills/git-workflow/SKILL.md) | Branch names and commit messages per convention, with a confirm before every branch and commit |
+| [`guild:skill-test`](skills/skill-test/SKILL.md) | Test a changed skill against the original in real, sandboxed Claude Code sessions with a scripted owner |
 
 ## Rules
 
@@ -49,6 +50,10 @@ A rule change takes effect at the next new session after it is on the main branc
 ### Shared or machine-only
 
 A rule is shared when it holds on every machine that imports it: it names no machine path, no tool or command one machine lacks, and does not depend on a machine-only rule. Otherwise it stays in that machine's own files. Moving a rule across that line is the owner's call, made by pull request.
+
+## Testing a skill
+
+`guild:skill-test` needs Node 22 or later, Git and `curl`, and Claude Code's sandbox. Its first session proves that the shell and the file tools cannot reach the home folder and that the shell cannot reach the network; when that fails, no other session starts. The tests of a skill live in the project that owns it, under `skill-tests/<plugin>-<skill>/`. The recordings stay on the machine, in that folder's `runs/`.
 
 ## Admission rule
 
