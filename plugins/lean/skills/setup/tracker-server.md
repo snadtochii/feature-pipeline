@@ -24,7 +24,7 @@ Only `/lean:ship` changes a ticket's state, with `pipeline_transition_ticket`: `
 
 **An epic follows its children**, which are the rows `pipeline_list_tickets` returns with the epic as their `parent_id`. After each change to a child, read its siblings again with `pipeline_get_ticket` and move the epic's row as a ticket moves, to the first of these that applies: `done` when every child is `done`, `cancelled` or `partial-completion`; `in-review` when no child is `backlog` or `in-progress`; otherwise `in-progress`. An epic is never moved for another reason. Its pull request's URL goes on its row as soon as that pull request is open.
 
-**Frontier.** The listing returns every ticket of the project, so list an epic's children once in a run, and after that read each child with `pipeline_get_ticket`. A child is ready when it is `backlog` or `in-progress` and each of its blockers has landed: it is `done` or `cancelled`, or it is a sibling that is `in-review`, whose work is on the integration branch. The frontier is complete once no child is `backlog` or `in-progress` and at least one is `in-review`.
+**Frontier.** List an epic's children once in a run, with `pipeline_list_tickets` and the epic as `parent_id`, and after that read each child with `pipeline_get_ticket`. A child is ready when it is `backlog` or `in-progress` and each of its blockers has landed: it is `done` or `cancelled`, or it is a sibling that is `in-review`, whose work is on the integration branch. The frontier is complete once no child is `backlog` or `in-progress` and at least one is `in-review`.
 
 ## Checks
 
