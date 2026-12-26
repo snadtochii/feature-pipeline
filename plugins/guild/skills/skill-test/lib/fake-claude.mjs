@@ -22,6 +22,17 @@ function call(name, input, text) {
 
 const speak = (text) => assistant([{ type: 'text', text }]);
 const finish = () => emit({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.25 });
+const start = () => emit({
+  type: 'system',
+  subtype: 'init',
+  claude_code_version: '0.0.0',
+  model: after('--model'),
+  tools: ['Read'],
+  agents: [],
+  skills: [],
+  plugins: [{ name: 'notes', path: after('--plugin-dir') }],
+  mcp_servers: after('--model') === 'own-server' ? [{ name: 'tickets' }] : [],
+});
 
 function checkSandbox(prompt) {
   const status = after('--model') === 'open-network' ? '200' : '000';
@@ -72,8 +83,13 @@ const scenes = {
       if (existsSync('sent.txt')) {
         clearInterval(timer);
         emit({ type: 'system', subtype: 'task_notification', task_id: 'w1' });
-        speak('Got the list.');
+        start();
         finish();
+        start();
+        setTimeout(() => {
+          speak('Got the list.');
+          finish();
+        }, 200);
       }
     }, 20);
   },
@@ -86,17 +102,7 @@ const scenes = {
 if (args[0] === '--version') {
   console.log('0.0.0 (made-up)');
 } else {
-  emit({
-    type: 'system',
-    subtype: 'init',
-    claude_code_version: '0.0.0',
-    model: after('--model'),
-    tools: ['Read'],
-    agents: [],
-    skills: [],
-    plugins: [{ name: 'notes', path: after('--plugin-dir') }],
-    mcp_servers: after('--model') === 'own-server' ? [{ name: 'tickets' }] : [],
-  });
+  start();
   createInterface({ input: process.stdin }).on('line', (line) => {
     const { content } = JSON.parse(line).message;
     if (content.startsWith('This is a check')) {

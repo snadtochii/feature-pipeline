@@ -39,6 +39,9 @@ const example = {
         if (memo.asked === 1) {
           return undefined;
         }
+        if (text === '') {
+          throw new Error('asked before the skill spoke');
+        }
         return /open/.test(text) ? { does: 'Sends the list', act: async () => writeFileSync(join(folder, 'sent.txt'), 'milk') } : null;
       },
     },

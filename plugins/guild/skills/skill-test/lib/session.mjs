@@ -187,7 +187,7 @@ function converse({ claude, args, cwd, env, pluginRoots, spec, before, minutes, 
       if (event.type === 'result' && event.is_error) {
         stop ||= `error: ${String(event.result ?? event.subtype).slice(0, 300)}`;
       }
-      const last = events.findLast((item) => ['assistant', 'user', 'result'].includes(item.type) && item.parent_tool_use_id == null);
+      const last = events.findLast((item) => (['assistant', 'user', 'result'].includes(item.type) || item.subtype === 'init') && item.parent_tool_use_id == null);
       if (last?.type === 'result' && leaving === undefined && (pending.size === 0 || spec.actsWhileWaiting)) {
         quiet = setTimeout(answer, quietMs);
       }
