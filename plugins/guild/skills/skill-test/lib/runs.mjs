@@ -60,7 +60,7 @@ export async function runAll({ test, repo, runs, wanted, sources, limit, say, cl
     const names = [...new Set(jobs.map((job) => job.version))];
     const versions = Object.fromEntries(names.map((name) => [name, freezeVersion({ repo, runs, plugins: test.plugins, name, source: sources[name] })]));
     const settings = sandboxSettings(closedFolders(repo));
-    const key = proofKey(settings, execFileSync(claude, ['--version'], { encoding: 'utf8' }).trim());
+    const key = proofKey(settings, test.tools, execFileSync(claude, ['--version'], { encoding: 'utf8' }).trim());
     const proof = join(runs, 'sandbox-holds.json');
     let stopped = '';
 

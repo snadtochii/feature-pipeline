@@ -102,5 +102,5 @@ jobs:
       - name: Skill test kit self-test
         run: node plugins/guild/skills/skill-test/cli.mjs --self-test
 
-      - name: Skill test scorer of discover
-        run: node plugins/guild/skills/skill-test/cli.mjs prove skill-tests/feature-discover
+      - name: Skill test scorers
+        run: node plugins/guild/skills/skill-test/cli.mjs prove skill-tests/*

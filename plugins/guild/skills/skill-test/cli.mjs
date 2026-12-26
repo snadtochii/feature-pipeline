@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { makeBlind, openBlind, table } from './lib/compare.mjs';
@@ -12,7 +12,7 @@ import { selfTest } from './lib/self-test.mjs';
 import { checkText } from './lib/text.mjs';
 import { Refusal } from './lib/versions.mjs';
 
-const USAGE = `usage: cli.mjs prove <tests>
+const USAGE = `usage: cli.mjs prove <tests>...
        cli.mjs text <tests> <git ref or ./path>...
        cli.mjs run <tests> --limit <n> [--version <name>=<git ref or ./path>]... <case>:<version>:<number>... [--runs <folder>]
        cli.mjs rescore <tests> [--runs <folder>]
@@ -23,9 +23,9 @@ const USAGE = `usage: cli.mjs prove <tests>
        cli.mjs --self-test`;
 
 const verbs = {
-  prove: ({ test }) => {
+  prove: ({ test, folder }) => {
     const { problems, summary } = prove(test);
-    return { lines: [...problems, summary], ok: problems.length === 0 };
+    return { lines: [...problems, `${basename(folder)}: ${summary}`], ok: problems.length === 0 };
   },
   text: ({ test, repo, rest }) => {
     if (rest.length === 0) {
@@ -62,6 +62,17 @@ const verbs = {
   unblind: ({ test, runs, rest: [caseId] }) => ({ lines: [openBlind(test, runs, caseId)], ok: true }),
 };
 
+async function openTests(tests) {
+  const folder = resolve(tests);
+  const entry = join(folder, 'test.mjs');
+  if (!existsSync(entry)) {
+    throw new Refusal(`${folder} has no test.mjs`);
+  }
+  const { default: test } = await import(pathToFileURL(entry));
+  const repo = execFileSync('git', ['-C', folder, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  return { test, folder, repo };
+}
+
 async function main(argv) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { runs: { type: 'string' }, limit: { type: 'string' }, version: { type: 'string', multiple: true, default: [] }, 'self-test': { type: 'boolean' } } });
   if (values['self-test']) {
@@ -72,14 +83,12 @@ async function main(argv) {
   if (verbs[verb] === undefined || tests === undefined) {
     throw new Refusal(USAGE);
   }
-  const folder = resolve(tests);
-  const entry = join(folder, 'test.mjs');
-  if (!existsSync(entry)) {
-    throw new Refusal(`${folder} has no test.mjs`);
+  if (verb === 'prove') {
+    const results = await Promise.all([tests, ...rest].map(async (name) => verbs.prove(await openTests(name))));
+    return { lines: results.flatMap(({ lines }) => lines), ok: results.every(({ ok }) => ok) };
   }
-  const { default: test } = await import(pathToFileURL(entry));
-  const repo = execFileSync('git', ['-C', folder, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  return verbs[verb]({ test, repo, runs: resolve(values.runs ?? join(folder, 'runs')), rest, limit: values.limit, versions: values.version });
+  const opened = await openTests(tests);
+  return verbs[verb]({ ...opened, runs: resolve(values.runs ?? join(opened.folder, 'runs')), rest, limit: values.limit, versions: values.version });
 }
 
 try {

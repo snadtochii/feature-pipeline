@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
 const GIT_IDENTITY = {
@@ -12,6 +13,8 @@ const GIT_IDENTITY = {
 };
 
 export const gitWithoutPersonalConfig = () => ({ ...GIT_IDENTITY });
+
+export const shortTempFolder = () => realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp');
 
 export const sha256 = (content) => createHash('sha256').update(content).digest('hex');
 

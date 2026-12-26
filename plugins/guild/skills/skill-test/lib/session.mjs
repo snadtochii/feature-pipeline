@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { gitWithoutPersonalConfig, makeProject, readJson, snapshot, writeJson, writeTree } from './files.mjs';
+import { gitWithoutPersonalConfig, makeProject, readJson, shortTempFolder, snapshot, writeJson, writeTree } from './files.mjs';
+import { allowedTools } from './sandbox.mjs';
 
 const PASSED_ON = ['HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'SHELL', 'TMPDIR', 'TERM'];
 const QUIET_MS = 4000;
@@ -216,24 +216,29 @@ function converse({ claude, args, cwd, env, pluginRoots, spec, before, minutes, 
 
 export async function runSession({ claude, out, version, test, spec, settings, identity, quietMs = QUIET_MS }) {
   mkdirSync(out);
-  const work = join(realpathSync(tmpdir()), `skill-test-${randomBytes(4).toString('hex')}`);
+  const work = join(shortTempFolder(), `st-${randomBytes(4).toString('hex')}`);
   const cwd = join(work, 'code', test.projectName);
   try {
     const pluginRoots = loadPlugins(work, version.folder, test.plugins, spec);
     makeProject(cwd, test.projects[spec.project]);
     writeTree(cwd, typeof spec.files === 'function' ? spec.files(cwd) : spec.files ?? {});
     const before = snapshot(cwd);
+    mkdirSync(join(work, 'tmp'));
+    writeTree(join(work, 'bin'), spec.programs ?? {});
+    writeFileSync(join(work, 'before-each-command.sh'), `export PATH="${join(work, 'bin')}:$PATH"\n`);
     const env = {
       ...Object.fromEntries(PASSED_ON.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]])),
       ...gitWithoutPersonalConfig(),
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+      CLAUDE_CODE_TMPDIR: join(work, 'tmp'),
+      CLAUDE_ENV_FILE: join(work, 'before-each-command.sh'),
     };
     const args = [
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--model', test.model, '--effort', test.effort,
       '--strict-mcp-config', '--setting-sources', '', '--settings', JSON.stringify(settings),
       ...pluginRoots.flatMap((root) => ['--plugin-dir', root]),
-      '--tools', test.tools.join(','), '--allowedTools', ...test.tools,
+      '--tools', test.tools.join(','), '--allowedTools', ...allowedTools(test.tools, work),
       '--permission-prompts', 'none', '--no-chrome', '--no-session-persistence', '--max-budget-usd', String(BUDGET_USD),
     ];
 

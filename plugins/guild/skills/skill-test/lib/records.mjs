@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { readJson, writeJson } from './files.mjs';
 
 export const SANDBOX_CHECK = 'sandbox-check';
+const SET_ASIDE = 'set-aside.txt';
 
 export function sessionIds(runs) {
   const folder = join(runs, 'sessions');
@@ -11,7 +12,7 @@ export function sessionIds(runs) {
 
 export function finishedSessions(runs) {
   return sessionIds(runs)
-    .filter((id) => !id.startsWith(SANDBOX_CHECK) && existsSync(join(runs, 'sessions', id, 'record.json')))
+    .filter((id) => !id.startsWith(SANDBOX_CHECK) && existsSync(join(runs, 'sessions', id, 'record.json')) && !existsSync(join(runs, 'sessions', id, SET_ASIDE)))
     .map((id) => {
       const folder = join(runs, 'sessions', id);
       const result = join(folder, 'result.json');

@@ -12,7 +12,7 @@ function withFolders(files) {
 export function conversation({ files, turns, calls = [], day }) {
   let now = { ...files };
   const played = turns.map(([owner, text, written = {}]) => {
-    now = { ...now, ...written };
+    now = Object.fromEntries(Object.entries({ ...now, ...written }).filter(([, content]) => content !== undefined));
     return { owner, texts: [text].flat(), after: withFolders(now) };
   });
   return {

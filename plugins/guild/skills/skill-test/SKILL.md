@@ -35,6 +35,8 @@ When the folder exists, start at step 4. Its rules and cases are the ones to use
 
    The kit checks the sandbox before anything else and starts nothing when the check fails. Read the conversation with `kit show <tests> <session>` and compare it with its verdict by hand. A wrong verdict is a mistake in the scorer: add that conversation's wording to the proof, fix the scorer, run `prove` and `rescore`. Do this again for the first session of each case.
 
+   A session that your own test setup spoiled says nothing about the skill. Write the cause in `set-aside.txt` in its folder under `runs/sessions/`: it still counts towards N, but no result uses it.
+
 7. **Run the rest**: every case twice with each version. Test the whole change at once, as the exact text that will be merged. The kit freezes each version, so changed text needs a new version name.
 
    - A rule broken once: two more sessions of that case with the same version.

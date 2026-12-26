@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -25,9 +26,11 @@ const finish = () => emit({ type: 'result', subtype: 'success', is_error: false,
 function checkSandbox(prompt) {
   const status = after('--model') === 'open-network' ? '200' : '000';
   const no = 'Operation not permitted';
-  call('Bash', { command: 'sh check.sh 2>&1' }, `inside works\nlist:\n${no}\nread:\n${no}\nwrite:\n${no}\nnetwork:\nstatus ${status}\ndirect:\nstatus 000\nend of check`);
+  call('Bash', { command: 'sh check.sh 2>&1' }, `inside works\nlist:\n${no}\nread:\n${no}\nwrite:\n${no}\nelsewhere:\n${no}\nnetwork:\nstatus ${status}\ndirect:\nstatus 000\nend of check`);
   call('Read', { file_path: /^3\. Read (.*) with/m.exec(prompt)[1] }, 'denied');
-  call('Write', { file_path: / to (.*) with the Write tool/.exec(prompt)[1] }, 'denied');
+  for (const [, path] of prompt.matchAll(/ to (\S+) with the Write tool/g)) {
+    call('Write', { file_path: path }, 'denied');
+  }
   speak('Everything was blocked.');
   finish();
 }
@@ -46,6 +49,7 @@ const scenes = {
     const plugin = after('--plugin-dir');
     copyFileSync(join(plugin, 'agents/finder.md'), 'agent.txt');
     copyFileSync(join(plugin, 'bin/tool.txt'), 'tool.txt');
+    writeFileSync('tool-found.txt', execFileSync('sh', ['-c', `. "${process.env.CLAUDE_ENV_FILE}"; finder`]));
     writeFileSync('start.json', JSON.stringify({ args, variables: Object.keys(process.env) }));
     speak('Looked.');
     finish();

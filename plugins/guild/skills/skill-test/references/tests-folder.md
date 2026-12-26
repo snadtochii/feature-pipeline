@@ -23,10 +23,10 @@ Everything in the folder is made up. No name, path or text comes from a real pro
 | `cases` | See below |
 | `score` | `(record, case) => ({ rules: { 1: 'pass' }, failed: [], notes: {} })`. Leave out a rule the case cannot reach |
 | `proof` | `({ conversation }) => ({ correct: [{ caseId, record }], wrong: [{ caseId, record, breaks: [3] }] })` |
-| `text` | `{ folder, statements: { 1: [[file, /pattern/]] } }`, the sentences that carry each rule |
+| `text` | `{ folder, statements: { 1: [[file, /pattern/]] } }`, the sentences that carry each rule. `'*'` as the file finds a sentence wherever it moved. Every run of spaces and line breaks counts as one space |
 | `blind` | Optional, `{ caseId: { content: (record) => text, items: [{ text, core }] } }` |
 
-`conversation({ files, turns, calls, day })` builds a record for the proof. A turn is `[owner's words, what the skill said, files written]`.
+`conversation({ files, turns, calls, day })` builds a record for the proof. A turn is `[owner's words, what the skill said, files written]`, and a file set to `undefined` is deleted.
 
 ## A case
 
@@ -39,6 +39,7 @@ Everything in the folder is made up. No name, path or text comes from a real pro
 | `files` | Extra files for this case, or a function that gets the project's folder and returns them |
 | `pluginFiles` | Files that replace the plugin's own, by their path in the repository. A function gets the original text and returns the new one |
 | `standInPlugins` | `{ name: { path: text } }`, whole plugins the skill calls, replaced by small ones |
+| `programs` | `{ name: text }`, commands that come before the machine's own, such as a `curl` that talks to a stand-in. Text that starts with `#!` can be run |
 | `actsWhileWaiting` | `true` when the skill leaves a program running and ends its turn. Then `reply` is also asked while that program runs |
 
 The owner answers what the skill asked, not a turn number, because two versions rarely ask in the same order. Limit every kind of answer, so a conversation that goes in circles ends.
@@ -47,7 +48,7 @@ An owner who works in the skill's own program instead of the chat returns `{ doe
 
 A session has no network, not even to a program on the same machine, because opening one local port would open them all. Keep the skill's program and replace only its network, for example with requests that travel through files in the project's `.git/` folder, which `before` and `after` leave out.
 
-Give a stand-in agent something to read. A skill distrusts an agent that answers without opening a file, and does the work again itself.
+Give a stand-in agent something to read, and let a stand-in plugin write what the real one would. A skill distrusts one that answers without a trace, and does the work again itself.
 
 ## A record
 

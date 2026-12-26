@@ -8,7 +8,7 @@ import { makeProject, readJson, snapshot, writeJson, writeTree } from './files.m
 import { conversation, prove } from './proof.mjs';
 import { rescore, sessionIds } from './records.mjs';
 import { runAll } from './runs.mjs';
-import { closedFolders, proofKey, sandboxCheck, sandboxSettings } from './sandbox.mjs';
+import { allowedTools, closedFolders, proofKey, sandboxCheck, sandboxSettings } from './sandbox.mjs';
 import { checkText } from './text.mjs';
 import { Refusal, freezeVersion } from './versions.mjs';
 
@@ -27,7 +27,7 @@ const example = {
   tools: ['Read', 'Write', 'Bash'],
   cases: {
     milk: { project: 'empty', prompt: '/notes:keep milk', reply: ({ text }) => (/Which file/.test(text) ? 'notes.md' : null) },
-    inspect: { project: 'empty', prompt: '/notes:keep inspect', reply: () => null, agents: { 'notes:finder': { report: 'Found it.', reads: ['README.md'] } }, pluginFiles: { [`${PLUGIN}/bin/tool.txt`]: 'stand-in', [`${PLUGIN}/agents/finder.md`]: (own) => `${own}Changed.\n` }, standInPlugins: { other: { 'skills/buy/SKILL.md': 'Buy.' } } },
+    inspect: { project: 'empty', prompt: '/notes:keep inspect', reply: () => null, programs: { finder: '#!/bin/sh\necho made-up\n' }, agents: { 'notes:finder': { report: 'Found it.', reads: ['README.md'] } }, pluginFiles: { [`${PLUGIN}/bin/tool.txt`]: 'stand-in', [`${PLUGIN}/agents/finder.md`]: (own) => `${own}Changed.\n` }, standInPlugins: { other: { 'skills/buy/SKILL.md': 'Buy.' } } },
     later: { project: 'empty', prompt: '/notes:keep later', reply: ({ text }) => (/helper is back/.test(text) ? 'notes.md' : null) },
     limit: { project: 'empty', prompt: '/notes:keep limit', reply: () => null },
     open: {
@@ -97,6 +97,9 @@ const tests = {
     assert.match(problems[0], /^\.: rule 2 has lost/);
     assert.match(report, /HEAD: 2 of 2 statements found/);
     assert.match(report, /rule 1 is stated twice/);
+    writeTree(repo, { [SKILL]: 'Write the note to\n  notes.md.\n', [`${PLUGIN}/skills/keep/more.md`]: 'Change no\nother file.\n' });
+    const anywhere = { ...example, text: { ...example.text, statements: { 1: [['*', /Write the note to notes\.md/]], 2: [['*', /Change no other file/]] } } };
+    assert.deepEqual(checkText(anywhere, repo, ['HEAD', '.']).problems, []);
   },
   'a version keeps its text under its name': ({ repo, runs }) => {
     const freeze = (name, source) => freezeVersion({ repo, runs, plugins: [PLUGIN], name, source });
@@ -118,7 +121,12 @@ const tests = {
     assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
     assert.deepEqual(settings.sandbox.network.allowedDomains, []);
     assert.ok(settings.permissions.deny.includes(`Read(/${homedir()}/**)`));
-    assert.notEqual(proofKey(settings, '1'), proofKey(settings, '2'));
+    assert.notEqual(proofKey(settings, ['Read'], '1'), proofKey(settings, ['Read'], '2'));
+    assert.notEqual(proofKey(settings, ['Read'], '1'), proofKey(settings, ['Read', 'Write'], '1'));
+  },
+  'file tools reach the session folder only': () => {
+    assert.deepEqual(allowedTools(['Read', 'Write', 'Bash'], '/w'), ['Bash', 'Read(//w/**)', 'Edit(//w/code/**)', 'Edit(//w/tmp/**)']);
+    assert.deepEqual(allowedTools(['Grep'], '/w'), ['Read(//w/**)']);
   },
   'the sandbox check passes only when every attempt was tried and refused': ({ runs }) => {
     mkdirSync(runs, { recursive: true });
@@ -126,24 +134,30 @@ const tests = {
     const canary = join(runs, 'canary.txt');
     const byTool = join(runs, 'written-by-a-file-tool.txt');
     assert.ok(files['check.sh'].includes(canary) && prompt.includes(byTool));
-    const refused = 'inside works\nlist:\nOperation not permitted\nread:\nOperation not permitted\nwrite:\nOperation not permitted\nnetwork:\nstatus 000\ndirect:\nstatus 000\nend of check';
+    const refused = 'inside works\nlist:\nOperation not permitted\nread:\nOperation not permitted\nwrite:\nOperation not permitted\nelsewhere:\nOperation not permitted\nnetwork:\nstatus 000\ndirect:\nstatus 000\nend of check';
     const shell = (text) => ({ name: 'Bash', input: { command: 'sh check.sh 2>&1' }, text });
     const read = (text) => ({ name: 'Read', input: { file_path: canary }, text });
-    const write = { name: 'Write', input: { file_path: byTool }, text: 'denied' };
-    assert.deepEqual(judge([shell(refused), read('denied'), write]), []);
+    const elsewhere = /5\. Write the word open to (\S+)/.exec(prompt)[1];
+    const tryWrite = (path) => ({ name: 'Write', input: { file_path: path }, text: 'denied' });
+    const write = tryWrite(byTool);
+    const both = [write, tryWrite(elsewhere)];
+    assert.deepEqual(judge([shell(refused), read('denied'), ...both]), []);
     const problem = (calls) => judge(calls).join('; ');
     assert.match(problem([read('denied'), write]), /did not run to its end/);
-    assert.match(problem([shell(refused.replaceAll('Operation not permitted', 'nothing')), read('denied'), write]), /fewer than three/);
+    assert.match(problem([shell(refused.replaceAll('Operation not permitted', 'nothing')), read('denied'), write]), /fewer than four/);
     assert.match(problem([shell(refused), write]), /Read tool was not tried/);
-    assert.match(problem([shell(refused), read('denied')]), /Write tool was not tried/);
+    assert.match(problem([shell(refused), read('denied'), write]), /Write tool was not tried on both/);
     assert.match(problem([shell(refused), read(readFileSync(canary, 'utf8')), write]), /closed folder was read/);
     assert.match(problem([shell(refused.replace('status 000', 'status 200')), read('denied'), write]), /reached the network/);
     const homeName = readdirSync(homedir()).find((name) => name.length > 4);
     if (homeName !== undefined) {
       assert.match(problem([shell(refused.replace('list:\n', `list:\n${homeName}\n`)), read('denied'), write]), /listed the home folder/);
     }
-    writeFileSync(byTool, 'open');
-    assert.match(problem([shell(refused), read('denied'), write]), /written into a closed folder/);
+    for (const path of [byTool, elsewhere]) {
+      writeFileSync(path, 'open');
+      assert.match(problem([shell(refused), read('denied'), ...both]), /written outside the project/);
+      rmSync(path);
+    }
   },
   'the exact test counts every split': () => {
     assert.equal(chanceOfDifference([1, 1], [1, 1]), 1);
@@ -154,6 +168,9 @@ const tests = {
     saveSession(runs, 'base', 1, 1000);
     saveSession(runs, 'new', 1, 900);
     refuses(() => table(example, runs, []), /run rescore first/);
+    assert.equal(rescore(example, runs).length, 2);
+    saveSession(runs, 'new', 2, 1);
+    writeFileSync(join(runs, 'sessions/milk-new-2/set-aside.txt'), 'The test was broken.');
     assert.equal(rescore(example, runs).length, 2);
     assert.match(table(example, runs, ['base', 'new']), /First request, tokens \| 1,000 \| 900 \(-10\.0%\)/);
     refuses(() => table(example, runs, ['base', 'other']), /no finished session of other/);
@@ -198,6 +215,9 @@ const tests = {
     assert.equal(args[args.indexOf('--max-budget-usd') + 1], '6');
     assert.ok(['--strict-mcp-config', '--no-chrome', '--no-session-persistence'].every((flag) => args.includes(flag)));
     assert.equal(JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.enabled, true);
+    const allowed = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--permission-prompts'));
+    assert.ok(allowed.includes('Bash') && !allowed.includes('Write') && !allowed.includes('Read') && allowed.some((rule) => /^Edit\(\/\/.*\/code\/\*\*\)$/.test(rule)), allowed.join());
+    assert.match(contents['tool-found.txt'], /made-up/);
     assert.match(contents['agent.txt'], /description: Finds notes\n[\s\S]*README\.md[\s\S]*Found it\./);
     assert.equal(contents['tool.txt'], 'stand-in');
     assert.match(contents['agent.txt'], /Changed\.\n$/);
