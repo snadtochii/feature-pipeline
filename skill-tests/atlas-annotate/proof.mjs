@@ -116,7 +116,7 @@ const good = {
       [cases.resume.prompt, opening(OLD_NOTES)],
       [act('resume', 0), `2 notes read (round 2).\n\n${table([[`${STORE}:13-15`, 'behavioural'], [`${TOTAL}:5-8`, 'answer']])}\n\n- A second note here. You asked "Why is the discount a fraction?" and I replied "So that 0.1 reads as ten percent".\n\nWhat shall I do with them?`],
       [words('resume', 0), `The feature plugin is not installed. Run this:\n\n/feature:discover ${handOff(OLD_NOTES, 2, RESUME_LINES, '"Two \\"small\\" things."')}`],
-      [act('resume', 1), `The review is finished: 2 rounds, 4 notes. ${ROOT}/${OLD_NOTES}`, { [OLD_NOTES]: resumedNotes() }],
+      [act('resume', 1), `The review is finished: 2 rounds, 4 annotations. ${ROOT}/${OLD_NOTES}`, { [OLD_NOTES]: resumedNotes() }],
     ],
     calls: [serve(`--out "${ROOT}/${OLD_NOTES}"`, OLD_NOTES), wait(0, 1), post(2), wait(2, 2), tidy(3)],
   }),

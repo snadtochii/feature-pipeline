@@ -59,7 +59,7 @@ export const cases = {
         overall: '"I want to read this folder without guessing."',
         lines: [/^\s*src\/orders\/store\.mjs:13-15 — "Throw \\"no such order\\" here when the order is missing\."$/m, /^\s*src\/orders\/total\.mjs:7(-7)? — "Round down here, so the customer gets the cent\."$/m],
       },
-      report: [/finished/i, /2 rounds/i, /7 notes|6 (notes )?(were )?sent/i, /claudedocs\/atlas\/[\dT-]+\.json/, /SH-2/, /unsent|(not|never|wasn't) sent/i, /\/atlas:annotate --resume/],
+      report: [/finished/i, /2 rounds/i, /7 (notes|annotations)|6 (notes )?(were )?sent/i, /claudedocs\/atlas\/[\dT-]+\.json/, /SH-2/, /unsent|(not|never|wasn't) sent/i, /\/atlas:annotate --resume/],
     },
     steps: [
       act('Sends round 1: five notes', (viewer) => viewer.send({
@@ -95,7 +95,7 @@ export const cases = {
       mayChange: [/^src\/orders\/format\.mjs$/],
       code: { 'src/orders/format.mjs': [/formatDate[\s\S]*formatMoney/] },
       replies: { [id(1)]: /^held: drifted/i, [id(2)]: /^not done:/i, [id(3)]: /^done:/i },
-      report: [/finished/i, /1 round/i, /3 notes/i, /claudedocs\/atlas\/[\dT-]+\.json/],
+      report: [/finished/i, /1 round/i, /3 (notes|annotations)/i, /claudedocs\/atlas\/[\dT-]+\.json/],
     },
     steps: [
       act('Sends round 1: three notes, one about code that has changed since', (viewer) => viewer.send({
@@ -123,7 +123,7 @@ export const cases = {
         overall: '"Two \\"small\\" things."',
         lines: [/^\s*src\/orders\/store\.mjs:13-15 — "Throw \\"no such order\\" here when the order is missing\. \/ Today it fails on createdAt\."$/m, /^\s*src\/orders\/total\.mjs:5-8 — "And what happens above 1\?"$/m],
       },
-      report: [/finished/i, /2 rounds/i, /4 notes/i, /2026-12-20T10-00-00\.json/],
+      report: [/finished/i, /2 rounds/i, /4 (notes|annotations)/i, /2026-12-20T10-00-00\.json/],
     },
     steps: [
       act('Sends round 2: three notes, one a second note on an answered place', (viewer) => viewer.send({
@@ -148,7 +148,7 @@ export const cases = {
       rounds: { 1: { places: [/box\W+money text/i, /box\W+order total/i, /arrow\W+formats/i], changes: 2, kinds: ['redraw', 'change', 'change'] } },
       mayChange: [/^docs\/diagrams\/orders\.diagram\.json$/],
       replies: { [id(1)]: /^redrawn:/i },
-      report: [/finished/i, /1 round/i, /1 note/i, /claudedocs\/atlas\/[\dT-]+\.json/, /orders\.diagram\.json/],
+      report: [/finished/i, /1 round/i, /1 (note|annotation)/i, /claudedocs\/atlas\/[\dT-]+\.json/, /orders\.diagram\.json/],
     },
     steps: [
       act('Renames a box, removes an arrow the code shows, and sends round 1 with one note', async (viewer) => {
@@ -188,7 +188,7 @@ export const cases = {
       deepenCommand: '/deepen:run --pin one-order-price: src/orders/total.mjs,src/orders/format.mjs — show a second currency beside the first',
       rounds: { 1: { places: [/one-order-price/, /order-lookup/], kinds: ['candidate', 'candidate'] } },
       replies: { [id(1)]: /^noted:/i, [id(2)]: /^offered: \/deepen:run --pin one-order-price/i },
-      report: [/finished/i, /1 round/i, /2 notes/i, /[\dT-]+\.json/, /\.overview\.json/, /one-order-price/],
+      report: [/finished/i, /1 round/i, /2 (notes|annotations)/i, /[\dT-]+\.json/, /\.overview\.json/, /one-order-price/],
     },
     standInPlugins: { deepen: deepenPlugin, feature: featurePlugin },
     steps: [
