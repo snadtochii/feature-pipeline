@@ -35,16 +35,10 @@ Interactive requirements discovery that transforms a rough idea into one or more
 /feature:discover $ARGUMENTS
 ```
 
-- `$ARGUMENTS` — the rough idea, feature request, or problem statement (can include pasted text, images, file references) plus optional flags
+- The text is the rough idea, feature request, or problem statement; it can include pasted text, images and file references
 - `--project <name>` — which personal project this is for (used in ticket frontmatter)
-- `--id <XX-N>` — explicit ticket ID. In single-ticket mode, this is the ticket's ID. In multi-sibling mode, this is the **parent epic's** ID; children get the next available IDs in sequence.
+- `--id <XX-N>` — explicit ID for the ticket, or for the **parent epic** when discovery produces several tickets
 - `--explore` — force **exploration mode** regardless of how detailed the input reads (see "Very vague or outcome-uncommitted input" below)
-
-### Examples
-```
-/feature:discover I need a way to filter the task list by priority and date range --project big-leaves
-/feature:discover --explore Reworking how rate limiting works — challenge this before I commit to a ticket
-```
 
 ## Discovery Process
 
@@ -76,7 +70,7 @@ The skill runs in **main context** (interactive) through these phases:
 3. **Detect workspace shape** (single-repo vs multi-repo) — per discover's storage file §2 (it says whether this step runs or the workspace is treated as single-repo):
    - The workspace is the folder holding `claudedocs/tickets/` (the same root Phase 0 establishes). **Multi-repo** iff the workspace root is not itself a git repo (no `.git` at the root) AND immediate child directories containing `.git` exist — check immediate children only, no recursion (avoids `node_modules/.git` and vendored-tree false positives)
    - **Multi-repo** → read and follow [`references/multi-repo.md`](references/multi-repo.md): the repos-append convention every later `repos` mention defers to
-   - Any other shape is **single-repo**: the `repos` field is omitted everywhere downstream, and every repos-related step is skipped — single-repo output is byte-identical to a workspace where the concept doesn't exist
+   - Any other shape is **single-repo**: the `repos` field is omitted everywhere downstream, and every repos-related step is skipped
 
 4. **Quick acknowledgment** — confirm what you understood:
    ```
@@ -99,7 +93,7 @@ Spawn a `feature:code-explorer` subagent to understand the relevant codebase con
 
 This runs as a **background subagent** — continue to Phase 3 while it explores.
 
-**Preserve the full explorer output** — do not just summarize it for the Socratic questions in Phase 3. The full output gets written to `exploration.md` in Phase 4 so that the `plan` stage's Phase 1 synthesis can reuse it instead of re-exploring the same codebase. The file lives at the epic-folder level when discovery emits multiple siblings (so it's shared and lives once, not duplicated per child) and at the ticket-folder level when discovery emits a single ticket.
+**Keep the full explorer output**, not a summary: Phase 4 writes it word for word to `exploration.md`, which the `plan` stage reuses instead of exploring the same codebase again.
 
 ---
 
@@ -107,18 +101,18 @@ This runs as a **background subagent** — continue to Phase 3 while it explores
 
 Guide the developer through targeted questions to flesh out requirements. This is the core interactive phase.
 
-**Approach**: Ask 3-5 questions at a time, grouped by theme. Don't dump 20 questions at once. Iterate based on answers.
+**Approach**: Ask 3-5 questions at a time, grouped by theme.
 
-**Recommend, don't just elicit**: For every question, propose your default answer first — informed by the codebase exploration, the input, and sensible product judgment. The user confirms, overrides, or asks for alternatives. Resolve trivial or codebase-driven decisions yourself with a stated default — ask the user only when judgment is genuinely theirs (product/UX trade-offs, business priorities, personal preference). This converts decisions you can reasonably make into confirmations. Format each question as:
+**Recommend, don't just elicit**: Lead every question with your default answer, informed by the codebase exploration, the input, and sensible product judgment. Resolve trivial or codebase-driven decisions yourself with a stated default — ask the user only when judgment is genuinely theirs (product/UX trade-offs, business priorities, personal preference). Format each question as:
 
 ```
 1. <question>
    **Default**: <your proposed answer> — <one-line rationale>
 ```
 
-If a question genuinely has no defensible default (pure product/UX preference, business priority, personal taste), flag it explicitly: `**Default**: (no default — this is your call)`. Don't fabricate a recommendation when you don't have one.
+When no default is defensible, say so instead of inventing one: `**Default**: (no default — this is your call)`.
 
-**Themes are guides, not gates**: The themes below are areas to cover, not a fixed sequence. Skip themes that don't apply (e.g., UX for a backend-only feature). Re-enter a theme whenever new information demands it — see "Iteration rules" below.
+**Themes are guides, not gates**: The themes below are areas to cover, not a fixed sequence. Skip themes that don't apply (e.g., UX for a backend-only feature). Re-enter a theme as often as new information demands it.
 
 #### Theme: Core Intent
 Focus on the "what" and "why":
@@ -155,10 +149,9 @@ Use the code explorer results to ask informed questions:
 - In a multi-repo workspace, the one-line repo confirmation per [`references/multi-repo.md`](references/multi-repo.md)
 
 **Iteration rules**:
-- **Themes loop, they don't queue**: cover each relevant theme, but re-enter any theme as often as needed. There is no fixed number of batches and no rule that one theme must finish before another begins.
-- **Synthesize then check**: after each batch, restate what you've understood. If the user's answer is ambiguous, contradicts an earlier answer, leaves a hole the spec needs filled, or opens a sub-decision you didn't ask about, run another pass on that theme with clarifying questions before moving on. Don't paper over ambiguity to keep momentum.
-- **Escalate to depth-first grilling on high-coupling branches**: if a single decision has answers that cascade into multiple dependent sub-decisions (e.g., "schema-first vs code-first" each implying different storage / migration / API choices), drop the batched cadence for that branch. Switch to one question at a time, walk the decision tree depth-first, and resolve each fork before backing out. Keep providing your recommended default at every node. Return to themed batching once the branch is resolved.
-- **Stop when coverage is good enough** to write a clear spec — driven by coverage, not by a fixed count. Simple features may need a single batch; high-coupling or ambiguous ones may take many, especially with depth-first detours.
+- **Synthesize then check**: after each batch, restate what you've understood. If the user's answer is ambiguous, contradicts an earlier answer, leaves a hole the spec needs filled, or opens a sub-decision you didn't ask about, run another pass on that theme with clarifying questions before moving on.
+- **Escalate to depth-first grilling on high-coupling branches**: if a single decision has answers that cascade into multiple dependent sub-decisions (e.g., "schema-first vs code-first" each implying different storage / migration / API choices), drop the batched cadence for that branch. Switch to one question at a time, walk the decision tree depth-first, and resolve each fork before backing out. Return to themed batching once the branch is resolved.
+- **Stop when coverage is good enough** to write a clear spec — driven by coverage, not by a fixed count.
 - **Respect "enough"**: if the developer says "that's enough" or "let's move on", proceed to scope assessment with the best understanding you have and create the best ticket(s) you can.
 
 ---
@@ -169,10 +162,9 @@ Once Phase 3 coverage is "enough", assess whether the discovered work is best ex
 
 **Signals that suggest multi-sibling output (N>1)**:
 - Multiple distinct user stories surfaced during Phase 3 (each could deliver value on its own)
-- Estimated complexity is XL (>10 files, multiple subsystems)
+- Estimated complexity is XL
 - The scope crosses architecture layers in a way that splits cleanly (e.g., schema → service → UI, each independently verifiable)
 - Natural ordering exists ("we need X before we can build Y")
-- The discovery surfaced clear seams — vertical slices, horizontal layers, or a foundational + dependent structure
 
 **Signals that suggest single-ticket output (N=1)**:
 - One coherent change, one user-facing outcome
@@ -184,11 +176,11 @@ Once Phase 3 coverage is "enough", assess whether the discovered work is best ex
 
 #### When N=1: skip the checkpoint
 
-Proceed directly to Phase 4 (single-mode). Do not show a checkpoint UI — there is nothing to decide. This keeps the single-ticket UX identical to what it was before discovery learned to split.
+Proceed directly to Phase 4. Do not show a checkpoint UI.
 
 #### When N>1: present the checkpoint
 
-When the assessment lands on N>1, read and follow [`references/multi-sibling.md`](references/multi-sibling.md) — it holds the checkpoint presentation (shown before any tickets are created), its validation rules, and Phase 4's multi-mode generation steps. Ticket IDs still come from Phase 4's *Generate ticket IDs* block below, which serves both output modes.
+Read and follow [`references/multi-sibling.md`](references/multi-sibling.md) — the checkpoint, shown before any tickets are created, and its validation rules.
 
 ---
 
@@ -248,20 +240,14 @@ If the developer doesn't specify priority, assess from context:
 
 ### Very vague or outcome-uncommitted input ("I want to improve things", "not sure this is a ticket yet")
 - Entered automatically when the input reads vague or uncommitted, or **forced via `--explore`** — the flag beats the "Very detailed input" routing: a well-formed idea still gets challenged, and the session may end without a ticket
-- Read and follow [`references/exploration-mode.md`](references/exploration-mode.md) — one-question-at-a-time depth-first cadence, deferred explorer spawn, commit-to-ticket handoff, and the leave-without-a-ticket carve-out
+- Read and follow [`references/exploration-mode.md`](references/exploration-mode.md)
 
 ### Very detailed input (pre-thought-out feature)
-- Acknowledge the detail level
-- Skip redundant discovery questions
-- Focus Phase 3 on gaps, edge cases, and things not mentioned (and on questions surfaced by Phase 2 codebase findings)
-- Move faster through Phase 3.5 and ticket generation
+- Skip redundant discovery questions; focus Phase 3 on gaps, edge cases, and things not mentioned (and on questions surfaced by Phase 2 codebase findings)
 
 ## Important Rules
 
-Question cadence, defaults, synthesis, and depth rules live in Phase 3 ("Recommend, don't just elicit" + "Iteration rules"); the checkpoint gate lives in Phase 3.5; multi-sibling rules (PRD scope, epic non-pipelineability, shared exploration) live in [`references/multi-sibling.md`](references/multi-sibling.md). The rules below are the ones no phase body states.
-
 1. **Be conversational, not interrogative** — this is a dialogue, not a survey
-2. **Use codebase context** — make questions specific to the project, not generic
-3. **Create the artifact(s), don't just discuss** — always end with concrete tickets in the ticket store, with one carve-out: exploration mode may end without a ticket when the developer chooses to leave (see [`references/exploration-mode.md`](references/exploration-mode.md))
-4. **No implementation** — this skill discovers and documents, it does not code
-5. **`title` is descriptive, never the bare `<ID>`** — every template (`task.md`, `prd.md`) already declares `title`; fill it with a human-readable title, not the ticket ID — boards, flow's epic-walker progress, and PR-title construction all render it, and a bare ID reads as a missing one
+2. **Create the artifact(s), don't just discuss** — always end with concrete tickets in the ticket store, with one carve-out: exploration mode may end without a ticket when the developer chooses to leave (see [`references/exploration-mode.md`](references/exploration-mode.md))
+3. **No implementation** — this skill discovers and documents, it does not code
+4. **`title` is descriptive, never the bare `<ID>`** — boards, flow's epic-walker progress, and PR titles render it, and a bare ID reads as a missing one
