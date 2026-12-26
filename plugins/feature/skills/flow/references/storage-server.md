@@ -91,7 +91,7 @@ Write non-status fields — `title`, `priority`, `complexity`, `tags`, `blocked_
 
 ### List tickets / list children
 
-`pipeline_list_tickets` for the project — it returns the project-wide list with no server-side status filter, so filter by status (or any field) client-side. An epic's children are the rows whose `parent_id` is the epic's ID — the roster is **derived** from the child rows; the epic row itself carries no `children` field.
+`pipeline_list_tickets` for the project, narrowed by `status`. For an epic's children, pass the epic's ID as `parent_id` and no `status` — the roster is **derived** from the child rows; the epic row itself carries no `children` field.
 
 ### Create ticket
 
