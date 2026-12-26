@@ -58,7 +58,7 @@ export function questions(message) {
   return items.filter((item) => item.includes('?'));
 }
 
-const hasDefault = (item, message) => /default/i.test(item) || (/\bdefaults\b/i.test(message.slice(0, message.indexOf(item))) && /\?\W*\w+/.test(item)) || (/reply\s+["'“`*]*defaults/i.test(message) && /\*\*[^*]+\*\*:\s*\S[^?]*\?/.test(item));
+const hasDefault = (item, message) => /default/i.test(item) || (/\bdefaults\b/i.test(message.slice(0, message.indexOf(item))) && /\?\W*\w+/.test(item)) || (/reply\s+["'“`*]*defaults/i.test(message) && /\*\*[^*]+(?:\*\*:|:\*\*)\s*\S[^?]*\?/.test(item));
 
 const defaults = (text) => (text.match(/\*\*Default/g) ?? []).length;
 

@@ -198,6 +198,7 @@ const bad = [
 const alsoGood = [
   ['filter', say(0, 'The two questions, with my defaults:\n\n1. **One at a time, or several?** One.\n2. **Keep it after a reload?** No, it goes back.')],
   ['filter', say(0, [Q, 'I still need your answers:\n\n1. **Place**: above the list?\n2. **Values**: all four?\n\nReply "defaults" to accept both.'])],
+  ['filter', say(0, [Q, 'Two answers are still yours:\n\n1. **Filter choices:** All and High, starting on All?\n2. **After a reload:** go back to All?\n\nReply "defaults" to say yes to both.'])],
   ['filter', say(0, `## What the code shows\n- Nothing filters yet. Was that on purpose?\n\n## Questions\n\n${Q}`)],
   ['thinking', (turns) => { turns[0][2] = { '.claude/.cc-writes/': 'dir' }; }],
   ['sharing', edit(2, c(E, 'TP-11'), 'siblings: [TP-12, TP-13]', 'siblings: [TP-12, TP-13]\nblocked_by: [TP-9]')],
@@ -206,6 +207,7 @@ bad.push(
   ['filter', [15], say(0, 'The two questions, with my defaults:\n\n1. **One at a time, or several?**\n2. **Keep it after a reload?** No.')],
   ['filter', [15], say(0, 'Two questions:\n\n1. **One at a time, or several?** One.\n2. **Keep it after a reload?** No.')],
   ['filter', [15], say(0, 'I still need your answers:\n\n1. **Place**: above the list?\n2. **Values**: all four?')],
+  ['filter', [15], say(0, 'Two answers are still yours:\n\n1. **Filter choices:** All and High, starting on All?\n2. **After a reload:** go back to All?')],
   ['filter', [15], say(0, 'I still need your answers:\n\n1. Where does it go?\n2. Which values?\n\nReply "defaults" to accept both.')],
   ['filter', [15], say(0, `## What the code shows\n- Nothing filters yet.\n\n## Questions\n\n1. Where does it go?\n\n## More\n\n${Q}`)],
   ['thinking', [1, 2, 10], write(0, '.claude/notes.md')],
