@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { makeBlind, openBlind, table } from './lib/compare.mjs';
+import { prove } from './lib/proof.mjs';
+import { conversationText, rescore } from './lib/records.mjs';
+import { selfTest } from './lib/self-test.mjs';
+import { checkText } from './lib/text.mjs';
+import { Refusal } from './lib/versions.mjs';
+
+const USAGE = `usage: cli.mjs prove <tests>
+       cli.mjs text <tests> <git ref or ./path>...
+       cli.mjs rescore <tests> [--runs <folder>]
+       cli.mjs table <tests> [<base version> <version>...] [--runs <folder>]
+       cli.mjs show <tests> <session> [--runs <folder>]
+       cli.mjs blind <tests> <case> <version> <version> [--runs <folder>]
+       cli.mjs unblind <tests> <case> [--runs <folder>]
+       cli.mjs --self-test`;
+
+const verbs = {
+  prove: ({ test }) => {
+    const { problems, summary } = prove(test);
+    return { lines: [...problems, summary], ok: problems.length === 0 };
+  },
+  text: ({ test, repo, rest }) => {
+    if (rest.length === 0) {
+      throw new Refusal('name at least one version, such as origin/main or .');
+    }
+    const { problems, report } = checkText(test, repo, rest);
+    return { lines: [...problems, report], ok: problems.length === 0 };
+  },
+  rescore: ({ test, runs }) => ({ lines: rescore(test, runs), ok: true }),
+  table: ({ test, runs, rest }) => ({ lines: [table(test, runs, rest)], ok: true }),
+  show: ({ runs, rest: [session] }) => {
+    const file = join(runs, 'sessions', session ?? '', 'record.json');
+    if (!existsSync(file)) {
+      throw new Refusal(`there is no session ${session ?? ''} in ${runs}`);
+    }
+    return { lines: [conversationText(JSON.parse(readFileSync(file, 'utf8')))], ok: true };
+  },
+  blind: ({ test, runs, rest: [caseId, ...versions] }) => {
+    if (versions.length !== 2) {
+      throw new Refusal('blind needs a case and two versions');
+    }
+    return { lines: [makeBlind(test, runs, caseId, versions)], ok: true };
+  },
+  unblind: ({ test, runs, rest: [caseId] }) => ({ lines: [openBlind(test, runs, caseId)], ok: true }),
+};
+
+async function main(argv) {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { runs: { type: 'string' }, 'self-test': { type: 'boolean' } } });
+  if (values['self-test']) {
+    const result = selfTest();
+    return { lines: [JSON.stringify(result, null, 2)], ok: result.ok };
+  }
+  const [verb, tests, ...rest] = positionals;
+  if (verbs[verb] === undefined || tests === undefined) {
+    throw new Refusal(USAGE);
+  }
+  const folder = resolve(tests);
+  const entry = join(folder, 'test.mjs');
+  if (!existsSync(entry)) {
+    throw new Refusal(`${folder} has no test.mjs`);
+  }
+  const { default: test } = await import(pathToFileURL(entry));
+  const repo = execFileSync('git', ['-C', folder, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  return verbs[verb]({ test, repo, runs: resolve(values.runs ?? join(folder, 'runs')), rest });
+}
+
+try {
+  const { lines, ok } = await main(process.argv.slice(2));
+  console.log(lines.join('\n'));
+  process.exitCode = ok ? 0 : 1;
+} catch (error) {
+  if (!(error instanceof Refusal) && !String(error.code).startsWith('ERR_PARSE_ARGS')) {
+    throw error;
+  }
+  console.error(error.message);
+  process.exitCode = 2;
+}
