@@ -7,12 +7,14 @@ import { parseArgs } from 'node:util';
 import { makeBlind, openBlind, table } from './lib/compare.mjs';
 import { prove } from './lib/proof.mjs';
 import { conversationText, rescore } from './lib/records.mjs';
+import { runAll } from './lib/runs.mjs';
 import { selfTest } from './lib/self-test.mjs';
 import { checkText } from './lib/text.mjs';
 import { Refusal } from './lib/versions.mjs';
 
 const USAGE = `usage: cli.mjs prove <tests>
        cli.mjs text <tests> <git ref or ./path>...
+       cli.mjs run <tests> --limit <n> [--version <name>=<git ref or ./path>]... <case>:<version>:<number>... [--runs <folder>]
        cli.mjs rescore <tests> [--runs <folder>]
        cli.mjs table <tests> [<base version> <version>...] [--runs <folder>]
        cli.mjs show <tests> <session> [--runs <folder>]
@@ -31,6 +33,16 @@ const verbs = {
     }
     const { problems, report } = checkText(test, repo, rest);
     return { lines: [...problems, report], ok: problems.length === 0 };
+  },
+  run: async ({ test, repo, runs, rest, limit, versions }) => {
+    const sources = Object.fromEntries(versions.map((item) => {
+      const [, name, source] = /^([A-Za-z0-9]+)=(.+)$/.exec(item) ?? [];
+      if (name === undefined) {
+        throw new Refusal(`--version ${item} is not <name>=<git ref or ./path>`);
+      }
+      return [name, source];
+    }));
+    return { lines: [], ok: await runAll({ test, repo, runs, wanted: rest, sources, limit: Number(limit), say: console.log }) };
   },
   rescore: ({ test, runs }) => ({ lines: rescore(test, runs), ok: true }),
   table: ({ test, runs, rest }) => ({ lines: [table(test, runs, rest)], ok: true }),
@@ -51,9 +63,9 @@ const verbs = {
 };
 
 async function main(argv) {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { runs: { type: 'string' }, 'self-test': { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { runs: { type: 'string' }, limit: { type: 'string' }, version: { type: 'string', multiple: true, default: [] }, 'self-test': { type: 'boolean' } } });
   if (values['self-test']) {
-    const result = selfTest();
+    const result = await selfTest();
     return { lines: [JSON.stringify(result, null, 2)], ok: result.ok };
   }
   const [verb, tests, ...rest] = positionals;
@@ -67,12 +79,14 @@ async function main(argv) {
   }
   const { default: test } = await import(pathToFileURL(entry));
   const repo = execFileSync('git', ['-C', folder, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  return verbs[verb]({ test, repo, runs: resolve(values.runs ?? join(folder, 'runs')), rest });
+  return verbs[verb]({ test, repo, runs: resolve(values.runs ?? join(folder, 'runs')), rest, limit: values.limit, versions: values.version });
 }
 
 try {
   const { lines, ok } = await main(process.argv.slice(2));
-  console.log(lines.join('\n'));
+  if (lines.length > 0) {
+    console.log(lines.join('\n'));
+  }
   process.exitCode = ok ? 0 : 1;
 } catch (error) {
   if (!(error instanceof Refusal) && !String(error.code).startsWith('ERR_PARSE_ARGS')) {

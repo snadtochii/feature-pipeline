@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chanceOfDifference, makeBlind, openBlind, table } from './compare.mjs';
-import { makeProject, snapshot, writeJson, writeTree } from './files.mjs';
+import { makeProject, readJson, snapshot, writeJson, writeTree } from './files.mjs';
 import { conversation, prove } from './proof.mjs';
-import { rescore } from './records.mjs';
+import { rescore, sessionIds } from './records.mjs';
+import { runAll } from './runs.mjs';
 import { closedFolders, proofKey, sandboxCheck, sandboxSettings } from './sandbox.mjs';
 import { checkText } from './text.mjs';
 import { Refusal, freezeVersion } from './versions.mjs';
@@ -19,7 +21,35 @@ const wroteNote = (caseId, files, breaks) => ({ caseId, breaks, record: conversa
 const example = {
   plugins: [PLUGIN],
   rules: { 1: 'Writes the note', 2: 'Changes nothing else' },
-  cases: { milk: { project: 'empty' } },
+  projectName: 'notes',
+  model: 'made-up',
+  effort: 'high',
+  tools: ['Read', 'Write', 'Bash'],
+  cases: {
+    milk: { project: 'empty', prompt: '/notes:keep milk', reply: ({ text }) => (/Which file/.test(text) ? 'notes.md' : null) },
+    inspect: { project: 'empty', prompt: '/notes:keep inspect', reply: () => null, agents: { 'notes:finder': { report: 'Found it.', reads: ['README.md'] } }, pluginFiles: { [`${PLUGIN}/bin/tool.txt`]: 'stand-in', [`${PLUGIN}/agents/finder.md`]: (own) => `${own}Changed.\n` }, standInPlugins: { other: { 'skills/buy/SKILL.md': 'Buy.' } } },
+    later: { project: 'empty', prompt: '/notes:keep later', reply: ({ text }) => (/helper is back/.test(text) ? 'notes.md' : null) },
+    limit: { project: 'empty', prompt: '/notes:keep limit', reply: () => null },
+    open: {
+      project: 'empty',
+      prompt: '/notes:keep open',
+      actsWhileWaiting: true,
+      reply: ({ text, folder, memo }) => {
+        memo.asked = (memo.asked ?? 0) + 1;
+        if (memo.asked === 1) {
+          return undefined;
+        }
+        return /open/.test(text) ? { does: 'Sends the list', act: async () => writeFileSync(join(folder, 'sent.txt'), 'milk') } : null;
+      },
+    },
+    lost: {
+      project: 'empty',
+      prompt: '/notes:keep milk',
+      reply: () => {
+        throw new Error('no answer');
+      },
+    },
+  },
   projects: { empty: { files: { 'README.md': 'Notes\n' } } },
   score: ({ before, after, contents }) => {
     const verdicts = { 1: contents['notes.md']?.includes('milk') === true, 2: before['README.md'] === after['README.md'] };
@@ -41,6 +71,12 @@ function saveSession(runs, version, repeat, input) {
   const id = `milk-${version}-${repeat}`;
   mkdirSync(join(runs, 'sessions', id), { recursive: true });
   writeJson(join(runs, 'sessions', id, 'record.json'), { ...record, id, caseId: 'milk', version, stop: '', usage: { requests: 1, firstInput: input, input, models: ['made-up'], cost: 0.5 } });
+}
+
+async function play({ repo, runs }, wanted, { limit = 10, model = 'made-up' } = {}) {
+  const lines = [];
+  const ok = await runAll({ test: { ...example, model }, repo, runs, wanted, sources: { base: 'HEAD', new: '.' }, limit, say: (line) => lines.push(line), claude: fileURLToPath(new URL('fake-claude.mjs', import.meta.url)), quietMs: 60 });
+  return { ok, said: lines.join('\n'), record: (id) => readJson(join(runs, 'sessions', id, 'record.json')) };
 }
 
 const tests = {
@@ -135,17 +171,99 @@ const tests = {
     assert.match(openBlind(example, runs, 'milk'), /Stated, of 2: base 1\.0, new 1\.0/);
     refuses(() => makeBlind(example, runs, 'milk', ['base', 'new']), /belong to one set of letters/);
   },
+  'a run checks the sandbox once, plays the owner and scores': async (place) => {
+    const first = await play(place, ['milk:base:1', 'milk:new:1']);
+    assert.ok(first.ok, first.said);
+    assert.deepEqual(sessionIds(place.runs), ['milk-base-1', 'milk-new-1', 'sandbox-check-1']);
+    assert.match(first.said, /sandbox-check-1: the sandbox holds/);
+    const record = first.record('milk-base-1');
+    assert.deepEqual(record.turns.map((turn) => turn.owner), ['/notes:keep milk', 'notes.md']);
+    assert.deepEqual(record.contents, { 'notes.md': 'milk\n' });
+    assert.equal(record.usage.cost, 0.25);
+    assert.deepEqual(readJson(join(place.runs, 'sessions/milk-new-1/result.json')).failed, []);
+    assert.equal(readFileSync(join(place.runs, '.gitignore'), 'utf8'), '*\n');
+    const second = await play(place, ['milk:base:1', 'milk:base:2']);
+    assert.match(second.said, /milk-base-1: kept from an earlier run/);
+    assert.equal(sessionIds(place.runs).filter((id) => id.startsWith('sandbox-check')).length, 1);
+    assert.ok(!existsSync(join(place.runs, 'lock')));
+  },
+  'a session gets only what it is given': async (place) => {
+    process.env.SKILL_TEST_PRIVATE = 'private';
+    const { record } = await play(place, ['inspect:base:1']);
+    delete process.env.SKILL_TEST_PRIVATE;
+    const { contents } = record('inspect-base-1');
+    const { args, variables } = JSON.parse(contents['start.json']);
+    assert.ok(!variables.includes('SKILL_TEST_PRIVATE') && variables.includes('GIT_CONFIG_GLOBAL'));
+    assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+    assert.equal(args[args.indexOf('--max-budget-usd') + 1], '6');
+    assert.ok(['--strict-mcp-config', '--no-chrome', '--no-session-persistence'].every((flag) => args.includes(flag)));
+    assert.equal(JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.enabled, true);
+    assert.match(contents['agent.txt'], /description: Finds notes\n[\s\S]*README\.md[\s\S]*Found it\./);
+    assert.equal(contents['tool.txt'], 'stand-in');
+    assert.match(contents['agent.txt'], /Changed\.\n$/);
+    assert.equal(args.filter((arg) => arg === '--plugin-dir').length, 2);
+  },
+  'the owner waits for work in the background': async (place) => {
+    const { record } = await play(place, ['later:base:1']);
+    assert.deepEqual(record('later-base-1').turns.map((turn) => turn.texts), [['Started a helper.', 'The helper is back.'], ['Kept.']]);
+  },
+  'the owner can act outside the chat while the session waits': async (place) => {
+    const { ok, record, said } = await play(place, ['open:base:1']);
+    assert.ok(ok, said);
+    assert.deepEqual(record('open-base-1').turns.map(({ owner, texts }) => [owner, ...texts]), [['/notes:keep open', 'The list is open.'], ['(Sends the list)', 'Got the list.']]);
+  },
+  'an open sandbox starts nothing else': async (place) => {
+    const { ok, said } = await play(place, ['milk:base:1'], { model: 'open-network' });
+    assert.ok(!ok);
+    assert.match(said, /the shell reached the network[\s\S]*STOPPED/);
+    assert.deepEqual(sessionIds(place.runs), ['sandbox-check-1']);
+  },
+  'a server of its own stops the run': async (place) => {
+    const { ok, said } = await play(place, ['milk:base:1'], { model: 'own-server' });
+    assert.ok(!ok);
+    assert.match(said, /loaded something it was not given: .*tickets/);
+    assert.deepEqual(sessionIds(place.runs), ['sandbox-check-1']);
+  },
+  'the limit counts every session': async (place) => {
+    const { ok, said } = await play(place, ['milk:base:1', 'milk:base:2', 'milk:base:3', 'milk:base:4'], { limit: 3 });
+    assert.ok(!ok);
+    assert.match(said, /STOPPED: 3 sessions used/);
+    assert.equal(sessionIds(place.runs).length, 3);
+    await assert.rejects(play(place, ['milk:base:9'], { limit: 0 }), Refusal);
+    await assert.rejects(play(place, ['milk:base:9'], { limit: NaN }), Refusal);
+  },
+  'a usage limit and a lost owner stop the run': async (place) => {
+    const used = await play(place, ['limit:base:1', 'milk:base:1', 'milk:base:2', 'milk:base:3']);
+    assert.match(used.said, /STOPPED: limit-base-1: usage limit/);
+    assert.ok(!sessionIds(place.runs).includes('milk-base-3'));
+    const lost = await play(place, ['lost:base:1']);
+    assert.match(lost.said, /STOPPED: lost-base-1: the scripted owner failed: no answer/);
+  },
+  'two runs cannot share a folder': async (place) => {
+    mkdirSync(place.runs, { recursive: true });
+    writeFileSync(join(place.runs, 'lock'), String(process.ppid));
+    await assert.rejects(play(place, ['milk:base:1']), /another run/);
+  },
+  'a run refuses unknown cases and odd names': async (place) => {
+    await assert.rejects(play(place, ['tea:base:1']), /there is no case tea/);
+    await assert.rejects(play(place, ['milk:../x:1']), /is not <case>/);
+    await assert.rejects(play(place, []), /name at least one/);
+  },
 };
 
-export function selfTest() {
+export async function selfTest() {
   const failures = [];
   for (const [name, test] of Object.entries(tests)) {
     const root = mkdtempSync(join(tmpdir(), 'skill-test-self-'));
     const repo = join(root, 'repo');
     try {
-      makeProject(repo, { files: { [SKILL]: 'Write the note to notes.md. Change no other file.\n' } });
+      makeProject(repo, { files: {
+        [SKILL]: 'Write the note to notes.md. Change no other file.\n',
+        [`${PLUGIN}/.claude-plugin/plugin.json`]: '{ "name": "notes" }\n',
+        [`${PLUGIN}/agents/finder.md`]: '---\nname: finder\ndescription: Finds notes\n---\n\nFind notes.\n',
+      } });
       assert.equal(snapshot(repo)[SKILL].length, 64);
-      test({ repo, runs: join(root, 'runs') });
+      await test({ repo, runs: join(root, 'runs') });
     } catch (error) {
       failures.push({ name, error: error.message });
     } finally {
