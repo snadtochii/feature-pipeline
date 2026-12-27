@@ -22,9 +22,9 @@ Only `/lean:ship` changes a ticket's state, with `pipeline_transition_ticket`: `
 - **Review**, when its work is in an open pull request, its own or its epic's: `in-review`. Record that pull request's URL on the ticket as `pr_url`, with `pipeline_update_ticket`.
 - **Done**, when that pull request has merged into the default branch: `done`.
 
-**An epic follows its children**, which are the rows `pipeline_list_tickets` returns with the epic as their `parent_id`. After each change to a child, read its siblings again with `pipeline_get_ticket` and move the epic's row as a ticket moves, to the first of these that applies: `done` when every child is `done`, `cancelled` or `partial-completion`; `in-review` when no child is `backlog` or `in-progress`; otherwise `in-progress`. An epic is never moved for another reason. Its pull request's URL goes on its row as soon as that pull request is open.
+**An epic follows its children**, which `pipeline_list_tickets` returns with the epic as `parent_id`. After each change to a child, list them again and move the epic's row as a ticket moves, to the first of these that applies: `done` when every child is `done`, `cancelled` or `partial-completion`; `in-review` when no child is `backlog` or `in-progress`; otherwise `in-progress`. An epic is never moved for another reason. Its pull request's URL goes on its row as soon as that pull request is open.
 
-**Frontier.** The listing returns every ticket of the project, so list an epic's children once in a run, and after that read each child with `pipeline_get_ticket`. A child is ready when it is `backlog` or `in-progress` and each of its blockers has landed: it is `done` or `cancelled`, or it is a sibling that is `in-review`, whose work is on the integration branch. The frontier is complete once no child is `backlog` or `in-progress` and at least one is `in-review`.
+**Frontier.** A child is ready when it is `backlog` or `in-progress` and each of its blockers has landed: it is `done` or `cancelled`, or it is a sibling that is `in-review`, whose work is on the integration branch. The frontier is complete once no child is `backlog` or `in-progress` and at least one is `in-review`.
 
 ## Checks
 

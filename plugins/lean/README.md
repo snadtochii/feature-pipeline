@@ -49,7 +49,7 @@ The hook sees only the edit tools, and only the implementer subagent. So the imp
 - An epic's children get no pull request of their own, so among ticket files `feature:sync` cannot promote them: re-run `/lean:ship <epic-id>` after merging the integration pull request.
 - A child left out of an epic's merged pull request is shipped by its own ID, as a ticket.
 - The ticket tree is expected to be gitignored.
-- On the personal server, only a project that is one repository is supported, because a ticket there names no repository. The server has no search for lessons, so each implementer lists them all and searches the listing.
+- On the personal server, only a project that is one repository is supported, because a ticket there names no repository.
 - An epic whose children name more than one repository is refused.
 - `ship` needs GitHub and `gh`.
 - On GitHub it answers inline comments and the numbered findings of a signed review, from the owner, the repository's members and collaborators. A plain comment on a pull request is not read: tell `ship`.
