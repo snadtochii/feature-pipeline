@@ -24,9 +24,8 @@ busy unit is a place to look, not a defect.
 
 ## §3 Checked before shown
 
-- Every view passes `diagram --check`, evidence included ([evidence.md](evidence.md) §4),
-  before it is shown. The linked-files check runs first, since `--check` reads the form of a
-  box's `files` and not whether they exist.
+- Every view passes the check before it is shown: its format, that each file a box links exists,
+  and that each cited line does ([evidence.md](evidence.md) §4).
 - A view that still fails after five check runs is removed and not shown, and the result says
   so with the last violation. The rest of the answer is still delivered.
 

@@ -130,6 +130,7 @@ import { waitForRound } from './wait.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
 const NOTES_SCRIPT = fileURLToPath(new URL('../../skills/annotate/scripts/notes.mjs', import.meta.url));
+const MAPS_SCRIPT = fileURLToPath(new URL('../../skills/architecture/scripts/maps.mjs', import.meta.url));
 const MAX_BYTES = 2 * 1024 * 1024;
 const TOKEN = '0123456789abcdef0123456789abcdef';
 const WAIT_MS = 5000;
@@ -327,6 +328,55 @@ function runCli(args) {
 function runNotes(...args) {
   const res = spawnSync(process.execPath, [NOTES_SCRIPT, ...args], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' });
   return { status: res.status, lines: res.stdout.split('\n').slice(0, -1) };
+}
+
+function runMaps(cwd, ...args) {
+  const res = spawnSync(process.execPath, [MAPS_SCRIPT, ...args], { cwd, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  return { status: res.status, lines: res.stdout.split('\n').slice(0, -1), text: res.stdout };
+}
+
+const MAPS_CODE = {
+  'README.md': '# Shop\n',
+  'docs/adr/0001-files.md': '# Files\n',
+  'docs/design/secret-plan.md': 'closed\n',
+  'src/cli/main.js': "import { place } from '../orders/orders.js';\nplace();\n",
+  'src/orders/orders.js': "import { price } from '../prices/prices.js';\nexport const place = () => price();\n",
+  'src/prices/prices.js': "import { place } from '../orders/orders.js';\nexport const price = () => place;\n",
+  'jobs/report.py': 'print("report")\n',
+  'tests/test_report.py': 'pass\n',
+};
+const MAPS_FOLD = {
+  boxes: [
+    { id: 'cli', label: 'Command line', kind: 'process', modules: ['src/cli'] },
+    { id: 'orders', label: 'Orders', kind: 'module', modules: ['src/orders'] },
+    { id: 'prices', label: 'Prices', kind: 'module', modules: ['src/prices'] },
+    { id: 'report', label: 'Report', kind: 'process', files: ['jobs/report.py'] },
+  ],
+  arrows: [
+    { from: 'cli', to: 'orders', label: 'places', why: 'A command places an order.' },
+    { from: 'orders', to: 'prices', label: 'asks', why: 'Part of the cycle Orders, Prices.' },
+    { from: 'prices', to: 'orders', label: 'reads', why: 'Part of the cycle Orders, Prices.' },
+  ],
+  relations: [{ from: 'cli', to: 'report', label: 'starts', why: 'A program of its own.', evidence: [{ file: 'src/cli/main.js', line: 2 }] }],
+  walkthroughs: [{ name: 'Placing', steps: [{ arrows: ['cli-to-orders'], text: 'The clerk places an order.' }] }],
+};
+
+function mapsFixture(root, { inGit = true, files = MAPS_CODE, paths = [], fold = MAPS_FOLD } = {}) {
+  for (const [rel, text] of Object.entries(files)) {
+    write(root, rel, text);
+  }
+  if (inGit) {
+    execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+    commitAll(root, 'start', 1);
+  }
+  const started = runMaps(root, 'start', ...paths);
+  const dir = started.lines.find((line) => line.startsWith('dir '))?.slice('dir '.length);
+  const put = (name, value) => fs.writeFileSync(path.join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+  if (dir !== undefined) {
+    put('fold.json', fold);
+  }
+  const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
+  return { started, dir, put, read, run: (verb, ...args) => runMaps(root, verb, dir, ...args), diagram: (view) => JSON.parse(read(`${view}.diagram.json`)) };
 }
 
 function notesFixture(root) {
@@ -6220,6 +6270,167 @@ const CASES = [
     assertErrorDoc(refused, 1, `diagram ${broken}: not valid JSON`, 'a fresh run with an invalid diagram');
     assert(!refused.stderr.includes('atlas: http'), `a refused diagram bound a port: ${refused.stderr}`);
     assert(!fs.existsSync(path.join(dir, 'fresh.json')), 'a refused diagram wrote --out');
+  })],
+  ['maps.mjs starts a run: the root, the folder, the intent documents, the graph at the best depth and the code it does not read', () => withTemp((root) => {
+    const { started, dir, read } = mapsFixture(root);
+    assertEqual(started.lines.slice(0, 3), [`root ${root}`, `dir ${dir}`, 'intent: README.md, docs/adr/0001-files.md'], 'the opening lines, without a closed document');
+    assert(started.lines.includes('depth 2: 3 modules, 3 edges, 1 cycles; left out 0 test files, 0 outside sites'), `the depth with the most modules: ${started.text}`);
+    assert(started.lines.includes('edge src/cli -> src/orders | 1') && started.lines.includes('cycle src/orders, src/prices'), `an edge and the cycle: ${started.text}`);
+    assertEqual(started.lines.at(-1), 'not read by the graph: jobs/report.py', 'the code of another language, tests left out');
+    assertEqual(JSON.parse(read('graph.json')).collapsed.depth, 2, 'the kept graph');
+    assertEqual(fs.readdirSync(dir).sort(), ['fold.json', 'graph.json', 'run.json'], 'one graph file');
+    assertEqual(runMaps(root, 'start', 'src/$HOME'), { status: 1, lines: ['path not usable in a command: src/$HOME'], text: 'path not usable in a command: src/$HOME\n' }, 'a path a command cannot hold');
+    const outside = runMaps(root, 'start', '..');
+    assert(outside.status === 2 && outside.text.includes(`is outside ${root}`), `a path outside the root: ${outside.text}`);
+    const scoped = runMaps(root, 'start', 'src/orders', 'src/prices');
+    assert(scoped.text.includes('module src/orders') && !scoped.text.includes('module src/cli'), `a scope: ${scoped.text}`);
+  })],
+
+  ['maps.mjs keeps the first depth when it already has more than twenty modules, and says why there is no graph', async () => {
+    await withTemp((root) => {
+      const many = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`src/m${i}/deep/index.js`, 'export {};\n']));
+      const { started } = mapsFixture(root, { files: { ...many, 'src/m0/other/index.js': 'export {};\n' }, paths: ['src'] });
+      assert(started.text.includes('depth 2: 22 modules'), `more than twenty at the first depth: ${started.text}`);
+    });
+    await withTemp((root) => {
+      const { started, dir } = mapsFixture(root, { inGit: false, files: { 'app/main.py': 'pass\n' } });
+      assert(started.lines.includes('no import graph: no JavaScript or TypeScript here') && started.lines.includes('intent: none found'), `no script: ${started.text}`);
+      assert(!fs.existsSync(path.join(dir, 'graph.json')), 'a graph file without a graph');
+    });
+    await withTemp((root) => {
+      const { started } = mapsFixture(root, { files: { 'test/a.test.js': 'export {};\n' } });
+      assert(started.lines.includes('no import graph: every JavaScript or TypeScript file here is a test file'), `tests only: ${started.text}`);
+    });
+  }],
+
+  ['maps.mjs draws the map from the graph and the fold file, names what is unfinished and writes nothing it refuses', () => withTemp((root) => {
+    const { put, run, diagram, dir } = mapsFixture(root);
+    put('fold.json', { ...MAPS_FOLD, arrows: MAPS_FOLD.arrows.slice(0, 1).concat({ from: 'orders', to: 'prices', label: 'asks', why: 'A price.' }) });
+    assertEqual(run('map').lines, [
+      'module-map: passes the check, 0 groups, 4 boxes, 4 arrows, 1 walkthroughs',
+      'unfinished: prices -> orders (1) needs a label and a why in arrows',
+      'cycle Orders, Prices | unfinished: name all of them in the why of orders -> prices and prices -> orders',
+    ], 'an unfinished map');
+    put('fold.json', MAPS_FOLD);
+    put('context.diagram.json', { boxes: [{ id: 'shop', label: 'Shop', kind: 'process', files: ['src/cli/main.js'] }, { id: 'clerk', label: 'Clerk', kind: 'actor' }] });
+    const finished = run('map', '--facts');
+    assertEqual(finished.lines.slice(0, 3), ['module-map: passes the check, 0 groups, 4 boxes, 4 arrows, 1 walkthroughs', 'context: passes the check, 0 groups, 2 boxes, 0 arrows, 0 walkthroughs', 'cycle Orders, Prices'], 'a finished map, and a context that names only what it holds');
+    assert(finished.lines.includes('| Orders | 1 | 2 | 1 | 2 | 1 | Orders, Prices |'), `the facts table: ${finished.text}`);
+    const [derived, , , relation] = diagram('module-map').arrows;
+    assertEqual([derived.basis, derived.count, derived.evidence], ['derived', 1, [{ file: 'src/cli/main.js', line: 1 }]], 'an arrow of the graph');
+    assertEqual([relation.id, relation.basis, relation.count], ['cli-to-report', 'asserted', undefined], 'a relation with evidence');
+    assert(run('check').status === 0 && runCli(['diagram', '--check', '--root', root, path.join(dir, 'context.diagram.json')]).doc.canonical, 'the context in canonical form');
+
+    const drawn = JSON.stringify(diagram('module-map'));
+    const refused = (fold, problem) => {
+      put('fold.json', { ...MAPS_FOLD, ...fold });
+      const result = run('map');
+      assert(result.status === 1 && result.text.includes(problem), `expected ${problem}: ${result.text}`);
+      assertEqual(JSON.stringify(diagram('module-map')), drawn, `the map after ${problem}`);
+    };
+    refused({ boxes: MAPS_FOLD.boxes.slice(1) }, 'module "src/cli" is in no box');
+    refused({ boxes: [...MAPS_FOLD.boxes.slice(0, 3), { ...MAPS_FOLD.boxes[3], files: ['jobs/none.py'] }] }, 'box "report": no file "jobs/none.py"');
+    refused({ relations: [{ ...MAPS_FOLD.relations[0], evidence: [{ file: 'src/cli/main.js', line: 9 }] }] }, 'line 9 is past the end of src/cli/main.js');
+    refused({ relations: [{ from: 'cli', to: 'orders', label: 'tells', why: 'x' }] }, 'relation cli-to-orders: an arrow has that id');
+    refused({ walkthroughs: [{ name: 'x', steps: [{ arrows: ['none'], text: 'x' }] }] }, 'names no arrow none');
+
+    put('fold.json', MAPS_FOLD);
+    write(root, 'src/prices/prices.js', "export const price = () => 1;\n");
+    put('fold.json', { ...MAPS_FOLD, arrows: MAPS_FOLD.arrows.slice(0, 2) });
+    write(root, 'src/orders/orders.js', "\n\nimport { price } from '../prices/prices.js';\nexport const place = () => price();\n");
+    write(root, 'src/cli/main.js', "import { place } from '../orders/orders.js'; place();\n");
+    put('fold.json', { ...MAPS_FOLD, arrows: MAPS_FOLD.arrows.slice(0, 2), relations: [] });
+    assertEqual(run('map').lines[0], 'module-map: passes the check, 0 groups, 4 boxes, 3 arrows, 1 walkthroughs', 'lines that still exist need no new graph');
+    write(root, 'src/prices/prices.js', '');
+    assertEqual(run('map').lines[0], 'the code changed since the graph was made, so it was made again', 'a graph whose lines are gone');
+  })],
+
+  ['maps.mjs draws code no graph covers from its files and relations alone', () => withTemp((root) => {
+    const fold = { boxes: [{ id: 'main', label: 'Main', kind: 'process', files: ['app/main.py'] }, { id: 'text', label: 'Text', kind: 'module', files: ['app/text.py'] }], relations: [{ from: 'main', to: 'text', label: 'calls', why: 'It prints.' }] };
+    const { put, run, diagram } = mapsFixture(root, { inGit: false, files: { 'app/main.py': 'pass\n', 'app/text.py': 'pass\n' }, fold });
+    assertEqual(run('map', '--facts').lines[0], 'module-map: passes the check, 0 groups, 2 boxes, 1 arrows, 0 walkthroughs', 'a map without a graph');
+    assertEqual(diagram('module-map').arrows[0].basis, 'inferred', 'a relation without evidence');
+    put('fold.json', { ...fold, arrows: [{ from: 'main', to: 'text' }], boxes: [{ ...fold.boxes[0], modules: ['app'] }, fold.boxes[1]] });
+    assertEqual(run('map').lines, ['box "main": there is no graph, so list its files', 'arrows: there is no graph, so each arrow is a relation'], 'a fold file that expects a graph');
+    put('fold.json', { boxes: Array.from({ length: 21 }, (_, i) => ({ id: `b${i}`, label: `B${i}`, kind: 'concept' })) });
+    assertEqual(run('map').lines, ['21 boxes: a module map has twenty at most, fold further'], 'twenty-one boxes without a graph');
+  })],
+
+  ['maps.mjs applies a proposal to a copy of the map and lists what changed', () => withTemp((root) => {
+    const { put, run, diagram } = mapsFixture(root, { fold: { ...MAPS_FOLD, walkthroughs: undefined } });
+    run('map');
+    const current = diagram('module-map');
+    put('proposal.json', {
+      add_boxes: [{ id: 'money', label: 'Money', kind: 'module', files: ['src/prices/prices.js'] }],
+      change_boxes: [{ id: 'orders', label: 'Sales' }],
+      remove_boxes: ['report'],
+      add_arrows: [{ from: 'cli', to: 'money', label: 'asks', why: 'One sign.' }],
+      change_arrows: [{ id: 'orders-to-prices', to: 'money', label: 'asks', why: 'One sign.' }],
+      remove_arrows: ['prices-to-orders'],
+    });
+    const result = run('proposal');
+    assertEqual(result.lines[0], 'proposal: passes the check, 0 groups, 4 boxes, 3 arrows, 0 walkthroughs', 'the proposal');
+    assert(result.text.includes('"op":"rename-box","id":"orders"') && result.text.includes('"op":"remove-box","id":"report"') && result.text.includes('"op":"add-box","id":"money"'), `the changes: ${result.text}`);
+    const { boxes, arrows } = diagram('proposal');
+    assertEqual(boxes.find(({ id }) => id === 'prices').files, [], 'a file moved out of its box');
+    assertEqual(arrows.find(({ id }) => id === 'cli-to-orders'), current.arrows.find(({ id }) => id === 'cli-to-orders'), 'an arrow the proposal leaves alone');
+    assertEqual(arrows.filter(({ basis }) => basis === 'inferred').map(({ id, evidence }) => [id, evidence]), [['orders-to-prices', undefined], ['cli-to-money', undefined]], 'new and redirected arrows are beliefs');
+    assertEqual(diagram('module-map'), current, 'the current map');
+    put('proposal.json', { change_boxes: [{ id: 'none', label: 'x' }] });
+    assertEqual(run('proposal').lines, ['change_boxes "none": the current map has none'], 'a change of a box that is not there');
+    put('proposal.json', { change_boxes: [{ id: 'orders', files: ['src/orders/orders.js'] }] });
+    assertEqual(run('proposal').lines.at(-1), 'no changes: the proposal changes nothing drawn', 'a proposal that draws nothing new');
+  })],
+
+  ['maps.mjs completes a write-up with its date and revision, the facts table and the compiled diagrams, and again without change', () => withTemp(async (root) => {
+    const { put, read, run, dir } = mapsFixture(root);
+    run('map', '--facts');
+    put('architecture.md', '# Shop\n\n## Facts\n\n[facts]\n\n## Could not establish\n\nnone\n');
+    const first = run('write-up');
+    const text = read('architecture.md');
+    assert(/^Drawn \d{4}-\d{2}-\d{2} at revision [0-9a-f]{7}\n\n# Shop\n/.test(text), `the first line: ${text.slice(0, 80)}`);
+    assertEqual(first.lines[1], 'Module map and scenarios: compiled to Mermaid', 'the compiled view');
+    assert(text.includes(read('facts.md').trim()) && !text.includes('[facts]'), 'the facts table in its place');
+    assert(text.includes('\n## Diagrams in Mermaid\n\n### Module map and scenarios\n\n```mermaid\n') && text.endsWith('```\n'), 'the last section');
+    run('write-up');
+    assertEqual(read('architecture.md'), text, 'a second run');
+    put('architecture.md', '# Shop\n');
+    assert(run('write-up').text.includes('the write-up holds no facts table'), 'a write-up without the facts line');
+    write(root, 'notes.txt', 'new\n');
+    put('architecture.md', '# Shop\n');
+    run('write-up');
+    assert(read('architecture.md').split('\n')[0].endsWith(', with uncommitted changes'), 'a changed project');
+    fs.writeFileSync(path.join(dir, 'module-map.diagram.json'), '{');
+    assert(run('write-up').text.includes('Module map and scenarios: no Mermaid copy, diagram '), 'a diagram that does not compile');
+    await withTemp((other) => {
+      const plain = mapsFixture(other, { inGit: false });
+      plain.put('new.md', 'No code yet.\n');
+      assert(/^Drawn \d{4}-\d{2}-\d{2}, no git revision\n\nNo code yet\.\n$/.test((plain.run('write-up'), plain.read('new.md'))), 'outside git');
+    });
+  })],
+
+  ['maps.mjs keeps copies under their names, points the kept write-up at them and refuses a path it cannot use', () => withTemp((root) => {
+    const { put, run, dir } = mapsFixture(root, { paths: ['src'] });
+    put('fold.json', { ...MAPS_FOLD, boxes: MAPS_FOLD.boxes.slice(0, 3), relations: [] });
+    run('map', '--facts');
+    put('architecture.md', `Map: ${dir}/module-map.diagram.json and claudedocs/atlas/${path.basename(dir)}/module-map.diagram.json\n\n[facts]\n`);
+    assertEqual(run('keep').lines, ['architecture.md has no first line yet: finish the write-up first'], 'an unfinished write-up');
+    run('write-up');
+    for (const target of ['../x.md', '/x.md', 'docs/$x.md']) {
+      assertEqual(run('keep', `write-up=${target}`).lines, [`path not usable: ${target}`], `the path ${target}`);
+    }
+    assert(!fs.existsSync(path.join(root, 'docs/diagrams')), 'a refused path copied something');
+    const map = path.join(dir, 'module-map.diagram.json');
+    fs.writeFileSync(map, fs.readFileSync(map, 'utf8').replace('"label":"Orders"', '"label":"Sales"'));
+    const kept = run('keep');
+    const [diagram, text] = [/kept (docs\/diagrams\/src-module-map-[\d-]+-[0-9a-f]{7}\.diagram\.json)/, /kept (docs\/design\/src-[\d-]+-[0-9a-f]{7}\.md)/].map((pattern) => pattern.exec(kept.text)?.[1]);
+    assertEqual(kept.lines.at(-1), `git -C "${root}" add "${diagram}" "${text}"`, 'the next step');
+    assert(kept.lines.includes('renamed in the viewer: "Orders" is now "Sales"'), `the rename: ${kept.text}`);
+    const copy = fs.readFileSync(path.join(root, text), 'utf8');
+    assert(copy.includes(`Map: ${diagram} and ${diagram}\n`) && copy.includes('["Sales"]'), 'the kept write-up');
+    assertEqual(run('keep').lines, [`exists already: ${diagram}`, `exists already: ${text}`], 'a second time');
+    assertEqual(run('keep', '--overwrite').status, 0, 'overwriting');
+    assert(run('keep', 'module-map=docs/map.json').lines.includes('kept docs/map.json') && run('keep', 'poster').status === 1, 'one part under a path of its own');
   })],
 ];
 
