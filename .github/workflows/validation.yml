@@ -98,3 +98,9 @@ jobs:
 
       - name: Lean review threads parity with address-review
         run: node scripts/check-lean-threads-parity.mjs
+
+      - name: Skill test kit self-test
+        run: node plugins/guild/skills/skill-test/cli.mjs --self-test
+
+      - name: Skill test scorers
+        run: node plugins/guild/skills/skill-test/cli.mjs prove skill-tests/*

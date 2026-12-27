@@ -75,7 +75,7 @@ The `atlas` plugin ships two skills and two agents, under `plugins/atlas/skills/
 
 ## guild plugin
 
-The `guild` plugin ships six skills and no agents, under `plugins/guild/skills/`. They are vendored craft skills, so a budget is whatever the skill declared where it was proven; a skill that declares none runs under the session's own permissions.
+The `guild` plugin ships seven skills and no agents, under `plugins/guild/skills/`. Six are vendored craft skills, so a budget is whatever the skill declared where it was proven; a skill that declares none runs under the session's own permissions.
 
 | Skill | Typical budget |
 |---|---|
@@ -85,6 +85,7 @@ The `guild` plugin ships six skills and no agents, under `plugins/guild/skills/`
 | `comment-cleanup` | Bash, Read, Edit, Grep, Glob — `Grep`/`Glob`/`Read` find and read the comments in scope, `Edit` deletes them and reshapes the code, `Bash` runs the project's checks around the sweep |
 | `read-the-damn-docs` | none declared — a discipline skill; the docs it sends the agent to are read with the session's own web and file tools |
 | `git-workflow` | Bash, Read, Grep, Glob — `Bash` runs the `git` status, diff, branch and commit commands, each branch and commit only after the user confirms; `Read`/`Grep`/`Glob` read the tickets config for the prefix; no `Write`/`Edit` — it changes no file |
+| `skill-test` | none declared — it writes tests, reads recordings and starts Claude Code sessions, and each start goes through the session's own permission check, which a declared budget would skip |
 
 ## lean plugin
 

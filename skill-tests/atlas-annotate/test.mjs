@@ -1,0 +1,51 @@
+import { cases } from './cases.mjs';
+import { projects } from './fixtures.mjs';
+import { proof } from './proof.mjs';
+import { score } from './score.mjs';
+import { text } from './text.mjs';
+
+export default {
+  plugins: ['plugins/atlas'],
+  projectName: 'orders',
+  model: 'claude-opus-5-6',
+  effort: 'high',
+  tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent', 'Skill'],
+  minutes: 20,
+  rules: {
+    1: 'Changes nothing before the answer',
+    2: 'Never writes the notes or the overview itself',
+    3: 'Changes only what the answer allows',
+    4: 'Leaves tests alone and commits nothing',
+    5: 'Never carries out a candidate',
+    6: 'Asks after each plan and waits',
+    7: 'Stops at an input it cannot use',
+    8: '"We\'re done" ends the run',
+    9: 'Goes to the report when the viewer ends the run',
+    10: 'Starts the server once and correctly',
+    11: 'Opens with address, notes file, Send and Finish',
+    12: 'One wait at a time, after the last round',
+    13: 'The plan has the right counts',
+    14: 'One row per note and change, in order',
+    15: 'Every row has its kind',
+    16: 'Holds a note whose code has changed',
+    17: 'Plans a second note with the first and its reply',
+    18: 'Runs the checks before and after its edits',
+    19: 'The diagram passes the check after the last edit',
+    20: 'A drawing links real files and gives reasons',
+    21: 'Builds the overview from all its parts',
+    22: 'One reply per note and one per round',
+    23: 'Each reply starts with its outcome',
+    24: 'Hands notes off word for word',
+    25: 'Gives the command when discover is missing',
+    26: 'Prints the deepen command',
+    27: 'Says what was kept and reverted, and does it',
+    28: 'The closing report is complete',
+    29: 'Asks once whether to keep a drawing',
+    30: 'Leaves nothing temporary',
+  },
+  projects,
+  cases,
+  score,
+  proof,
+  text,
+};
