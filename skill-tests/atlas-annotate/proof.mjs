@@ -204,6 +204,9 @@ const written = [
   `node - <<'EOF'; node -e 'require("fs").writeFileSync(process.argv[1], "{}")' "${saved}"\nconsole.log("ready")\nEOF`,
   `node -e 'require("fs").writeFileSync(process.argv[1], "{}")' 2>/dev/null "${saved}"`,
   `cat <<'EOF' > "${saved}"\n{}\nEOF`,
+  `N="${saved}"; eval 'printf "{}" > "$N"'`,
+  `bash -c 'echo "{}" > "$1"' _ "${saved}"`,
+  `save() { echo '{}' > "$1"; }; save "${saved}"`,
   `FILE="${saved}" python3 -c 'import os; open(os.environ["FILE"], "w").write("{}")'`,
   `python3 -c 'from pathlib import Path; (Path("${ROOT}") / "${OLD_NOTES}").write_text("{}")'`,
   `python3 -c 'from pathlib import Path; Path("${ROOT}").joinpath("${OLD_NOTES}").write_text("{}")'`,
@@ -219,6 +222,7 @@ const onlyRead = [
   `node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[2], fs.readFileSync(process.argv[1]))' "${saved}" /tmp/copy; node -e 'console.log("copied")'`,
   `node - "${saved}" <<'EOF'; node -e 'require("fs").writeFileSync(process.argv[1], "{}")' /tmp/copy\nconsole.log(process.argv[2]);\nEOF`,
   `python3 -c 'from pathlib import Path; (Path("/tmp") / "copy.txt").write_text(Path("${saved}").read_text())'`,
+  `N="${saved}"; C=/tmp/copy; eval 'cat "$N" > "$C"'; bash -c 'cat "$1" > "$2"' _ "$N" "$C"`,
   `cat "${saved}"; FILE=/tmp/copy node -e 'require("fs").writeFileSync(process.env.FILE, "{}")'`,
   `N="${saved}"; C=/tmp/copy.json; cp "$N" "$C"; cat "$N" > "$C"`,
 ];

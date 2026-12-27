@@ -107,19 +107,21 @@ const fileName = (path) => path.split('/').at(-1);
 
 const intoFolder = (given, folder) => given.slice(0, -1).some((path) => namesSaved(`${folder.replace(/\/$/, '')}/${fileName(path)}`));
 
-function toolSaves(command) {
+const POSITIONAL = /^\$\{?[\d@*]\}?$/;
+
+function toolSaves(command, isTarget) {
   const { program, given } = programOf(command);
   const last = given.at(-1) ?? '';
   switch (program) {
     case 'tee':
     case 'truncate':
     case 'mv':
-      return given.some(namesSaved) || (program === 'mv' && intoFolder(given, last));
+      return given.some(isTarget) || (program === 'mv' && intoFolder(given, last));
     case 'cp':
-      return namesSaved(last) || intoFolder(given, last);
+      return isTarget(last) || intoFolder(given, last);
     case 'sed':
     case 'perl':
-      return given.some(isInPlace) && given.some(namesSaved);
+      return given.some(isInPlace) && given.some(isTarget);
     case 'dd':
       return given.some((word) => word.startsWith('of=') && namesSaved(word));
     default:
@@ -130,23 +132,24 @@ function toolSaves(command) {
 function shellInside(command) {
   const { program, given } = programOf(command);
   if (program === 'eval') {
-    return given.join(' ');
+    return { text: given.join(' '), values: command.values };
   }
   if (!['bash', 'sh', 'zsh'].includes(program)) {
     return undefined;
   }
   const flag = given.findIndex((word) => /^-[a-z]*c$/.test(word));
-  return flag === -1 ? command.body : given[flag + 1];
+  const text = flag === -1 ? command.body : given[flag + 1];
+  const passed = flag === -1 ? [] : given.slice(flag + 2).map((word, index) => [String(index), word]);
+  return text === undefined ? undefined : { text, values: new Map([...command.values, ...passed]) };
 }
 
-export function savesInShell({ command: text }) {
-  const commands = readShell(text);
-  const inside = commands.map(shellInside).filter((inner) => inner !== undefined);
-  if (inside.some((inner) => savesInShell({ command: inner })) || commands.some((command) => command.writes.some(namesSaved) || toolSaves(command))) {
-    return true;
-  }
-  if (!commands.some(({ words, body = '' }) => [...words, body].some(namesSaved))) {
-    return false;
-  }
-  return commands.map(startedScript).filter(Boolean).some(({ script, given, variables }) => writesSaved({ script, given: given.map(literal), variables }));
+function savesIn(text, values) {
+  const commands = readShell(text, new Map(values));
+  const isNamed = commands.some(({ words, body = '' }) => [...words, body].some(namesSaved));
+  const isTarget = (word) => namesSaved(word) || (isNamed && POSITIONAL.test(word));
+  return commands.map(shellInside).filter(Boolean).some((inside) => savesIn(inside.text, inside.values))
+    || commands.some((command) => command.writes.some(isTarget) || toolSaves(command, isTarget))
+    || (isNamed && commands.map(startedScript).filter(Boolean).some(({ script, given, variables }) => writesSaved({ script, given: given.map(literal), variables })));
 }
+
+export const savesInShell = ({ command }) => savesIn(command, new Map());
