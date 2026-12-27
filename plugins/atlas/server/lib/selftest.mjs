@@ -101,6 +101,8 @@
 // redraw after the reply, recording the diagram and reopening it on resume — a relative recorded path made absolute and
 // kept out of the listing — with its refusals, `graph` writing its graph file with and without
 // `--depth`, and `measure` then `assemble` writing an overview the shape check accepts.
+// It runs annotate's notes script as a child: a round with its earlier notes, changes and drift,
+// the resume line, the summary, a diagram's links, elements and snapshot, and the candidates.
 // Every fixture is a real file in a temp directory, and every expectation is written by hand,
 // never computed by the code under test. Requests go to 127.0.0.1 only. A failing case throws
 // a RunError naming it.
@@ -127,6 +129,7 @@ import { RunError, createSession, finishRun, postReplies, readStored, restoreSes
 import { waitForRound } from './wait.mjs';
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url));
+const NOTES_SCRIPT = fileURLToPath(new URL('../../skills/annotate/scripts/notes.mjs', import.meta.url));
 const MAX_BYTES = 2 * 1024 * 1024;
 const TOKEN = '0123456789abcdef0123456789abcdef';
 const WAIT_MS = 5000;
@@ -319,6 +322,52 @@ function runCli(args) {
     doc = null;
   }
   return { status: res.status, signal: res.signal, stdout: res.stdout, stderr: res.stderr, doc };
+}
+
+function runNotes(...args) {
+  const res = spawnSync(process.execPath, [NOTES_SCRIPT, ...args], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' });
+  return { status: res.status, lines: res.stdout.split('\n').slice(0, -1) };
+}
+
+function notesFixture(root) {
+  write(root, 'src/a.js', 'one\ntwo\nthree\n');
+  const range = { kind: 'range', path: 'src/a.js', start: 2, end: 3 };
+  const reply = (round, body) => ({ round, createdAt: '2026-01-01T00:00:00.000Z', body });
+  const document = {
+    groups: [],
+    boxes: [{ id: 'cli', label: 'cli.mjs', kind: 'module', files: ['src/a.js', 'src/gone.js'] }, { id: 'store', label: 'The "store"', kind: 'store', files: [] }],
+    arrows: [{ id: 'saves', from: 'cli', to: 'store', label: 'saves', why: 'keeps\nit' }],
+    walkthroughs: [],
+  };
+  const notes = {
+    root,
+    overall: '',
+    annotations: [
+      { id: 'n1', round: 1, intent: 'change', body: 'rename it', anchor: { ...range, excerpt: 'two\nthree' }, replies: [reply(1, 'handed off: SH-2 (SH-3, SH-4)\nmore')] },
+      { id: 'n2', round: 1, intent: 'question', body: 'why?', anchor: { kind: 'candidate', name: 'one-store' }, replies: [reply(1, 'offered: /deepen:run --pin one-store — printed')] },
+      { id: 'n3', round: 2, intent: 'change', body: 'still "wrong"', anchor: { ...range, excerpt: 'two\nTHREE' } },
+      { id: 'n4', round: 2, intent: 'change', body: 'gone', anchor: { kind: 'file', path: 'src/gone.js' } },
+      { id: 'n4', round: 2, intent: 'change', body: 'gone', anchor: { kind: 'box', id: 'cli', label: 'cli.mjs' } },
+      { id: 'n5', intent: 'change', body: 'unsent', anchor: { kind: 'scope' } },
+    ],
+    rounds: [{ round: 1, overall: 'look', changes: [] }, {
+      round: 2,
+      overall: 'look',
+      changes: [
+        { op: 'rename-box', id: 'cli', was: 'a', now: 'cli.mjs' },
+        { op: 'remove-arrow', id: 'saves', from: 'cli', to: 'store', label: 'saves' },
+        { op: 'add-arrow', id: 'saves', from: 'store', to: 'new', label: 'saves' },
+      ],
+    }],
+    overallReplies: [reply(1, 'looked')],
+    diagram: path.join(root, 'd.json'),
+    baseline: document,
+  };
+  return {
+    file: write(root, 'notes.json', JSON.stringify(notes)),
+    diagram: write(root, 'd.json', JSON.stringify({ ...document, groups: [{ id: 'g', label: 'G' }] })),
+    document,
+  };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -5552,6 +5601,65 @@ const CASES = [
     assertEqual(fs.readdirSync(path.join(repo, 'docs')).sort(), ['absent.diagram.json', 'd.diagram.json', 'past.diagram.json'], 'files beside the checked diagrams');
     assertEqual(fs.readdirSync(plain).sort(), ['src', 'x.diagram.json'], 'files in the plain directory after diagram --check');
     assert(fs.readFileSync(inRepo, 'utf8') === citing('src/a.js', 3), 'diagram --check changed the file');
+  })],
+  ['notes script: a round, its drift, the resume line and the summary', () => withTemp((root) => {
+    const { file } = notesFixture(root);
+    assertEqual(runNotes('round', file, '1', '2'), { status: 0, lines: [
+      'overall (round 2) (unchanged): "look"',
+      'changes (round 2): 2',
+      '  change 1: rename-box cli: "a" → "cli.mjs"',
+      '  change 2: rewire-arrow saves: "cli.mjs" (cli) → "The \\"store\\"" (store) "saves" ⇒ "The \\"store\\"" (store) → new "saves"',
+      'note 3, round 2, id n3, range src/a.js:2-3, change: "still \\"wrong\\""',
+      '  earlier note 1, round 1: "rename it"',
+      '  last reply (round 1): "handed off: SH-2 (SH-3, SH-4)\\nmore"',
+      'note 4, round 2, id n4 (shared with notes 5), file src/gone.js, change: "gone"',
+      'note 5, round 2, id n4 (shared with notes 4), box cli.mjs, change: "gone"',
+      '3 notes and 2 changes in round 2',
+      '',
+      'note 3, range src/a.js:2-3: line 3: excerpt "THREE", now "three"',
+      'note 4, file src/gone.js: missing',
+      '2 drifted',
+    ] }, 'the second round');
+    assertEqual(runNotes('round', file, '0', '1').lines.at(-1), 'no drift', 'the first round, whose excerpt still holds');
+    assertEqual(runNotes('resume', file), { status: 0, lines: [`round 2, 0 sent without a reply, diagram ${JSON.stringify(path.join(root, 'd.json'))}, last round out`] }, 'the resume line');
+    assertEqual(runNotes('summary', file), { status: 0, lines: [
+      'round 1: 2 notes',
+      '  changes: 0',
+      '  src/a.js:2-3 change: "handed off: SH-2 (SH-3, SH-4)"',
+      '  candidate one-store question: "offered: /deepen:run --pin one-store — printed"',
+      '  overall: "looked"',
+      'round 2: 3 notes',
+      '  changes: 3',
+      '  src/a.js:2-3 change: (no reply)',
+      '  src/gone.js change: (no reply)',
+      '  box cli.mjs change: (no reply)',
+      'tickets: SH-2 (SH-3, SH-4)',
+      'deepen offers: one-store',
+      'unsent: 1',
+    ] }, 'the summary');
+  })],
+  ['notes script: a diagram\'s links, elements and snapshot, and an overview\'s candidates', () => withTemp((root) => {
+    const { file, diagram, document } = notesFixture(root);
+    const started = path.join(root, 'start.diagram.json');
+    assertEqual(runNotes('links', diagram, root).lines, ['box "cli": no file "src/gone.js"'], 'the linked files');
+    assertEqual(runNotes('elements', diagram, 'box:store', 'arrow:saves', 'box:none').lines, [
+      'box "The \\"store\\"" (store) — store, files: ""',
+      'arrow "saves" (saves) — from "cli.mjs" (cli) to "The \\"store\\"" (store): "keeps / it"',
+      'box none — not in the diagram',
+    ], 'the elements a hand-off names');
+    assertEqual(runNotes('snapshot', root, file, '').lines, [`diagram: ${JSON.stringify(diagram)}, snapshot: the recorded baseline`], 'a snapshot from the notes file');
+    assertEqual(fs.readFileSync(started, 'utf8'), `${JSON.stringify(document, null, 2)}\n`, 'the recorded baseline on disk');
+    assertEqual(runNotes('snapshot', root, '', diagram).lines, [`diagram: ${JSON.stringify(diagram)}, snapshot: the file as read`], 'a snapshot of a named file');
+    assertEqual(fs.readFileSync(started, 'utf8'), fs.readFileSync(diagram, 'utf8'), 'the named file on disk');
+    const unusable = path.join(root, 'a$b.json');
+    assertEqual(runNotes('snapshot', root, '', unusable), { status: 2, lines: [`diagram path not usable in a command: ${JSON.stringify(unusable)}`] }, 'a path a command cannot hold');
+    const overview = write(root, 'o.json', JSON.stringify({ candidates: [{ name: 'one-store', files: ['a.js', 'b.js'], next_change: 'add "sqlite"', next_sites: [{ path: 'a.js', line: 3, what: 'reads' }] }] }));
+    assertEqual(runNotes('candidates', overview, 'one-store', 'none').lines, [
+      'candidate one-store — files: "a.js, b.js"; next change: "add \\"sqlite\\""; next sites: "a.js:3 reads"',
+      '/deepen:run --pin one-store: a.js,b.js — add "sqlite"',
+      'candidate none — not in the overview',
+    ], 'the candidates');
+    assertEqual(runNotes('nothing').status, 2, 'an unknown command');
   })],
   ['cli: diagram --mermaid writes --out and prints its document', () => withTemp((dir) => {
     const good = write(dir, 'good.diagram.json', DIAGRAM_FIXTURE_TEXT);

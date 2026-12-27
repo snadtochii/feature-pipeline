@@ -52,6 +52,6 @@ A view is a diagram document ([CONTRACT.md](../CONTRACT.md) §15), drawn by thes
   `arrows`, `walkthroughs`, each group, box and arrow one compact JSON line with its keys in
   the order of its table, each walkthrough a block with one compact line per step.
 
-These rules and the drawing rules of [annotate](../skills/annotate/SKILL.md) §1b say the same
+These rules and the drawing rules of [annotate](../skills/annotate/references/diagram.md) say the same
 thing about a box, its kind, a group, an arrow's text and an id; the two are edited together.
 The basis rule is this file's alone.
