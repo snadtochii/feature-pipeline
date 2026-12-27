@@ -74,7 +74,8 @@ Two programs do the mechanical work, and the references call them by these names
    the server refuses the file, and step 7 reports why.
 
    Then `test -f "<sibling>"`, the absolute notes path with its trailing `.json` replaced by
-   `.overview.json`. It exists → read [overview.md](references/overview.md).
+   `.overview.json`; a notes path that does not end in `.json` has none. It exists → read
+   [overview.md](references/overview.md).
 3. **Stderr file.** Create the file the server's stderr goes to with
    `mktemp "${TMPDIR:-/tmp}/atlas.XXXXXX"`, which works with both BSD and GNU `mktemp`. Print
    its path once and write that literal path into every later command — shell variables do not
@@ -214,10 +215,11 @@ covered more than one Send — the same N as the round view's count, so the huma
 nothing was dropped. Then one table for the round, **one row per note of the round**; notes of
 earlier rounds are context and never become rows. Rows are sorted as the viewer lists them:
 scope notes first, then by path, then folder before file before range on the same path, then by
-start line; notes that tie keep the file's order. Paths compare with JavaScript's
-`localeCompare`, not by code point: case only breaks ties and punctuation sorts before digits
-and letters, so `a.ts` precedes `B.ts`. When two paths differ in case or punctuation, settle
-their order with `node -p '"<a>".localeCompare("<b>")'`.
+start line; notes that tie keep the file's order. Names, labels, ids and paths compare as the
+viewer compares them, with JavaScript's `localeCompare`, not by code point: case only breaks
+ties and punctuation sorts before digits and letters, so `a.ts` precedes `B.ts`. When two of
+them differ in case or punctuation, settle their order with
+`node -p '"<a>".localeCompare("<b>")'`.
 
 | # | anchor | intent | note | action | kind | risk |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -396,7 +398,9 @@ Reached from §1 step 8 (a wait reporting the end), step 9 (Finish from chat) or
    result document `{ status, out, annotations, rounds, root, scope }`. Delete the stderr
    file (`rm -f "<stderr-file>"`).
 2. **Nothing to summarize.** `cancelled` with `out: null` → say no round was sent and no notes
-   file remains, and stop. An error document (`"status": "error"`) → report it verbatim and stop.
+   file remains. An error document (`"status": "error"`) → report it verbatim. Either way there is
+   no summary and no report: a run with a diagram asks its reference's keep question, a run with a
+   diagram or an overview applies the cleanup of each reference it read, and the run stops.
 3. **Summary.** Otherwise read the run back from the notes file, the durable record of every
    round and reply, with its absolute path (`out`):
 

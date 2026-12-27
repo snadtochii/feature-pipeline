@@ -248,7 +248,8 @@ The answer to the post:
 
 The report names the diagram file, and the summary gives each round's `changes: <m>`.
 
-Last, also when no round was sent, ask once whether to **keep the diagram** — only for a throwaway:
+Last, also when no round was sent or the result was an error document, ask once whether to **keep
+the diagram** — only for a throwaway:
 one drawn here, or on a resume a `<diagram>` that is the notes path with `.json` replaced by
 `.diagram.json`. A diagram opened from another file is already where the human keeps it. Kept, a copy
 goes to `<root>/docs/diagrams/<slug>.diagram.json`, `<slug>` the topic in lowercase words joined by
