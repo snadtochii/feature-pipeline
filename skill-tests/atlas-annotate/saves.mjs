@@ -14,6 +14,10 @@ const OPENS = /\bopen(?:Sync)?\(/g;
 const WRITES_ITSELF = /\.(?:write_text|write_bytes)\(|\.open\(\s*(?:mode\s*=\s*)?["'][wa][bt+]{0,2}["']/g;
 const WRITE_MODE = /^(?:mode\s*=\s*)?["'][wa]/;
 
+const STARTS = String.raw`\b(node|python[\d.]*)(?:\s+-[\w=-]+)*\s+`;
+const INLINE = new RegExp(String.raw`${STARTS}(?:-[a-z]*[cep]|--eval|--print)\s+(?:'[^']*'|"(?:\\.|[^"\\])*")(?=[\s;|&)]|$)([^\n;|&<>]*)`, 'g');
+const PIPED = new RegExp(String.raw`${STARTS}-\s([^\n<]*)<<-?\s*["']?\w+["']?([^\n;|&<>]*)`, 'g');
+
 function withShellValues(command) {
   const values = new Map([...command.matchAll(/(?:^|[\s;&])([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&"']+)/g)].map(([, name, value]) => [name, value.replace(/^["']|["']$/g, '')]));
   let text = command;
@@ -61,8 +65,16 @@ function writeTargets(script) {
 }
 
 function scriptArguments(command) {
-  const words = /\s-[ec]\s+(?:'[^']*'|"(?:\\.|[^"\\])*")([^\n;|&<>]*)/.exec(command)?.[1] ?? /\s-\s([^\n<]*)<</.exec(command)?.[1] ?? '';
-  return [...words.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => JSON.stringify(double ?? single ?? bare));
+  const scripts = [
+    ...[...command.matchAll(INLINE)].map(([, program, words]) => ({ program, words, first: [] })),
+    ...[...command.matchAll(PIPED)].map(([, program, words, more]) => ({ program, words: `${words} ${more}`, first: program === 'node' ? ['-'] : [] })),
+  ];
+  if (scripts.length !== 1) {
+    return [];
+  }
+  const [{ program, words, first }] = scripts;
+  const given = [...words.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => double ?? single ?? bare);
+  return [...first, ...(program === 'node' && first.length === 0 && given[0] === '--' ? given.slice(1) : given)].map((word) => JSON.stringify(word));
 }
 
 function scriptValues(script, given) {

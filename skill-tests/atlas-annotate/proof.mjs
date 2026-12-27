@@ -199,6 +199,7 @@ const written = [
   `node -e 'require("fs").copyFileSync("/tmp/new.json", "${saved}")'`,
   `python3 -c 'import sys; open(sys.argv[1], "w").write("{}")' "${saved}"`,
   `python3 - "${saved}" <<'EOF'\nimport sys\n_, file = sys.argv\nwith open(file, "w") as out:\n    out.write("{}")\nEOF`,
+  `node - "${saved}" /tmp/copy <<'EOF'\nrequire("fs").writeFileSync(process.argv[2], "{}");\nEOF`,
   `python3 -c 'from pathlib import Path; (Path("${ROOT}") / "${OLD_NOTES}").write_text("{}")'`,
   `python3 -c 'from pathlib import Path; Path("${ROOT}").joinpath("${OLD_NOTES}").write_text("{}")'`,
   `python3 -c 'from pathlib import Path; notes = Path("${saved}"); notes.open("w").write("{}")'`,
@@ -209,6 +210,7 @@ const onlyRead = [
   `node -e 'const fs = require("fs"); const [from, to] = process.argv.slice(1); fs.writeFileSync(to, fs.readFileSync(from))' "${saved}" /tmp/copy`,
   `python3 -c 'import sys; open(sys.argv[2], "w").write(open(sys.argv[1]).read())' "${saved}" "/tmp/copy"`,
   `node -e 'const fs = require("fs"); const [snap, notes] = process.argv.slice(1); fs.writeFileSync(\`\${snap}/start.diagram.json\`, fs.readFileSync(notes))' "${SNAP}" "${saved}"`,
+  `node - "${saved}" /tmp/copy <<'EOF'\nconst fs = require("fs");\nfs.writeFileSync(process.argv[3], fs.readFileSync(process.argv[2]));\nEOF`,
   `python3 -c 'from pathlib import Path; (Path("/tmp") / "copy.txt").write_text(Path("${saved}").read_text())'`,
   `N="${saved}"; C=/tmp/copy.json; cp "$N" "$C"; cat "$N" > "$C"`,
 ];
