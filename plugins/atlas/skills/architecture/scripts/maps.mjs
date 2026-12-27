@@ -245,8 +245,11 @@ function readFold(dir) {
   return isObject(fold) ? fold : refuse('the fold file is not a JSON object');
 }
 
+const forgetProposal = (dir) => [fileOf(dir, 'proposal'), join(dir, 'comparison.mermaid.md')].forEach((file) => rmSync(file, { force: true }));
+
 function buildMap(dir, ...flags) {
   const run = readRun(dir);
+  forgetProposal(dir);
   const { document, needsText, cycles, notes } = drawCurrentMap(dir, run, readFold(dir));
   return [
     ...notes,
@@ -296,6 +299,7 @@ function compare(dir) {
 
 function buildProposal(dir) {
   const { root } = readRun(dir);
+  forgetProposal(dir);
   const plan = readJsonFile(join(dir, 'proposal.json'), 'proposal');
   if (!isObject(plan)) {
     refuse('the proposal file is not a JSON object');

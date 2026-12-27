@@ -6357,7 +6357,7 @@ const CASES = [
   })],
 
   ['maps.mjs applies a proposal to a copy of the map and lists what changed', () => withTemp((root) => {
-    const { put, run, diagram } = mapsFixture(root, { fold: { ...MAPS_FOLD, walkthroughs: undefined } });
+    const { put, read, run, diagram, dir } = mapsFixture(root, { fold: { ...MAPS_FOLD, walkthroughs: undefined } });
     run('map');
     const current = diagram('module-map');
     put('proposal.json', {
@@ -6380,6 +6380,26 @@ const CASES = [
     assertEqual(run('proposal').lines, ['change_boxes "none": the current map has none'], 'a change of a box that is not there');
     put('proposal.json', { change_boxes: [{ id: 'orders', files: ['src/orders/orders.js'] }] });
     assertEqual(run('proposal').lines.at(-1), 'no changes: the proposal changes nothing drawn', 'a proposal that draws nothing new');
+
+    const drawnFiles = ['proposal.diagram.json', 'comparison.mermaid.md'];
+    const left = () => drawnFiles.filter((name) => fs.existsSync(path.join(dir, name)));
+    const passesAgain = () => {
+      put('proposal.json', { change_boxes: [{ id: 'orders', label: 'Sales' }] });
+      run('proposal');
+      put('fit.md', '# Fit\n');
+      run('write-up');
+      assertEqual(left(), drawnFiles, 'a proposal that passed and its comparison');
+      assert(read('fit.md').includes('### Comparison'), 'the comparison in the write-up');
+    };
+    passesAgain();
+    put('proposal.json', { change_boxes: [{ id: 'none', label: 'x' }] });
+    assertEqual([run('proposal').status, left()], [1, []], 'the files of an earlier proposal after a failed one');
+    run('write-up');
+    assert(!read('fit.md').includes('## Diagrams in Mermaid'), 'the write-up after a failed proposal');
+    assert(!run('keep').text.includes('-proposal-'), 'the kept copies after a failed proposal');
+    passesAgain();
+    put('fold.json', { boxes: [] });
+    assertEqual([run('map').status, left()], [1, []], 'the files of a proposal once its map is drawn again');
   })],
 
   ['maps.mjs completes a write-up with its date and revision, the facts table and the compiled diagrams, and again without change', () => withTemp(async (root) => {
