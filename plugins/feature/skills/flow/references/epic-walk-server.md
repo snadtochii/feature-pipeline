@@ -8,7 +8,7 @@ Every read below is a ticket-row read via the pipeline MCP tools (the operations
 
 ## 1. Load epic context
 
-a. Read the epic row via `pipeline_get_ticket` (`id`, `status`), with the children roster **derived** — `pipeline_list_tickets` for the project, filtered client-side to rows whose `parent_id` is the epic's ID (the row carries no `children` field; there is no server-side filter).
+a. Read the epic row via `pipeline_get_ticket` (`id`, `status`) and its children roster (List tickets / list children in [`storage-server.md`](storage-server.md)).
 
 b. If `status: done` (epic already complete), print:
    ```
