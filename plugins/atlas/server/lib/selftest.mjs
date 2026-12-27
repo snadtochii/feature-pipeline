@@ -6303,6 +6303,15 @@ const CASES = [
     });
   }],
 
+  ['maps.mjs names every intent document, and every folder of code the graph does not read', () => withTemp((root) => {
+    const numbered = (count, name) => Object.fromEntries(Array.from({ length: count }, (_, i) => [name(String(i + 1).padStart(2, '0')), 'x\n']));
+    const { started } = mapsFixture(root, { files: { 'src/a/a.js': 'export {};\n', ...numbered(40, (i) => `docs/adr/${i}.md`), 'docs/decisions/layers.md': 'x\n', ...numbered(45, (i) => `api/m${i}.py`), 'jobs/nightly.py': 'pass\n', 'run.py': 'pass\n' } });
+    const intent = started.lines.find((line) => line.startsWith('intent: '));
+    assertEqual(intent.slice('intent: '.length).split(', ').filter((name) => name.startsWith('docs/')).length, 41, 'the intent documents');
+    assert(intent.includes('docs/decisions/layers.md'), `the last document: ${intent}`);
+    assertEqual(started.lines.at(-1), 'not read by the graph: api/ (45 files), jobs/ (1 file), ./ (1 file)', 'a long list, by folder');
+  })],
+
   ['maps.mjs draws the map from the graph and the fold file, names what is unfinished and writes nothing it refuses', () => withTemp((root) => {
     const { put, run, diagram, dir } = mapsFixture(root);
     put('fold.json', { ...MAPS_FOLD, arrows: MAPS_FOLD.arrows.slice(0, 1).concat({ from: 'orders', to: 'prices', label: 'asks', why: 'A price.' }) });
@@ -6333,6 +6342,8 @@ const CASES = [
     refused({ relations: [{ ...MAPS_FOLD.relations[0], evidence: [{ file: 'src/cli/main.js', line: 9 }] }] }, 'line 9 is past the end of src/cli/main.js');
     refused({ relations: [{ from: 'cli', to: 'orders', label: 'tells', why: 'x' }] }, 'relation cli-to-orders: an arrow has that id');
     refused({ walkthroughs: [{ name: 'x', steps: [{ arrows: ['none'], text: 'x' }] }] }, 'names no arrow none');
+    assert(fs.existsSync(path.join(dir, 'facts.md')), 'the facts table of the finished map');
+    assertEqual([run('map', '--facts').status, fs.existsSync(path.join(dir, 'facts.md'))], [1, false], 'the facts table after a map that failed');
 
     put('fold.json', MAPS_FOLD);
     write(root, 'src/prices/prices.js', "export const price = () => 1;\n");
@@ -6451,6 +6462,11 @@ const CASES = [
     assertEqual(run('keep').lines, [`exists already: ${diagram}`, `exists already: ${text}`], 'a second time');
     assertEqual(run('keep', '--overwrite').status, 0, 'overwriting');
     assert(run('keep', 'module-map=docs/map.json').lines.includes('kept docs/map.json') && run('keep', 'poster').status === 1, 'one part under a path of its own');
+    fs.writeFileSync(map, '{');
+    assertEqual([run('keep', 'write-up=docs/broken.md').status, fs.existsSync(path.join(root, 'docs/broken.md'))], [1, false], 'nothing is copied when the map cannot be read');
+    fs.rmSync(map);
+    const alone = run('keep', 'write-up=docs/alone.md');
+    assertEqual([alone.status, alone.lines], [0, ['kept docs/alone.md', `git -C "${root}" add "docs/alone.md"`]], 'a write-up without a map');
   })],
 ];
 

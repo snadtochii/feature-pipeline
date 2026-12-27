@@ -35,6 +35,16 @@ const refuse = (...lines) => {
   throw new RunError(lines.join('\n'), 1);
 };
 const names = (paths) => `${paths.slice(0, MOST_NAMES).join(', ')}${paths.length > MOST_NAMES ? ` and ${paths.length - MOST_NAMES} more` : ''}`;
+const byFolder = (paths) => {
+  if (paths.length <= MOST_NAMES) {
+    return paths.join(', ');
+  }
+  const countOf = new Map();
+  for (const folder of paths.map(dirname)) {
+    countOf.set(folder, (countOf.get(folder) ?? 0) + 1);
+  }
+  return [...countOf].map(([folder, count]) => `${folder}/ (${count} ${count === 1 ? 'file' : 'files'})`).join(', ');
+};
 
 const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
@@ -98,7 +108,7 @@ function isIntent(path, scope) {
 
 function opened({ root, scope, dir }) {
   const intent = listFiles(root, []).filter((path) => isIntent(path, scope));
-  return [`root ${root}`, `dir ${dir}`, `intent: ${intent.length === 0 ? 'none found' : names(intent)}`];
+  return [`root ${root}`, `dir ${dir}`, `intent: ${intent.length === 0 ? 'none found' : intent.join(', ')}`];
 }
 
 function start(...paths) {
@@ -114,7 +124,7 @@ function start(...paths) {
     writeAtomic(join(dir, 'graph.json'), serialiseGraph(kept));
     lines.push(...graphLines(kept.collapsed));
   }
-  return [...lines, `not read by the graph: ${other.length === 0 ? 'none' : names(other)}`];
+  return [...lines, `not read by the graph: ${other.length === 0 ? 'none' : byFolder(other)}`];
 }
 
 const makeDir = (...paths) => opened(openRun(paths));
@@ -249,7 +259,11 @@ const forgetProposal = (dir) => [fileOf(dir, 'proposal'), join(dir, 'comparison.
 
 function buildMap(dir, ...flags) {
   const run = readRun(dir);
+  const wantsFacts = flags.includes('--facts');
   forgetProposal(dir);
+  if (wantsFacts) {
+    rmSync(join(dir, 'facts.md'), { force: true });
+  }
   const { document, needsText, cycles, notes } = drawCurrentMap(dir, run, readFold(dir));
   return [
     ...notes,
@@ -257,7 +271,7 @@ function buildMap(dir, ...flags) {
     ...(existsSync(fileOf(dir, 'context')) ? [checkWritten(dir, run.root, 'context')] : []),
     ...needsText.map(({ from, to, count }) => `unfinished: ${from} -> ${to} (${count}) needs a label and a why in arrows`),
     ...cycles.map(({ boxes, unnamed }) => `cycle ${boxes.join(', ')}${unnamed.length === 0 ? '' : ` | unfinished: name all of them in the why of ${unnamed.join(' and ')}`}`),
-    ...(flags.includes('--facts') ? factsLines(dir, run, document) : []),
+    ...(wantsFacts ? factsLines(dir, run, document) : []),
   ];
 }
 
@@ -391,7 +405,7 @@ function keptFiles(dir, name, wanted) {
 }
 
 function renamed(dir) {
-  if (!existsSync(join(dir, 'fold.json'))) {
+  if (!existsSync(join(dir, 'fold.json')) || !existsSync(fileOf(dir, MAP))) {
     return [];
   }
   const labels = new Map(listOf(readFold(dir).boxes).map(({ id, label }) => [id, label]));
@@ -408,7 +422,7 @@ function keep(dir, ...args) {
   if (taken.length > 0 && !args.includes('--overwrite')) {
     refuse(...taken.map(({ to }) => `exists already: ${to}`));
   }
-  const finished = finishWriteUp(dir).slice(1);
+  const finished = [...finishWriteUp(dir).slice(1), ...renamed(dir)];
   for (const { from, full } of kept) {
     mkdirSync(dirname(full), { recursive: true });
     copyFileSync(from, full);
@@ -419,7 +433,7 @@ function keep(dir, ...args) {
     const moved = diagrams.reduce((current, { from, to }) => current.replaceAll(from, to).replaceAll(relative(root, from), to), readFileSync(text.full, 'utf8'));
     writeAtomic(text.full, moved);
   }
-  return [...finished, ...renamed(dir), ...kept.map(({ to }) => `kept ${to}`), `git -C "${root}" add ${kept.map(({ to }) => `"${to}"`).join(' ')}`];
+  return [...finished, ...kept.map(({ to }) => `kept ${to}`), `git -C "${root}" add ${kept.map(({ to }) => `"${to}"`).join(' ')}`];
 }
 
 const commands = { start, dir: makeDir, map: buildMap, check, proposal: buildProposal, 'write-up': finishWriteUp, keep };

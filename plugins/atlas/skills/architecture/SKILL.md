@@ -108,8 +108,8 @@ that the skill takes paths, `--feature` and `--new`, and stop.
      `cycle`. Read this, never the graph file.
    - `no import graph:` and why — no script covers the code, so you read it
      ([extraction.md](../../references/extraction.md) §2).
-   - `not read by the graph:` — source files of a kind the graph does not scan, tests left out.
-     Any there makes the project mixed: the graph's modules come from the graph, and the rest by
+   - `not read by the graph:` — source files of a kind the graph does not scan, tests left out. A
+     long list gives each folder and its number of files; `Glob` gives the names. Any there makes the project mixed: the graph's modules come from the graph, and the rest by
      reading it. The graph can hold such a file because a scanned file imports it; its own
      imports are read by nobody but you. Source in a language the line misses counts the same.
      Note which parts you read.
