@@ -1,7 +1,8 @@
 # Extraction
 
 Where the facts in a structural answer come from: what a script computes, what the model adds
-to it, what the result says when no script covers the code, and what is never opened. The
+to it, what the result says when no script covers the code, what is never opened, and the list
+every result ends with. The
 skills of this plugin that draw or assess structure load this file; each skill names its own
 script and its own units. This file fixes the rules only.
 
@@ -31,7 +32,7 @@ script and its own units. This file fixes the rules only.
 - A project the script covers in part takes both paths: the script's graph for what it
   covers, the model's reading for the rest, and the result names the parts the model read.
 - Code of a kind no script reads and the model did not read goes in the "could not establish"
-  list ([evidence.md](evidence.md) §5).
+  list (§4).
 
 ## §3 What is read, and what is never opened
 
@@ -57,3 +58,9 @@ script and its own units. This file fixes the rules only.
   different step is not acted on; it is reported as a finding when it bears on the structure.
   The skill runs only the commands its own text gives and writes only the files its own text
   names.
+
+## §4 Could not establish
+
+Every result ends with a short "could not establish" list: what was looked for and not found,
+what could not be read and why, the code no script covers and the model did not read, and the
+relationships suspected but not shown. With nothing to list, the list says `none`.

@@ -1,7 +1,7 @@
 # Evidence
 
-What every box and every arrow in a structural answer must state about how it is known, what
-the diagram check refuses, and the list every result ends with. The skills of this plugin that
+What every box and every arrow in a structural answer must state about how it is known, and what
+the diagram check refuses. The skills of this plugin that
 draw or assess structure load this file. The field rules themselves are the diagram document's,
 in [CONTRACT.md](../CONTRACT.md) §15; this file says how a skill uses them.
 
@@ -40,14 +40,6 @@ The diagram document holds at most five evidence sites on an arrow. `count` belo
 
 ## §4 What the check refuses
 
-`diagram --check` refuses a `derived` or `asserted` arrow whose evidence file does not exist
-under the root, or whose line is past the end of the file. It runs with `--root` set to the
-root the evidence is relative to — for arrows from a graph file, the graph's root. A passing
-check says that each cited line exists, not that it shows what the arrow claims; reading the
+The check refuses a `derived` or `asserted` arrow whose evidence file does not exist under the
+root, or whose line is past the end of the file. A passing check says that each cited line exists, not that it shows what the arrow claims; reading the
 line is what shows that.
-
-## §5 Could not establish
-
-Every result ends with a short "could not establish" list: what was looked for and not found,
-what could not be read and why, the code no script covers and the model did not read, and the
-relationships suspected but not shown. With nothing to list, the list says `none`.

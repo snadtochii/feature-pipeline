@@ -127,10 +127,11 @@ whole repository when no path is given. Only you start it. It reads the project'
 documents first — decision records, design documents, the README's structure section,
 `CLAUDE.md` and `AGENTS.md` — and reports where the code differs from them as findings.
 
-On JavaScript and TypeScript it runs `cli.mjs graph` at the folder depth that gives twenty
-modules or fewer, names each module with one sentence of responsibility and what it hides, and
-builds the module map from the graph file with `cli.mjs fold`: every import arrow is `derived`, with
-its count and up to five import sites, and the agent never copies a site by hand. What imports
+On JavaScript and TypeScript the skill's program computes the import graph at the folder depth
+that gives twenty modules or fewer. The agent names each module with one sentence of
+responsibility and what it hides, and the program builds the module map from the graph: every
+import arrow is `derived`, with its count and up to five import sites, and the agent never copies a
+site by hand. What imports
 cannot show — a call through a registry, an event, a spawned command — is added as an
 `asserted` arrow citing the lines that show it, or as an `inferred` one, drawn dashed. On a
 project with no JavaScript or TypeScript the agent reads the code itself, every arrow is
@@ -139,8 +140,8 @@ project with no JavaScript or TypeScript the agent reads the code itself, every 
 The views, in order: context, drawn only when there is more than one user or external system;
 the module map, twenty boxes at most — past that, modules are folded and the result says
 which; a facts table of files, lines, churn, fan-in, fan-out and cycles, pointers rather than
-verdicts, written by `cli.mjs facts`; two to four scenarios as walkthroughs over the map; crosscutting concepts; and the
-decisions found, each with its source or marked "reason unknown". Every diagram passes
+verdicts, written by the program; two to four scenarios as walkthroughs over the map; crosscutting concepts; and the
+decisions found, each with its source or marked "reason unknown". Every diagram passes the check of
 `cli.mjs diagram --check`, evidence included, before it is shown, and the result ends with a
 "could not establish" list. After the draft the skill asks at most three questions, each with
 a recommended answer and what the answer changes; with no answer it goes on with marked
@@ -149,17 +150,19 @@ assumptions.
 The terminal gets a text summary — the modules, the main arrows, the cycles — with no drawing
 in characters. The viewer opens on the module map, and the skill prints
 `/atlas:annotate --diagram <file>` for a round of notes on it. The write-up ends with the shown
-views compiled to Mermaid by `cli.mjs diagram --mermaid` — a flowchart of each diagram and a
+views compiled to Mermaid as `cli.mjs diagram --mermaid` does — a flowchart of each diagram and a
 sequence per scenario — which renders in a pull request or any Markdown reader; the agent never
-writes Mermaid itself. The working files are under `claudedocs/atlas/<timestamp>/`: the graph
-file, the fold file, the diagram documents, each view's compiled `<view>.mermaid.md` and an
+writes Mermaid itself. The working files are under `claudedocs/atlas/<timestamp>/`: the run's root
+and scope, the graph file, the fold file, the diagram documents, each view's compiled `<view>.mermaid.md` and an
 `architecture.md` write-up. At the end the skill offers to keep copies — each diagram as
 `docs/diagrams/<name>-<view>-<date>-<revision>.diagram.json`, the write-up as
 `docs/design/<name>-<date>-<revision>.md` — writes none unless asked, and never commits them.
 
-The skill is [skills/architecture/SKILL.md](skills/architecture/SKILL.md). The rules it
-applies on every run are eight references under `references/`, written for any skill of this plugin that
-draws or assesses structure: [extraction](references/extraction.md),
+The skill is [skills/architecture/SKILL.md](skills/architecture/SKILL.md), its steps are in the
+`references/` folder beside it, one file per job and per shared step, and its program is
+[skills/architecture/scripts/maps.mjs](skills/architecture/scripts/maps.mjs). A run reads only the
+files its job needs. The rules it applies are eight references under this plugin's `references/`,
+written for any skill of this plugin that draws or assesses structure: [extraction](references/extraction.md),
 [evidence](references/evidence.md), [views](references/views.md),
 [sizing](references/sizing.md), [justification](references/justification.md),
 [questions](references/questions.md), [wording](references/wording.md) and
@@ -206,7 +209,8 @@ plugin is installed. A structural change that should land before the feature is 
 a `/deepen:run --pin` line where `deepen` is installed, otherwise described in words. Fit
 changes no code. At most three questions follow the draft, each with a recommended answer.
 
-Fit's own steps are [skills/architecture/references/fit.md](skills/architecture/references/fit.md);
+Fit's own steps are [skills/architecture/references/fit.md](skills/architecture/references/fit.md)
+and, at rung 2, [skills/architecture/references/fit-proposal.md](skills/architecture/references/fit-proposal.md);
 the proposal rules any rung-2 answer follows are [references/proposal.md](references/proposal.md),
 and the critic is [agents/design-critic.md](agents/design-critic.md).
 
@@ -240,8 +244,8 @@ The chosen shape is drawn as Show's views — context, module map, scenarios wal
 modules, crosscutting concepts and decisions — with no facts table, since there is no code to
 measure. Every box lists no files and every arrow is `inferred`, drawn dashed: no code exists,
 so each arrow is the skill's belief, and a later Show of the built code can be read against it
-arrow by arrow. Every diagram passes `cli.mjs diagram --check` before it is shown. That check,
-the compile to Mermaid and the append to the write-up are what scripts do; the shapes, the
+arrow by arrow. Every diagram passes the check of `cli.mjs diagram --check` before it is shown.
+That check, the compile to Mermaid and the append to the write-up are what the program does; the shapes, the
 boundaries and the dependency rules are the model's judgement. The dependency rules between
 modules are stated in words, each offered as a check in the project's own tooling where the
 chosen stack has one built in; the skill writes no configuration for them.

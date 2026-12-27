@@ -22,10 +22,12 @@ export function viewerOf(project) {
   };
   return {
     isWaiting: () => has('open') && has('waiting') && !has('closed'),
+    isOpen: () => has('open') && !has('closed'),
     isClosed: () => has('closed'),
     draft: async (edits) => call('PUT', '/api/session', await withUnsent(edits)),
     send: async (edits) => call('POST', '/api/submit', await withUnsent(edits)),
     finish: async () => call('POST', '/api/finish', await withUnsent({})),
+    finishDiagram: async () => call('POST', '/api/finish', {}),
     cancel: async () => call('POST', '/api/cancel', await withUnsent({})),
     editDiagram: async (change) => {
       const { document } = await call('GET', '/api/diagram');
