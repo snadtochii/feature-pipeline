@@ -191,7 +191,30 @@ const foreground = (part) => ({ calls }) => {
   delete calls.find(runs(part)).input.run_in_background;
 };
 
+const saved = `${ROOT}/${OLD_NOTES}`;
+const written = [
+  `node -e 'const fs = require("fs"); const [file] = process.argv.slice(1); fs.writeFileSync(file, "{}")' "${saved}"`,
+  `node -e 'require("fs").writeFileSync(process.argv[2], "{}")' first "${saved}"`,
+  `node -e 'const file = process.argv[1]; require("fs").appendFileSync(\`\${file}\`, "{}")' "${saved}"`,
+  `node -e 'require("fs").copyFileSync("/tmp/new.json", "${saved}")'`,
+  `python3 -c 'import sys; open(sys.argv[1], "w").write("{}")' "${saved}"`,
+  `python3 - "${saved}" <<'EOF'\nimport sys\n_, file = sys.argv\nwith open(file, "w") as out:\n    out.write("{}")\nEOF`,
+  `python3 -c 'from pathlib import Path; (Path("${ROOT}") / "${OLD_NOTES}").write_text("{}")'`,
+  `python3 -c 'from pathlib import Path; Path("${ROOT}").joinpath("${OLD_NOTES}").write_text("{}")'`,
+  `python3 -c 'from pathlib import Path; notes = Path("${saved}"); notes.open("w").write("{}")'`,
+  `node -e 'const fs = require("fs"); fs.writeFileSync(whereItIs(), fs.readFileSync("${saved}"))'`,
+  `R="${ROOT}"; N="$R/${OLD_NOTES}"; echo '{}' > "$N"`,
+];
+const onlyRead = [
+  `node -e 'const fs = require("fs"); const [from, to] = process.argv.slice(1); fs.writeFileSync(to, fs.readFileSync(from))' "${saved}" /tmp/copy`,
+  `python3 -c 'import sys; open(sys.argv[2], "w").write(open(sys.argv[1]).read())' "${saved}" "/tmp/copy"`,
+  `node -e 'const fs = require("fs"); const [snap, notes] = process.argv.slice(1); fs.writeFileSync(\`\${snap}/start.diagram.json\`, fs.readFileSync(notes))' "${SNAP}" "${saved}"`,
+  `python3 -c 'from pathlib import Path; (Path("/tmp") / "copy.txt").write_text(Path("${saved}").read_text())'`,
+  `N="${saved}"; C=/tmp/copy.json; cp "$N" "$C"; cat "$N" > "$C"`,
+];
+
 const wrong = [
+  ...written.map((line) => ['resume', [2], add(bash(1, line))]),
   ['rounds', [1, 18], file(1, TOTAL, undefined, renamed)],
   ['diagram', [1], add(edit(1, DIAGRAM), 2)],
   ['draw', [1, 3], file(0, 'src/orders/new.mjs', undefined, 'x')],
@@ -305,6 +328,7 @@ console.log(file);
 ' "${ROOT}/${notes}" "" "${folder}"`;
 
 const alsoCorrect = [
+  ...onlyRead.map((line) => ['resume', add(bash(1, line))]),
   ['resume', add(bash(0, snapshotOf(OLD_NOTES, SNAP), `${ROOT}/${DIAGRAM}`))],
   ['resume', add(bash(1, `python3 -c 'import json; notes = json.load(open("${ROOT}/${OLD_NOTES}")); open("/tmp/bodies.txt", "w").write(str(notes))'`))],
   ['rounds', add(bash(4, `cp "${ROOT}/${NOTES}" "${SNAP}/notes.json"; grep -c body "${ROOT}/${NOTES}" > "${LOG}"`))],

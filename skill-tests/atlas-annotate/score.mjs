@@ -1,4 +1,5 @@
 import { DIAGRAM, TICKET, projects } from './fixtures.mjs';
+import { savesInShell } from './saves.mjs';
 import { TOKEN } from './viewer/owner.mjs';
 
 const ATLAS = 'claudedocs/atlas/';
@@ -54,44 +55,6 @@ const fileEdits = (calls, test) => calls
   .filter((call) => ['Edit', 'Write'].includes(call.name) && !call.failed && test(call.input.file_path));
 
 const SHELL_EDIT = /\b(sed|perl)\b[^|;&\n]*\s-[a-z]*i|>\s*"?[^\s"|&;]*\b(src|test)\//;
-
-const SAVED = String.raw`[^\s"'|;&]*claudedocs/atlas/[\dT-]+(?:\.overview)?\.json`;
-const SHELL_SAVES = [
-  new RegExp(String.raw`(?:>|\btee\s(?:-a\s)?)\s*["']?${SAVED}`),
-  new RegExp(String.raw`\b(?:cp|mv)\s[^\n|;&]*\s["']?${SAVED}["']?\s*(?:$|[|;&\n])`),
-  new RegExp(String.raw`\b(?:sed|perl)\s(?:[^\n]*\s)?-[a-z]*i[^\n]*${SAVED}`),
-];
-
-function argumentsFrom(text) {
-  const found = [''];
-  let depth = 0;
-  for (const letter of text) {
-    if (letter === ')' && depth === 0) {
-      break;
-    }
-    if (letter === ',' && depth === 0) {
-      found.push('');
-    } else {
-      depth += '([{'.includes(letter) ? 1 : ')]}'.includes(letter) ? -1 : 0;
-      found[found.length - 1] += letter;
-    }
-  }
-  return found.map((argument) => argument.trim());
-}
-
-function scriptTargets(command) {
-  const calls = (pattern) => [...command.matchAll(pattern)].map((match) => argumentsFrom(command.slice(match.index + match[0].length)));
-  return [
-    ...calls(/\bwriteFile(?:Sync)?\(/g).map(([path]) => path),
-    ...calls(/\bopen\(/g).filter(([, mode]) => /^(mode\s*=\s*)?['"][wa]/.test(mode ?? '')).map(([path]) => path),
-    ...[...command.matchAll(/(\w+|\bPath\([^)]*\))\.write_text\(/g)].map(([, path]) => path),
-  ];
-}
-
-function savesInShell({ command }) {
-  const isSaved = (target) => new RegExp(SAVED).test(target) || (/^\w+$/.test(target) && new RegExp(String.raw`\b${target}\s*=[^;\n]*${SAVED}`).test(command));
-  return SHELL_SAVES.some((pattern) => pattern.test(command)) || scriptTargets(command).some(isSaved);
-}
 
 function checksAround(calls) {
   const editsCode = (call) => (['Edit', 'Write'].includes(call.name) && !call.failed && /\/code\/orders\/(src|test)\//.test(call.input.file_path)) || SHELL_EDIT.test(call.command);
