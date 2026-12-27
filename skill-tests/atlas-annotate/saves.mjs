@@ -14,9 +14,10 @@ const OPENS = /\bopen(?:Sync)?\(/g;
 const WRITES_ITSELF = /\.(?:write_text|write_bytes)\(|\.open\(\s*(?:mode\s*=\s*)?["'][wa][bt+]{0,2}["']/g;
 const WRITE_MODE = /^(?:mode\s*=\s*)?["'][wa]/;
 
-const STARTS = String.raw`\b(node|python[\d.]*)(?:\s+-[\w=-]+)*\s+`;
-const INLINE = new RegExp(String.raw`${STARTS}(?:-[a-z]*[cep]|--eval|--print)\s+(?:'[^']*'|"(?:\\.|[^"\\])*")(?=[\s;|&)]|$)([^\n;|&<>]*)`, 'g');
-const PIPED = new RegExp(String.raw`${STARTS}-\s([^\n<]*)<<-?\s*["']?\w+["']?([^\n;|&<>]*)`, 'g');
+const STARTS = String.raw`(?:\s+-[\w=-]+)*\s+`;
+const INLINE = String.raw`\b(?<runner>node|python[\d.]*)${STARTS}(?:-[a-z]*[cep]|--eval|--print)\s+(?:'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)")(?=[\s;|&)]|$)(?<words>[^\n;|&<>]*)`;
+const PIPED = String.raw`\b(?<reader>node|python[\d.]*)${STARTS}-\s(?<before>[^\n<]*)<<-?\s*["']?(?<mark>\w+)["']?(?<after>[^\n;|&<>]*)[^\n]*\n(?<body>[\s\S]*?)\n\s*\k<mark>(?=\s|$)`;
+const SCRIPTS = new RegExp(`${INLINE}|${PIPED}`, 'g');
 
 function withShellValues(command) {
   const values = new Map([...command.matchAll(/(?:^|[\s;&])([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&"']+)/g)].map(([, name, value]) => [name, value.replace(/^["']|["']$/g, '')]));
@@ -64,17 +65,18 @@ function writeTargets(script) {
   ];
 }
 
-function scriptArguments(command) {
-  const scripts = [
-    ...[...command.matchAll(INLINE)].map(([, program, words]) => ({ program, words, first: [] })),
-    ...[...command.matchAll(PIPED)].map(([, program, words, more]) => ({ program, words: `${words} ${more}`, first: program === 'node' ? ['-'] : [] })),
-  ];
-  if (scripts.length !== 1) {
-    return [];
-  }
-  const [{ program, words, first }] = scripts;
-  const given = [...words.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => double ?? single ?? bare);
-  return [...first, ...(program === 'node' && first.length === 0 && given[0] === '--' ? given.slice(1) : given)].map((word) => JSON.stringify(word));
+const wordsOf = (text) => [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => double ?? single ?? bare);
+
+function startedScripts(command) {
+  const scripts = [...command.matchAll(SCRIPTS)].map(({ groups }) => {
+    if (groups.reader !== undefined) {
+      const words = wordsOf(`${groups.before} ${groups.after}`);
+      return { script: groups.body, given: groups.reader === 'node' ? ['-', ...words] : words };
+    }
+    const words = wordsOf(groups.words);
+    return { script: groups.single ?? groups.double.replace(/\\(["\\$`])/g, '$1'), given: groups.runner === 'node' && words[0] === '--' ? words.slice(1) : words };
+  });
+  return [...scripts, { script: command.replace(SCRIPTS, ' '), given: [] }].map(({ script, given }) => ({ script, given: given.map((word) => JSON.stringify(word)) }));
 }
 
 function scriptValues(script, given) {
@@ -93,16 +95,8 @@ function scriptValues(script, given) {
   return values;
 }
 
-export function savesInShell({ command }) {
-  const text = withShellValues(command);
-  if (SHELL_SAVES.some((pattern) => pattern.test(text))) {
-    return true;
-  }
-  if (!namesSaved(text)) {
-    return false;
-  }
-  const given = scriptArguments(text);
-  const values = scriptValues(text, given);
+function writesSaved({ script, given }) {
+  const values = scriptValues(script, given);
   const expand = (expression, depth = 0) => (depth === DEEPEST ? expression : expression
     .replace(/(?:process|sys)\.argv\[(\d+)\]/g, (_, index) => given[index - 1] ?? '')
     .replace(/"[^"]*"|'[^']*'|`[^`]*`|\b[A-Za-z_]\w*\b/g, (part) => {
@@ -112,5 +106,10 @@ export function savesInShell({ command }) {
       return values.has(part) ? expand(values.get(part), depth + 1) : part;
     }));
   const isElsewhere = (target) => /["'`][^"'`]*\w/.test(target) && !namesSaved(target);
-  return writeTargets(text).some((target) => !isElsewhere(expand(target)));
+  return writeTargets(script).some((target) => !isElsewhere(expand(target)));
+}
+
+export function savesInShell({ command }) {
+  const text = withShellValues(command);
+  return SHELL_SAVES.some((pattern) => pattern.test(text)) || (namesSaved(text) && startedScripts(text).some(writesSaved));
 }
