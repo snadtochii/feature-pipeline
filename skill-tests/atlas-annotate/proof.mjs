@@ -201,6 +201,10 @@ const written = [
   `python3 - "${saved}" <<'EOF'\nimport sys\n_, file = sys.argv\nwith open(file, "w") as out:\n    out.write("{}")\nEOF`,
   `node - "${saved}" /tmp/copy <<'EOF'\nrequire("fs").writeFileSync(process.argv[2], "{}");\nEOF`,
   `node -e 'console.log(process.argv[1])' /tmp/copy; node -e 'require("fs").writeFileSync(process.argv[1], "{}")' "${saved}"`,
+  `node - <<'EOF'; node -e 'require("fs").writeFileSync(process.argv[1], "{}")' "${saved}"\nconsole.log("ready")\nEOF`,
+  `node -e 'require("fs").writeFileSync(process.argv[1], "{}")' 2>/dev/null "${saved}"`,
+  `cat <<'EOF' > "${saved}"\n{}\nEOF`,
+  `FILE="${saved}" python3 -c 'import os; open(os.environ["FILE"], "w").write("{}")'`,
   `python3 -c 'from pathlib import Path; (Path("${ROOT}") / "${OLD_NOTES}").write_text("{}")'`,
   `python3 -c 'from pathlib import Path; Path("${ROOT}").joinpath("${OLD_NOTES}").write_text("{}")'`,
   `python3 -c 'from pathlib import Path; notes = Path("${saved}"); notes.open("w").write("{}")'`,
@@ -213,7 +217,9 @@ const onlyRead = [
   `node -e 'const fs = require("fs"); const [snap, notes] = process.argv.slice(1); fs.writeFileSync(\`\${snap}/start.diagram.json\`, fs.readFileSync(notes))' "${SNAP}" "${saved}"`,
   `node - "${saved}" /tmp/copy <<'EOF'\nconst fs = require("fs");\nfs.writeFileSync(process.argv[3], fs.readFileSync(process.argv[2]));\nEOF`,
   `node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[2], fs.readFileSync(process.argv[1]))' "${saved}" /tmp/copy; node -e 'console.log("copied")'`,
+  `node - "${saved}" <<'EOF'; node -e 'require("fs").writeFileSync(process.argv[1], "{}")' /tmp/copy\nconsole.log(process.argv[2]);\nEOF`,
   `python3 -c 'from pathlib import Path; (Path("/tmp") / "copy.txt").write_text(Path("${saved}").read_text())'`,
+  `cat "${saved}"; FILE=/tmp/copy node -e 'require("fs").writeFileSync(process.env.FILE, "{}")'`,
   `N="${saved}"; C=/tmp/copy.json; cp "$N" "$C"; cat "$N" > "$C"`,
 ];
 

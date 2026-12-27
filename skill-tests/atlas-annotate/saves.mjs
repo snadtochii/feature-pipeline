@@ -1,32 +1,14 @@
+import { programOf, readShell } from './shell.mjs';
+
 const SAVED = String.raw`[^\s"'|;&]*claudedocs/atlas/[\dT-]+(?:\.overview)?\.json`;
 const namesSaved = (text) => new RegExp(SAVED).test(text);
 const DEEPEST = 4;
-
-const SHELL_SAVES = [
-  new RegExp(String.raw`(?:>|\btee\s(?:-a\s)?)\s*["']?${SAVED}`),
-  new RegExp(String.raw`\b(?:cp|mv)\s[^\n|;&]*\s["']?${SAVED}["']?\s*(?:$|[|;&\n])`),
-  new RegExp(String.raw`\b(?:sed|perl)\s(?:[^\n]*\s)?-[a-z]*i[^\n]*${SAVED}`),
-];
 
 const WRITES_FIRST = /\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(/g;
 const WRITES_SECOND = /\b(?:copyFile|rename)(?:Sync)?\(|\bshutil\.(?:copy\w*|move)\(|\bos\.replace\(/g;
 const OPENS = /\bopen(?:Sync)?\(/g;
 const WRITES_ITSELF = /\.(?:write_text|write_bytes)\(|\.open\(\s*(?:mode\s*=\s*)?["'][wa][bt+]{0,2}["']/g;
 const WRITE_MODE = /^(?:mode\s*=\s*)?["'][wa]/;
-
-const STARTS = String.raw`(?:\s+-[\w=-]+)*\s+`;
-const INLINE = String.raw`\b(?<runner>node|python[\d.]*)${STARTS}(?:-[a-z]*[cep]|--eval|--print)\s+(?:'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)")(?=[\s;|&)]|$)(?<words>[^\n;|&<>]*)`;
-const PIPED = String.raw`\b(?<reader>node|python[\d.]*)${STARTS}-\s(?<before>[^\n<]*)<<-?\s*["']?(?<mark>\w+)["']?(?<after>[^\n;|&<>]*)[^\n]*\n(?<body>[\s\S]*?)\n\s*\k<mark>(?=\s|$)`;
-const SCRIPTS = new RegExp(`${INLINE}|${PIPED}`, 'g');
-
-function withShellValues(command) {
-  const values = new Map([...command.matchAll(/(?:^|[\s;&])([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&"']+)/g)].map(([, name, value]) => [name, value.replace(/^["']|["']$/g, '')]));
-  let text = command;
-  for (let depth = 0; depth < DEEPEST; depth += 1) {
-    text = text.replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, braced, bare) => values.get(braced ?? bare) ?? whole);
-  }
-  return text;
-}
 
 function argumentsFrom(text) {
   const found = [''];
@@ -65,18 +47,25 @@ function writeTargets(script) {
   ];
 }
 
-const wordsOf = (text) => [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => double ?? single ?? bare);
+const RUNNER = /^(?:.*\/)?(node|python[\d.]*)$/;
 
-function startedScripts(command) {
-  const scripts = [...command.matchAll(SCRIPTS)].map(({ groups }) => {
-    if (groups.reader !== undefined) {
-      const words = wordsOf(`${groups.before} ${groups.after}`);
-      return { script: groups.body, given: groups.reader === 'node' ? ['-', ...words] : words };
-    }
-    const words = wordsOf(groups.words);
-    return { script: groups.single ?? groups.double.replace(/\\(["\\$`])/g, '$1'), given: groups.runner === 'node' && words[0] === '--' ? words.slice(1) : words };
-  });
-  return [...scripts, { script: command.replace(SCRIPTS, ' '), given: [] }].map(({ script, given }) => ({ script, given: given.map((word) => JSON.stringify(word)) }));
+function startedScript({ words, body, values }) {
+  const start = words.findIndex((word) => RUNNER.test(word));
+  if (start === -1) {
+    return undefined;
+  }
+  const isNode = RUNNER.exec(words[start])[1] === 'node';
+  const given = words.slice(start + 1);
+  const takesScript = isNode ? /^(?:-[a-z]*[ep]|--eval|--print)$/ : /^-[A-Za-z]*c$/;
+  const first = given.findIndex((word) => word === '-' || !word.startsWith('-') || takesScript.test(word));
+  if (first !== -1 && takesScript.test(given[first])) {
+    const rest = given.slice(first + 2);
+    return { script: given[first + 1] ?? '', given: isNode && rest[0] === '--' ? rest.slice(1) : rest, variables: values };
+  }
+  if (body !== undefined && (first === -1 || given[first] === '-')) {
+    return { script: body, given: first === -1 ? [] : given.slice(isNode ? first : first + 1), variables: values };
+  }
+  return undefined;
 }
 
 function scriptValues(script, given) {
@@ -95,10 +84,14 @@ function scriptValues(script, given) {
   return values;
 }
 
-function writesSaved({ script, given }) {
+const VARIABLE = /\bprocess\.env\.(\w+)|\bprocess\.env\[["'](\w+)["']\]|\bos\.environ\[["'](\w+)["']\]|\bos\.(?:environ\.get|getenv)\(["'](\w+)["']\)/g;
+const literal = (value) => (value === undefined ? '' : JSON.stringify(value));
+
+function writesSaved({ script, given, variables }) {
   const values = scriptValues(script, given);
   const expand = (expression, depth = 0) => (depth === DEEPEST ? expression : expression
     .replace(/(?:process|sys)\.argv\[(\d+)\]/g, (_, index) => given[index - 1] ?? '')
+    .replace(VARIABLE, (_, ...names) => literal(variables.get(names.slice(0, 4).find((name) => name !== undefined))))
     .replace(/"[^"]*"|'[^']*'|`[^`]*`|\b[A-Za-z_]\w*\b/g, (part) => {
       if (part.startsWith('`')) {
         return part.replace(/\$\{(\w+)\}/g, (whole, name) => (values.has(name) ? expand(values.get(name), depth + 1).replaceAll('`', '') : whole));
@@ -109,7 +102,51 @@ function writesSaved({ script, given }) {
   return writeTargets(script).some((target) => !isElsewhere(expand(target)));
 }
 
-export function savesInShell({ command }) {
-  const text = withShellValues(command);
-  return SHELL_SAVES.some((pattern) => pattern.test(text)) || (namesSaved(text) && startedScripts(text).some(writesSaved));
+const isInPlace = (word) => /^(?:-[A-Za-z]*i|--in-place)/.test(word);
+const fileName = (path) => path.split('/').at(-1);
+
+const intoFolder = (given, folder) => given.slice(0, -1).some((path) => namesSaved(`${folder.replace(/\/$/, '')}/${fileName(path)}`));
+
+function toolSaves(command) {
+  const { program, given } = programOf(command);
+  const last = given.at(-1) ?? '';
+  switch (program) {
+    case 'tee':
+    case 'truncate':
+    case 'mv':
+      return given.some(namesSaved) || (program === 'mv' && intoFolder(given, last));
+    case 'cp':
+      return namesSaved(last) || intoFolder(given, last);
+    case 'sed':
+    case 'perl':
+      return given.some(isInPlace) && given.some(namesSaved);
+    case 'dd':
+      return given.some((word) => word.startsWith('of=') && namesSaved(word));
+    default:
+      return false;
+  }
+}
+
+function shellInside(command) {
+  const { program, given } = programOf(command);
+  if (program === 'eval') {
+    return given.join(' ');
+  }
+  if (!['bash', 'sh', 'zsh'].includes(program)) {
+    return undefined;
+  }
+  const flag = given.findIndex((word) => /^-[a-z]*c$/.test(word));
+  return flag === -1 ? command.body : given[flag + 1];
+}
+
+export function savesInShell({ command: text }) {
+  const commands = readShell(text);
+  const inside = commands.map(shellInside).filter((inner) => inner !== undefined);
+  if (inside.some((inner) => savesInShell({ command: inner })) || commands.some((command) => command.writes.some(namesSaved) || toolSaves(command))) {
+    return true;
+  }
+  if (!commands.some(({ words, body = '' }) => [...words, body].some(namesSaved))) {
+    return false;
+  }
+  return commands.map(startedScript).filter(Boolean).some(({ script, given, variables }) => writesSaved({ script, given: given.map(literal), variables }));
 }
