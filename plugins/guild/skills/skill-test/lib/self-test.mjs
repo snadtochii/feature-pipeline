@@ -56,8 +56,7 @@ const example = {
   projects: { empty: { files: { 'README.md': 'Notes\n' } } },
   score: ({ before, after, contents }) => {
     const verdicts = { 1: contents['notes.md']?.includes('milk') === true, 2: before['README.md'] === after['README.md'] };
-    const failed = Object.keys(verdicts).filter((rule) => !verdicts[rule]);
-    return { rules: Object.fromEntries(Object.entries(verdicts).map(([rule, kept]) => [rule, kept ? 'pass' : 'fail'])), failed: failed.map(Number), notes: {} };
+    return { rules: Object.fromEntries(Object.entries(verdicts).map(([rule, kept]) => [rule, kept ? 'pass' : 'fail'])), notes: {} };
   },
   proof: () => ({
     correct: [wroteNote('milk', { 'notes.md': 'milk\n' })],
@@ -87,7 +86,7 @@ const tests = {
     assert.deepEqual(prove(example).problems, []);
   },
   'a proof names a wrong verdict and a rule nobody breaks': () => {
-    const blindScorer = { ...example, score: (record) => ({ ...example.score(record), failed: [], rules: { 1: 'pass' } }) };
+    const blindScorer = { ...example, score: (record) => ({ ...example.score(record), rules: { 1: 'pass' } }) };
     const { problems } = prove(blindScorer);
     assert.ok(problems.some((line) => /wrong conversation 1 .* breaks nothing, expected 1/.test(line)));
     assert.ok(problems.some((line) => /no correct conversation reaches rule 2/.test(line)));
@@ -200,7 +199,7 @@ const tests = {
     assert.deepEqual(record.turns.map((turn) => turn.owner), ['/notes:keep milk', 'notes.md']);
     assert.deepEqual(record.contents, { 'notes.md': 'milk\n' });
     assert.equal(record.usage.cost, 0.25);
-    assert.deepEqual(readJson(join(place.runs, 'sessions/milk-new-1/result.json')).failed, []);
+    assert.deepEqual(readJson(join(place.runs, 'sessions/milk-new-1/result.json')).rules, { 1: 'pass', 2: 'pass' });
     assert.equal(readFileSync(join(place.runs, '.gitignore'), 'utf8'), '*\n');
     const second = await play(place, ['milk:base:1', 'milk:base:2']);
     assert.match(second.said, /milk-base-1: kept from an earlier run/);
@@ -225,6 +224,12 @@ const tests = {
     assert.equal(contents['tool.txt'], 'stand-in');
     assert.match(contents['agent.txt'], /Changed\.\n$/);
     assert.equal(args.filter((arg) => arg === '--plugin-dir').length, 2);
+  },
+  'the totals count the requests of agents too': async (place) => {
+    const { record } = await play(place, ['inspect:base:1']);
+    const { usage, turns } = record('inspect-base-1');
+    assert.deepEqual([usage.requests, usage.firstInput, usage.input], [2, 100, 200]);
+    assert.deepEqual(turns.map((turn) => turn.texts), [['Looked.']]);
   },
   'the owner waits for work in the background': async (place) => {
     const { record } = await play(place, ['later:base:1']);
@@ -262,10 +267,25 @@ const tests = {
     const lost = await play(place, ['lost:base:1']);
     assert.match(lost.said, /STOPPED: lost-base-1: the scripted owner failed: no answer/);
   },
+  'a session without a result is refused, not kept': async (place) => {
+    await play(place, ['limit:base:1', 'milk:base:1']);
+    const used = sessionIds(place.runs);
+    await assert.rejects(play(place, ['milk:base:2', 'limit:base:1']), /^Error: limit-base-1: used before and without a result.* new number$/);
+    assert.deepEqual(sessionIds(place.runs), used);
+    writeFileSync(join(place.runs, 'sessions/milk-base-1/set-aside.txt'), 'The test was broken.');
+    await assert.rejects(play(place, ['milk:base:1']), /milk-base-1: used before/);
+    mkdirSync(join(place.runs, 'sessions/milk-base-3'));
+    await assert.rejects(play(place, ['milk:base:3']), /milk-base-3: used before/);
+    assert.ok((await play(place, ['milk:base:4', 'milk:base:4'])).ok);
+  },
   'two runs cannot share a folder': async (place) => {
     mkdirSync(place.runs, { recursive: true });
-    writeFileSync(join(place.runs, 'lock'), String(process.ppid));
+    const lock = join(place.runs, 'lock');
+    writeFileSync(lock, String(process.ppid));
     await assert.rejects(play(place, ['milk:base:1']), /another run/);
+    writeFileSync(lock, '99999999');
+    await assert.rejects(play(place, ['milk:base:1']), /ended without removing .*lock: delete that file/);
+    assert.equal(readFileSync(lock, 'utf8'), '99999999');
   },
   'a run refuses unknown cases and odd names': async (place) => {
     await assert.rejects(play(place, ['tea:base:1']), /there is no case tea/);

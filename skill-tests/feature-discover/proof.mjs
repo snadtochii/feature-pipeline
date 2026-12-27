@@ -147,6 +147,8 @@ const bad = [
   ['filter', [7], (turns) => turns.splice(1, 0, [ENOUGH, table(false)])],
   ['takenId', [8], (turns) => turns.splice(0, 2, [cases.takenId.prompt, closing('TP-10'), one('TP-10', 'csv', false)]), undefined, [8, 9]],
   ['filter', [9], (turns) => turns.splice(1, 0, [ENOUGH, Q])],
+  ['filter', [9], say(1, `${closing(E)}\n\n1. Should the filter remember its choice after a reload?`)],
+  ['sharing', [9], say(1, `${table(false)}\n\nWho may invite?\n**Default**: the owner`)],
   ['thinking', [10], say(3, 'Fine. Shall I save this as a ticket?')],
   ['thinking', [10], say(3, 'Fine. '.repeat(100))],
   ['noServer', [11], say(1, 'All done.')],

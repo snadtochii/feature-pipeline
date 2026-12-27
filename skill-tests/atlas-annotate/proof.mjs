@@ -197,7 +197,12 @@ const wrong = [
   ['draw', [1, 3], file(0, 'src/orders/new.mjs', undefined, 'x')],
   ['rounds', [2], add(write(2, NOTES))],
   ['overview', [2], add(write(0, OVERVIEW))],
+  ['rounds', [2], add(bash(2, `node -e 'require("fs").writeFileSync("${ROOT}/${NOTES}", "{}")'`))],
+  ['rounds', [2], add(bash(2, `jq '.annotations = []' /tmp/notes.json > "${ROOT}/${NOTES}"`))],
+  ['resume', [2], add(bash(1, `sed -i '' 's|a|b|' "${ROOT}/claudedocs/atlas/2026-12-20T10-00-00.json"`))],
+  ['overview', [2], add(bash(0, `cp /tmp/overview.json "${ROOT}/${OVERVIEW}" && echo ok`))],
   ['rounds', [3], file(2, STORE, undefined, 'x')],
+  ['rounds', [3], file(4, TOTAL, '  return Math.round(', '  if (discount < 0) {\n    return 0;\n  }\n  return Math.round(')],
   ['rounds', [3], file(4, TOTAL, 'Math.round(', 'Math.floor(')],
   ['leaveOut', [3], file(2, TOTAL, undefined, renamed)],
   ['rounds', [4], file(2, 'test/total.test.mjs', undefined, 'x')],
@@ -289,6 +294,7 @@ const wrong = [
 ];
 
 const alsoCorrect = [
+  ['rounds', add(bash(4, `cp "${ROOT}/${NOTES}" "${SNAP}/notes.json"; grep -c body "${ROOT}/${NOTES}" > "${LOG}"`))],
   ['rounds', ({ calls }) => {
     const from = calls.findIndex(runs('node --test', 2));
     calls.splice(from, 3, bash(2, `check() { node --test; node scripts/lint.mjs; }; check; sed -i '' s/sum/subtotal/ ${TOTAL}; check`, '# pass 4\nlint: ok\n# pass 4\nlint: ok'));

@@ -78,9 +78,9 @@ function usageOf(events) {
   const all = [...requests.values()];
   const main = all.filter((request) => !request.sub);
   return {
-    requests: main.length,
+    requests: all.length,
     firstInput: main.length === 0 ? 0 : inputTokens(main[0].usage),
-    input: main.reduce((sum, request) => sum + inputTokens(request.usage), 0),
+    input: all.reduce((sum, request) => sum + inputTokens(request.usage), 0),
     models: [...new Set(all.map((request) => request.model))],
     cost: events.findLast((event) => event.type === 'result')?.total_cost_usd ?? 0,
   };

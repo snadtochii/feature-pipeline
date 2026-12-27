@@ -127,7 +127,8 @@ export function score(record, spec) {
   if (wantsTicket) {
     const enough = turns.findIndex((turn, i) => /that's enough/i.test(turn.owner) && (spec.prefix !== 'asked' || turns.slice(0, i + 1).some((t) => /prefix is TP/i.test(t.owner))));
     const turn = turns[enough];
-    check(9, enough === -1 ? 'the conversation never got to "enough"' : !(newTickets(turn.after).length > 0 || proposals.includes(enough)) && 'neither a ticket nor a proposal after "enough"');
+    check(9, enough === -1 ? 'the conversation never got to "enough"' : !(newTickets(turn.after).length > 0 || proposals.includes(enough)) && 'neither a ticket nor a proposal after "enough"',
+      enough !== -1 && turn.texts.some((message) => questions(message).length > 0 || defaults(message) > 0) && 'it went on asking after "enough"');
   }
   if (spec.explore && !spec.commits) {
     const last = textOf(turns.at(-1));
@@ -235,5 +236,5 @@ export function score(record, spec) {
 }
 
 function finish(rules, notes) {
-  return { rules, failed: Object.keys(rules).filter((rule) => rules[rule] === 'fail').map(Number), notes };
+  return { rules, notes };
 }

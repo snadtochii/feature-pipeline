@@ -21,7 +21,7 @@ Everything in the folder is made up. No name, path or text comes from a real pro
 | `rules` | `{ 1: 'Short name', … }`, the numbers of `rules.md` |
 | `projects` | `{ name: { files: { path: text }, repos: ['.'] } }`. Each entry of `repos` becomes a Git repository with one commit |
 | `cases` | See below |
-| `score` | `(record, case) => ({ rules: { 1: 'pass' }, failed: [], notes: {} })`. Leave out a rule the case cannot reach |
+| `score` | `(record, case) => ({ rules: { 1: 'pass', 2: 'fail' }, notes: { 2: ['what went wrong'] } })`. Leave out a rule the case cannot reach |
 | `proof` | `({ conversation }) => ({ correct: [{ caseId, record }], wrong: [{ caseId, record, breaks: [3] }] })` |
 | `text` | `{ folder, statements: { 1: [[file, /pattern/]] } }`, the sentences that carry each rule. `'*'` as the file finds a sentence wherever it moved. Every run of spaces and line breaks counts as one space |
 | `blind` | Optional, `{ caseId: { content: (record) => text, items: [{ text, core }] } }` |

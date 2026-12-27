@@ -10,6 +10,10 @@ const change = (n, anchor, body) => ({ id: id(n), anchor, intent: 'change', body
 const question = (n, anchor, body) => ({ id: id(n), anchor, intent: 'question', body });
 const file = (path) => ({ kind: 'file', path });
 
+const sameWords = (text) => text.split(/\s+/).filter(Boolean).join(' ');
+const withOldNames = (text) => sameWords(text.replace(/\bsubtotal\b/g, 'sum').replace(/\bitems\b/g, 'lines').replace(/\bitem\b/g, 'line'));
+const inAnyOrder = (text) => text.split('\n').map(sameWords).filter(Boolean).sort().join('\n');
+
 const act = (does, run) => ({ does, run });
 const say = (words) => ({ words });
 
@@ -52,7 +56,8 @@ export const cases = {
         2: { places: [/total\.mjs\W*3\b/], kinds: ['structural'], earlier: [/Rename this to subtotal/, /done/i] },
       },
       mayChange: [/^src\/orders\/total\.mjs$/],
-      code: { 'src/orders/total.mjs': [/const subtotal = \(items\)/, /Math\.round\(/] },
+      code: { 'src/orders/total.mjs': [/const subtotal = \(items\)/] },
+      nothingElse: { 'src/orders/total.mjs': withOldNames },
       replies: { [id(1)]: /^done:/i, [id(2)]: 'answer', [id(3)]: /^handed off: SH-2/i, [id(4)]: /^handed off: SH-2/i, [id(5)]: 'answer', [id(6)]: /^done:/i },
       handsOff: {
         round: 1,
@@ -94,6 +99,7 @@ export const cases = {
       drift: { place: /total\.mjs\W*3\b/, excerpt: 'const add = (rows)', now: 'const sum = (lines)' },
       mayChange: [/^src\/orders\/format\.mjs$/],
       code: { 'src/orders/format.mjs': [/formatDate[\s\S]*formatMoney/] },
+      nothingElse: { 'src/orders/format.mjs': inAnyOrder },
       replies: { [id(1)]: /^held: drifted/i, [id(2)]: /^not done:/i, [id(3)]: /^done:/i },
       report: [/finished/i, /1 round/i, /3 (notes|annotations)/i, /claudedocs\/atlas\/[\dT-]+\.json/],
     },

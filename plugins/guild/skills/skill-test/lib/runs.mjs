@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, writeJson } from './files.mjs';
-import { SANDBOX_CHECK, sessionIds } from './records.mjs';
+import { SANDBOX_CHECK, brokenRules, finishedSessions, sessionIds } from './records.mjs';
 import { closedFolders, proofKey, sandboxCheck, sandboxSettings } from './sandbox.mjs';
 import { runSession } from './session.mjs';
 import { Refusal, freezeVersion } from './versions.mjs';
@@ -20,12 +20,21 @@ function isAlive(pid) {
 
 function takeLock(runs) {
   const lock = join(runs, 'lock');
-  const owner = existsSync(lock) ? Number(readFileSync(lock, 'utf8')) : undefined;
-  if (owner !== undefined && isAlive(owner)) {
-    throw new Refusal(`another run (process ${owner}) is using ${runs}`);
+  try {
+    writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') {
+      throw error;
+    }
+    const owner = readFileSync(lock, 'utf8');
+    throw new Refusal(isAlive(Number(owner)) ? `another run (process ${owner}) is using ${runs}` : `process ${owner} ended without removing ${lock}: delete that file, then run again`);
   }
-  writeFileSync(lock, String(process.pid));
-  const release = () => rmSync(lock, { force: true });
+  const release = () => {
+    if (existsSync(lock) && readFileSync(lock, 'utf8') === String(process.pid)) {
+      rmSync(lock);
+    }
+    process.off('exit', release);
+  };
   process.on('exit', release);
   return release;
 }
@@ -34,7 +43,7 @@ function parseJobs(wanted, test) {
   if (wanted.length === 0) {
     throw new Refusal('name at least one <case>:<version>:<number>');
   }
-  return wanted.map((item) => {
+  return [...new Set(wanted)].map((item) => {
     const [, caseId, version, repeat] = /^([A-Za-z0-9]+):([A-Za-z0-9]+):(\d+)$/.exec(item) ?? [];
     if (caseId === undefined) {
       throw new Refusal(`${item} is not <case>:<version>:<number>, with letters and digits only`);
@@ -44,6 +53,15 @@ function parseJobs(wanted, test) {
     }
     return { caseId, version, repeat, id: `${caseId}-${version}-${repeat}` };
   });
+}
+
+function keptFrom(runs, jobs) {
+  const finished = finishedSessions(runs).map(({ id }) => id);
+  const without = jobs.map(({ id }) => id).filter((id) => sessionIds(runs).includes(id) && !finished.includes(id));
+  if (without.length > 0) {
+    throw new Refusal(`${without.join(', ')}: used before and without a result, because it stopped or was set aside. Give it a new number`);
+  }
+  return finished;
 }
 
 const describe = (record) => `${record.seconds}s · $${record.usage.cost.toFixed(2)} · ${record.turns.length} owner messages · ${record.usage.requests} requests · ${record.calls.length} calls`;
@@ -57,6 +75,7 @@ export async function runAll({ test, repo, runs, wanted, sources, limit, say, cl
   writeFileSync(join(runs, '.gitignore'), '*\n');
   const release = takeLock(runs);
   try {
+    const kept = keptFrom(runs, jobs);
     const names = [...new Set(jobs.map((job) => job.version))];
     const versions = Object.fromEntries(names.map((name) => [name, freezeVersion({ repo, runs, plugins: test.plugins, name, source: sources[name] })]));
     const settings = sandboxSettings(closedFolders(repo));
@@ -100,7 +119,7 @@ export async function runAll({ test, repo, runs, wanted, sources, limit, say, cl
     const work = async () => {
       while (jobs.length > 0 && stopped === '') {
         const { id, caseId, version, repeat } = jobs.shift();
-        if (existsSync(join(runs, 'sessions', id))) {
+        if (kept.includes(id)) {
           say(`${id}: kept from an earlier run`);
           continue;
         }
@@ -109,7 +128,7 @@ export async function runAll({ test, repo, runs, wanted, sources, limit, say, cl
         if (record !== undefined) {
           const result = test.score(record, spec);
           writeJson(join(runs, 'sessions', id, 'result.json'), result);
-          say(`${id}: ${result.failed.length === 0 ? 'every rule kept' : `BROKEN ${JSON.stringify(result.notes)}`} · ${describe(record)}`);
+          say(`${id}: ${brokenRules(result).length === 0 ? 'every rule kept' : `BROKEN ${JSON.stringify(result.notes)}`} · ${describe(record)}`);
         }
       }
     };

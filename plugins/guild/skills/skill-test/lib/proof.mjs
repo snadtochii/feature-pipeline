@@ -1,3 +1,5 @@
+import { brokenRules } from './records.mjs';
+
 function withFolders(files) {
   const all = { ...files };
   for (const path of Object.keys(files)) {
@@ -34,17 +36,18 @@ export function prove(test) {
   const reached = new Set();
   const provenToBreak = new Set();
   correct.forEach(({ caseId, record }, index) => {
-    const { rules, failed, notes } = test.score(record, test.cases[caseId]);
-    Object.keys(rules).forEach((rule) => reached.add(rule));
-    if (failed.length > 0) {
-      problems.push(`correct conversation ${index + 1} (${caseId}) breaks ${inOrder(failed)}: ${JSON.stringify(notes)}`);
+    const result = test.score(record, test.cases[caseId]);
+    const broken = brokenRules(result);
+    Object.keys(result.rules).forEach((rule) => reached.add(rule));
+    if (broken.length > 0) {
+      problems.push(`correct conversation ${index + 1} (${caseId}) breaks ${inOrder(broken)}: ${JSON.stringify(result.notes)}`);
     }
   });
   wrong.forEach(({ caseId, record, breaks }, index) => {
-    const { failed } = test.score(record, test.cases[caseId]);
-    breaks.filter((rule) => failed.includes(rule)).forEach((rule) => provenToBreak.add(String(rule)));
-    if (inOrder(failed) !== inOrder(breaks)) {
-      problems.push(`wrong conversation ${index + 1} (${caseId}) breaks ${inOrder(failed) || 'nothing'}, expected ${inOrder(breaks)}`);
+    const broken = brokenRules(test.score(record, test.cases[caseId]));
+    breaks.filter((rule) => broken.includes(rule)).forEach((rule) => provenToBreak.add(String(rule)));
+    if (inOrder(broken) !== inOrder(breaks)) {
+      problems.push(`wrong conversation ${index + 1} (${caseId}) breaks ${inOrder(broken) || 'nothing'}, expected ${inOrder(breaks)}`);
     }
   });
   const rules = Object.keys(test.rules);

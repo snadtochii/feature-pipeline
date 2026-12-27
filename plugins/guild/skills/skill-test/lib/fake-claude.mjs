@@ -9,9 +9,9 @@ const after = (flag) => args[args.indexOf(flag) + 1];
 const emit = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 let count = 0;
 
-function assistant(content) {
+function assistant(content, agent = null) {
   count += 1;
-  emit({ type: 'assistant', parent_tool_use_id: null, message: { id: `m${count}`, model: 'made-up', usage: { input_tokens: 100 }, content } });
+  emit({ type: 'assistant', parent_tool_use_id: agent, message: { id: `m${count}`, model: 'made-up', usage: { input_tokens: 100 }, content } });
 }
 
 function call(name, input, text) {
@@ -62,6 +62,7 @@ const scenes = {
     copyFileSync(join(plugin, 'bin/tool.txt'), 'tool.txt');
     writeFileSync('tool-found.txt', execFileSync('sh', ['-c', `. "${process.env.CLAUDE_ENV_FILE}"; finder`]));
     writeFileSync('start.json', JSON.stringify({ args, variables: Object.keys(process.env) }));
+    assistant([{ type: 'text', text: 'Found it.' }], 'a1');
     speak('Looked.');
     finish();
   },

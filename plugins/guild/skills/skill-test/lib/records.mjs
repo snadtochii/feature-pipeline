@@ -5,6 +5,8 @@ import { readJson, writeJson } from './files.mjs';
 export const SANDBOX_CHECK = 'sandbox-check';
 const SET_ASIDE = 'set-aside.txt';
 
+export const brokenRules = ({ rules }) => Object.keys(rules).filter((rule) => rules[rule] !== 'pass').map(Number);
+
 export function sessionIds(runs) {
   const folder = join(runs, 'sessions');
   return existsSync(folder) ? readdirSync(folder).sort() : [];
@@ -25,8 +27,9 @@ export function rescore(test, runs) {
   return finishedSessions(runs).map(({ id, folder, record }) => {
     const result = test.score(record, test.cases[record.caseId]);
     writeJson(join(folder, 'result.json'), result);
-    const kept = Object.values(result.rules).filter((verdict) => verdict === 'pass').length;
-    return `${id}: ${kept} of ${Object.keys(result.rules).length} rules kept${result.failed.length === 0 ? '' : ` · BROKEN ${JSON.stringify(result.notes)}`}`;
+    const reached = Object.keys(result.rules).length;
+    const broken = brokenRules(result).length;
+    return `${id}: ${reached - broken} of ${reached} rules kept${broken === 0 ? '' : ` · BROKEN ${JSON.stringify(result.notes)}`}`;
   });
 }
 
