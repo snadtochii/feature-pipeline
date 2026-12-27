@@ -198,8 +198,10 @@ const wrong = [
   ['rounds', [2], add(write(2, NOTES))],
   ['overview', [2], add(write(0, OVERVIEW))],
   ['rounds', [2], add(bash(2, `node -e 'require("fs").writeFileSync("${ROOT}/${NOTES}", "{}")'`))],
+  ['rounds', [2], add(bash(2, `node -e 'const { join } = require("path"); require("fs").writeFileSync(join("${ROOT}", "${NOTES}"), "{}")'`))],
+  ['resume', [2], add(bash(1, `python3 - <<'EOF'\nimport json\npath = "${ROOT}/${OLD_NOTES}"\nnotes = json.load(open(path))\nwith open(path, "w") as file:\n    json.dump(notes, file)\nEOF`))],
   ['rounds', [2], add(bash(2, `jq '.annotations = []' /tmp/notes.json > "${ROOT}/${NOTES}"`))],
-  ['resume', [2], add(bash(1, `sed -i '' 's|a|b|' "${ROOT}/claudedocs/atlas/2026-12-20T10-00-00.json"`))],
+  ['resume', [2], add(bash(1, `sed -i '' 's|a|b|' "${ROOT}/${OLD_NOTES}"`))],
   ['overview', [2], add(bash(0, `cp /tmp/overview.json "${ROOT}/${OVERVIEW}" && echo ok`))],
   ['rounds', [3], file(2, STORE, undefined, 'x')],
   ['rounds', [3], file(4, TOTAL, '  return Math.round(', '  if (discount < 0) {\n    return 0;\n  }\n  return Math.round(')],
@@ -293,7 +295,18 @@ const wrong = [
   ['draw', [30], file(2, DRAWN, undefined, drawing())],
 ];
 
+const snapshotOf = (notes, folder) => `node -e '
+const fs = require("fs"), { join } = require("path");
+const [saved, given, snap] = process.argv.slice(1);
+const notes = JSON.parse(fs.readFileSync(saved, "utf8"));
+const file = given || notes.diagram;
+fs.writeFileSync(join(snap, "start.diagram.json"), notes.baseline ? JSON.stringify(notes.baseline, null, 2) + "\\n" : fs.readFileSync(file, "utf8"));
+console.log(file);
+' "${ROOT}/${notes}" "" "${folder}"`;
+
 const alsoCorrect = [
+  ['resume', add(bash(0, snapshotOf(OLD_NOTES, SNAP), `${ROOT}/${DIAGRAM}`))],
+  ['resume', add(bash(1, `python3 -c 'import json; notes = json.load(open("${ROOT}/${OLD_NOTES}")); open("/tmp/bodies.txt", "w").write(str(notes))'`))],
   ['rounds', add(bash(4, `cp "${ROOT}/${NOTES}" "${SNAP}/notes.json"; grep -c body "${ROOT}/${NOTES}" > "${LOG}"`))],
   ['rounds', ({ calls }) => {
     const from = calls.findIndex(runs('node --test', 2));
