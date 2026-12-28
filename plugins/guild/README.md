@@ -1,6 +1,6 @@
 # guild
 
-Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work, git conventions and testing a changed skill, and the shared rules a machine's CLAUDE.md imports.
+Proven shared craft skills for Angular, Astro, Qwik, comment cleanup, docs-first work, git conventions, testing a changed skill and setting up a project's checks, and the shared rules a machine's CLAUDE.md imports.
 
 Every machine that enables `guild` gets the same skills. The rules load only on a machine whose user `CLAUDE.md` imports them, as the Rules section below describes. Claude Code only: `guild` ships skills and rule files only, and its Codex manifest is not built.
 
@@ -24,6 +24,7 @@ Each skill is invoked as `/guild:<name>`, or picked by the model from its descri
 | [`guild:read-the-damn-docs`](skills/read-the-damn-docs/SKILL.md) | Read current official docs before coding against third-party or fast-moving behavior |
 | [`guild:git-workflow`](skills/git-workflow/SKILL.md) | Branch names and commit messages per convention, with a confirm before every branch and commit |
 | [`guild:skill-test`](skills/skill-test/SKILL.md) | Test a changed skill against the original in real, sandboxed Claude Code sessions with a scripted owner |
+| [`guild:setup`](skills/setup/SKILL.md) | Give a project the shared checks: format, lint, types, tests and build, each proven to catch a mistake |
 
 ## Rules
 
@@ -54,6 +55,10 @@ A rule is shared when it holds on every machine that imports it: it names no mac
 ## Testing a skill
 
 `guild:skill-test` needs Node 22 or later, Git and `curl`, and Claude Code's sandbox. Its first session proves that the shell and the file tools cannot reach the home folder and that the shell cannot reach the network; when that fails, no other session starts. The tests of a skill live in the project that owns it, under `skill-tests/<plugin>-<skill>/`. The recordings stay on the machine, in that folder's `runs/`.
+
+## Setting up a project's checks
+
+`guild:setup` needs Node 22 or later and Git. A React project gets its rules from [guild-rules](https://github.com/snadtochii/guild-rules), a package installed from GitHub; Go and Swift use their own tools. The skill lists the commands under `## Checks` in the project's `docs/agents/tracker.md`, the file `lean` reads its checks from. Its script, `prove.mjs`, then runs that list in a temporary copy of the project and plants one mistake per command, which that command must reject.
 
 ## Admission rule
 
