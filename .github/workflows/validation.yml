@@ -104,3 +104,6 @@ jobs:
 
       - name: Skill test scorers
         run: node plugins/guild/skills/skill-test/cli.mjs prove skill-tests/*
+
+      - name: Check proof self-test
+        run: node plugins/guild/skills/setup/prove.mjs --self-test
