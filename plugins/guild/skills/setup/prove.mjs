@@ -34,8 +34,6 @@ const INSTALL_BY_LOCKFILE = [
   ['bun.lock', 'bun install --frozen-lockfile'],
 ];
 
-const problems = [];
-
 function say(result, subject, detail = '') {
   console.log(`${result.padEnd(9)} ${subject.padEnd(33)} ${detail}`.trimEnd());
 }
@@ -45,7 +43,6 @@ function quote(lines) {
 }
 
 function fail(subject, detail, output = []) {
-  problems.push(subject);
   say('FAILED', subject, detail);
   quote(output.slice(-TAIL_LINES));
 }
@@ -129,62 +126,86 @@ function run(command, copy) {
 }
 
 function expectGreen(command, copy) {
-  const result = run(command, copy);
-  if (!result.passed) {
-    fail(command, result.reason, result.output);
-  } else if (result.changed.length > 0) {
-    fail(command, `changed tracked files: ${result.changed.join(', ')}`);
-    git(copy, ['add', '--all']);
-  } else {
-    say('green', command, `${result.seconds}s`);
+  const { passed, reason, seconds, output, changed } = run(command, copy);
+  if (!passed) {
+    fail(command, reason, output);
+    return false;
   }
-  return result.passed;
+  if (changed.length > 0) {
+    fail(command, `changed tracked files: ${changed.join(', ')}`);
+    git(copy, ['add', '--all']);
+    return false;
+  }
+  say('green', command, `${seconds}s`);
+  return true;
 }
 
 function proveGreen(commands, copy) {
   const install = INSTALL_BY_LOCKFILE.find(([lockfile]) =>
     fs.existsSync(path.join(copy, lockfile)),
   );
-  if (!install || expectGreen(install[1], copy)) {
-    commands.forEach((command) => expectGreen(command, copy));
+  if (install && !expectGreen(install[1], copy)) {
+    return [install[1]];
   }
+  return commands.filter((command) => !expectGreen(command, copy));
 }
 
-function proveRed(mistake, folder, commands, copy) {
+function expectRed(mistake, folder, command, copy) {
   const [word, ...rest] = mistake.split('-');
   const message = rest.join('-');
-  const command = commands.find((candidate) => candidate.split(/[^A-Za-z0-9]+/).includes(word));
-  if (!command) {
-    say('left out', mistake, `no command on the list has the word "${word}"`);
-    return null;
-  }
   const planted = fileNames(folder);
   fs.cpSync(folder, copy, { recursive: true });
   git(copy, ['add', '--all']);
   const { passed, output, changed } = run(command, copy);
   restore(copy);
   const rewritten = changed.filter((name) => planted.includes(name));
-  const naming = output.findIndex((line) =>
-    planted.some((name) => line.includes(path.basename(name))),
-  );
-  const saying = message === '' ? -1 : output.findIndex((line) => line.includes(message));
   if (passed && rewritten.length > 0) {
     say('red', mistake, command);
     quote([`rewrote ${rewritten.join(', ')}`]);
-  } else if (passed) {
+    return true;
+  }
+  if (passed) {
     fail(mistake, `\`${command}\` passed with the mistake in place`);
-  } else if (message === '') {
+    return false;
+  }
+  if (message === '') {
     fail(mistake, `add the message you expect to the folder's name: "${word}-<message>"`, output);
-  } else if (naming === -1 || saying === -1) {
+    return false;
+  }
+  const naming = output.findIndex((line) =>
+    planted.some((name) => line.includes(path.basename(name))),
+  );
+  const saying = output.findIndex((line) => line.includes(message));
+  if (naming === -1 || saying === -1) {
     const missing = naming === -1 ? `naming ${planted.join(' or ')}` : `saying "${message}"`;
     fail(mistake, `\`${command}\` failed without ${missing}`, output);
-  } else {
-    say('red', mistake, command);
-    quote(
-      [...new Set([Math.min(naming, saying), Math.max(naming, saying)])].map((at) => output[at]),
-    );
+    return false;
   }
-  return command;
+  say('red', mistake, command);
+  quote([...new Set([Math.min(naming, saying), Math.max(naming, saying)])].map((at) => output[at]));
+  return true;
+}
+
+function proveRed(mistakes, commands, copy) {
+  const uncaught = [];
+  const untried = new Set(commands);
+  const folders = fs
+    .readdirSync(mistakes, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory());
+  for (const { name } of folders) {
+    const [word] = name.split('-');
+    const command = commands.find((candidate) => candidate.split(/[^A-Za-z0-9]+/).includes(word));
+    if (!command) {
+      say('left out', name, `no command on the list has the word "${word}"`);
+      continue;
+    }
+    untried.delete(command);
+    if (!expectRed(name, path.join(mistakes, name), command, copy)) {
+      uncaught.push(name);
+    }
+  }
+  untried.forEach((command) => fail(command, 'has no planted mistake'));
+  return [...uncaught, ...untried];
 }
 
 function prove(root, mistakes) {
@@ -195,40 +216,36 @@ function prove(root, mistakes) {
   skipped.forEach((line) => fail(line.trim(), `fp-checks skips this line of ${TRACKER}`));
   if (commands.length === 0) {
     fail(TRACKER, 'lists no command under "## Checks"');
+    return [...skipped, TRACKER];
   }
-  if (problems.length > 0) {
-    return;
+  if (skipped.length > 0) {
+    return skipped;
   }
   const copy = copyWhatGitWouldCommit(root);
   try {
-    proveGreen(commands, copy);
-    if (problems.length > 0) {
-      return;
-    }
-    const folders = fs
-      .readdirSync(mistakes, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory());
-    const tried = folders.map(({ name }) =>
-      proveRed(name, path.join(mistakes, name), commands, copy),
-    );
-    commands
-      .filter((command) => !tried.includes(command))
-      .forEach((command) => fail(command, 'has no planted mistake'));
+    const notGreen = proveGreen(commands, copy);
+    return notGreen.length > 0 ? notGreen : proveRed(mistakes, commands, copy);
   } finally {
     fs.rmSync(copy, { recursive: true, force: true });
   }
 }
 
-if (process.argv[2] === '--self-test') {
-  const { selfTest } = await import('./prove-self-test.mjs');
-  selfTest();
+async function main(args) {
+  if (args[0] === '--self-test') {
+    const { selfTest } = await import('./prove-self-test.mjs');
+    const result = selfTest();
+    console.log(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  }
+  const [mistakes] = args;
+  if (args.length !== 1 || !fs.existsSync(mistakes)) {
+    console.error('usage: prove.mjs <folder with one subfolder per planted mistake>');
+    return 2;
+  }
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+  const problems = prove(root, path.resolve(mistakes));
+  console.log(problems.length === 0 ? '\nProven.' : `\nNot proven: ${problems.length} to fix.`);
+  return problems.length === 0 ? 0 : 1;
 }
 
-const mistakes = process.argv[2];
-if (process.argv.length !== 3 || !fs.existsSync(mistakes)) {
-  console.error('usage: prove.mjs <folder with one subfolder per planted mistake>');
-  process.exit(2);
-}
-prove(git(process.cwd(), ['rev-parse', '--show-toplevel']).trim(), path.resolve(mistakes));
-console.log(problems.length === 0 ? '\nProven.' : `\nNot proven: ${problems.length} to fix.`);
-process.exit(problems.length === 0 ? 0 : 1);
+process.exitCode = await main(process.argv.slice(2));

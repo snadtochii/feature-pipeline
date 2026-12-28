@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const PROVE = fileURLToPath(new URL('./prove.mjs', import.meta.url));
 const FORMAT = 'node format.mjs';
 const LINT = 'node lint.mjs';
+const LOCKFILE = { 'pnpm-lock.yaml': '' };
 const SPACES = { 'format/src/planted.txt': 'spaces   ' };
 const BAD_WORD = { 'lint-bad word/src/planted.txt': 'bad\n' };
 const PROJECT = {
@@ -40,14 +41,17 @@ function listed(...commands) {
   return tracker(commands.map((command, index) => `${index + 1}. \`${command}\``));
 }
 
-function runIn(home, { files, mistakes }) {
+function runIn(home, { files, mistakes, install = '' }) {
   const repository = path.join(home, 'repository');
   const planted = path.join(home, 'mistakes');
   const temporary = path.join(home, 'temporary');
+  const tools = path.join(home, 'tools');
   fs.mkdirSync(temporary);
   write(repository, { ...PROJECT, ...files });
   write(planted, mistakes);
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull, TMPDIR: temporary };
+  write(tools, { pnpm: `#!/bin/sh\n${install}\n` });
+  fs.chmodSync(path.join(tools, 'pnpm'), 0o755);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull, TMPDIR: temporary, PATH: [tools, process.env.PATH].join(path.delimiter) };
   const git = (...args) => execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' });
   git('init', '--quiet');
   const before = git('status', '--porcelain', '--untracked-files=all');
@@ -71,10 +75,10 @@ function run(scenario) {
 const SCENARIOS = [
   {
     name: 'a green list whose every check catches its mistake is proven, and a word off the list is left out',
-    files: listed(FORMAT, LINT),
+    files: { ...LOCKFILE, ...listed(FORMAT, LINT) },
     mistakes: { ...SPACES, ...BAD_WORD, 'build-denied/src/planted.txt': 'x\n' },
     status: 0,
-    says: ['green     node format.mjs', 'rewrote src/planted.txt', 'src/planted.txt: bad word', 'left out  build-denied', '\nProven.'],
+    says: ['green     pnpm install --frozen-lockfile', 'green     node format.mjs', 'rewrote src/planted.txt', 'src/planted.txt: bad word', 'left out  build-denied', '\nProven.'],
   },
   {
     name: 'a check that lets its mistake through is not proven',
@@ -127,6 +131,24 @@ const SCENARIOS = [
     says: ['changed tracked files: src/start.txt'],
   },
   {
+    name: 'a failed install stops the proof before the checks',
+    files: { ...LOCKFILE, ...listed(FORMAT, LINT) },
+    install: 'echo no such package; exit 1',
+    mistakes: { ...SPACES, ...BAD_WORD },
+    status: 1,
+    says: ['FAILED    pnpm install --frozen-lockfile', 'no such package', 'Not proven: 1 to fix.'],
+    omits: ['node format.mjs'],
+  },
+  {
+    name: 'an install that changes a tracked file stops the proof before the checks',
+    files: { ...LOCKFILE, ...listed(FORMAT, LINT) },
+    install: 'echo more >> src/start.txt',
+    mistakes: { ...SPACES, ...BAD_WORD },
+    status: 1,
+    says: ['FAILED    pnpm install --frozen-lockfile', 'changed tracked files: src/start.txt', 'Not proven: 1 to fix.'],
+    omits: ['node format.mjs'],
+  },
+  {
     name: 'a line fp-checks would skip is refused',
     files: tracker(['1. Run `node format.mjs`', '2. `node lint.mjs`']),
     mistakes: { ...SPACES, ...BAD_WORD },
@@ -156,6 +178,5 @@ export function selfTest() {
   if (spawnSync(process.execPath, [PROVE], { encoding: 'utf8' }).status !== 2) {
     failed.push('a run without a folder of mistakes exits 2');
   }
-  console.log(JSON.stringify({ ok: failed.length === 0, checks: SCENARIOS.length * 2 + 1, failed }, null, 2));
-  process.exit(failed.length === 0 ? 0 : 1);
+  return { ok: failed.length === 0, checks: SCENARIOS.length * 2 + 1, failed };
 }
